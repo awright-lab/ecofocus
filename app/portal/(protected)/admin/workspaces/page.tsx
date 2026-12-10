@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { ArrowUpRight, LayoutDashboard, Mail, Plus, Users } from "lucide-react";
 import { AdminWorkspaceAccessCard } from "@/components/portal/AdminWorkspaceAccessCard";
 import { AdminSubscriptionRecoveryForm } from "@/components/portal/AdminSubscriptionRecoveryForm";
 import { AdminWorkspaceDeleteCard } from "@/components/portal/AdminWorkspaceDeleteCard";
@@ -7,9 +8,11 @@ import { AdminWorkspacePicker } from "@/components/portal/AdminWorkspacePicker";
 import { AdminWorkspaceProvisioningForm } from "@/components/portal/AdminWorkspaceProvisioningForm";
 import { AdminWorkspaceUpgradeCard } from "@/components/portal/AdminWorkspaceUpgradeCard";
 import { RoleGuard } from "@/components/portal/RoleGuard";
+import { TeamInviteForm } from "@/components/portal/TeamInviteForm";
 import { SectionHeader } from "@/components/portal/SectionHeader";
 import { listPortalInvoicesByCompany } from "@/lib/portal/billing";
 import {
+  getPortalAssignedUsersByCompany,
   getPortalCompanies,
   getPortalDashboardCatalog,
   getPortalDashboardConfigsByCompany,
@@ -22,7 +25,7 @@ import {
 import { buildPortalMetadata } from "@/lib/portal/metadata";
 import { formatDate } from "@/lib/utils";
 
-type AdminWorkspaceView = "overview" | "create" | "access" | "billing" | "invoices" | "recovery";
+type AdminWorkspaceView = "overview" | "create" | "users" | "access" | "billing" | "invoices" | "recovery";
 
 export const metadata = buildPortalMetadata(
   "Workspace Provisioning",
@@ -37,7 +40,7 @@ function formatUsdFromCents(amount: number) {
 }
 
 function normalizeView(value?: string): AdminWorkspaceView {
-  if (value === "create" || value === "access" || value === "billing" || value === "invoices" || value === "recovery") {
+  if (value === "create" || value === "users" || value === "access" || value === "billing" || value === "invoices" || value === "recovery") {
     return value;
   }
   return "overview";
@@ -68,28 +71,39 @@ export default async function AdminWorkspacesPage({
     <RoleGuard role="support_admin" redirectTarget="/portal/admin/workspaces">
       {async (access) => {
         const allCompanies = await getPortalCompanies();
-        const clientCompanies = allCompanies.filter((company) => company.id !== access.company.id);
-        const dashboardCatalog = await getPortalDashboardCatalog();
-        const selectedCompanyId = selectedCompanyParam || clientCompanies[0]?.id || "";
-        const selectedCompany = clientCompanies.find((company) => company.id === selectedCompanyId) || null;
-        const selectedSubscription = selectedCompanyId
-          ? await getPortalSubscriptionByCompany(selectedCompanyId)
-          : null;
-        const selectedAllowance = selectedCompanyId
-          ? await getPortalUsageAllowanceByCompany(selectedCompanyId)
-          : null;
-        const selectedDashboardConfigs = selectedCompanyId
-          ? await getPortalDashboardConfigsByCompany(selectedCompanyId)
-          : [];
+        const clientCompanies = allCompanies.filter((company) => company.id !== access.homeCompany.id && company.subscriberType !== "internal");
+        const selectedCompany = clientCompanies.find((company) => company.id === selectedCompanyParam) || clientCompanies[0];
+        const selectedCompanyId = selectedCompany?.id || "";
+        const showHandoff = selectedView === "access";
+        const [
+          dashboardCatalog,
+          selectedSubscription,
+          selectedAllowance,
+          selectedDashboardConfigs,
+          selectedInvoices,
+          selectedTeamMembers,
+          accessEmailLogs,
+          assignedUsers,
+        ] = await Promise.all([
+          selectedView === "create" ? getPortalDashboardCatalog() : [],
+          selectedCompany && selectedView !== "create" ? getPortalSubscriptionByCompany(selectedCompanyId) : null,
+          selectedCompany && (selectedView === "access" || selectedView === "billing")
+            ? getPortalUsageAllowanceByCompany(selectedCompanyId) : null,
+          selectedCompany && selectedView === "overview" ? getPortalDashboardConfigsByCompany(selectedCompanyId) : [],
+          selectedCompany && selectedView !== "create" && selectedView !== "users"
+            ? listPortalInvoicesByCompany(selectedCompanyId, 8) : [],
+          selectedCompany && showHandoff ? getPortalTeamMembersByCompany(selectedCompanyId) : [],
+          selectedCompany && showHandoff ? getPortalUsageLogsForAdmin({
+            companyId: selectedCompanyId,
+            dashboardId: `workspace-access-email:${selectedCompanyId}`,
+            limit: 10,
+          }) : [],
+          selectedCompany && selectedView === "users"
+            ? getPortalAssignedUsersByCompany(selectedCompanyId).catch(() => null) : [],
+        ]);
         const selectedActiveDashboardConfigs = selectedDashboardConfigs.filter(
           (config) => config.isActive && config.displayrEmbedUrl,
         );
-        const selectedInvoices = selectedCompanyId
-          ? await listPortalInvoicesByCompany(selectedCompanyId, 8)
-          : [];
-        const selectedTeamMembers = selectedCompanyId
-          ? await getPortalTeamMembersByCompany(selectedCompanyId)
-          : [];
         const selectedClientAdmin = selectedCompany
           ? selectedTeamMembers.find((member) =>
               selectedCompany.subscriberType === "agency"
@@ -97,15 +111,7 @@ export default async function AdminWorkspacesPage({
                 : member.role === "client_admin" && member.status !== "inactive",
             ) || null
           : null;
-        const selectedAccessEmailLog = selectedCompanyId
-          ? (
-              await getPortalUsageLogsForAdmin({
-                companyId: selectedCompanyId,
-                dashboardId: `workspace-access-email:${selectedCompanyId}`,
-                limit: 10,
-              })
-            ).find((log) => log.metadata?.action === "portal_access_email_sent") || null
-          : null;
+        const selectedAccessEmailLog = accessEmailLogs.find((log) => log.metadata?.action === "portal_access_email_sent");
         const fallbackSetupToken =
           !selectedAccessEmailLog && selectedClientAdmin
             ? await getLatestPortalPasswordSetupTokenByUserId(selectedClientAdmin.id)
@@ -143,213 +149,164 @@ export default async function AdminWorkspacesPage({
                 isSelectedDemoSuite ? "no renewal date (Demo Suite)" : "no renewal date"
               }`
           : "No subscription record is available yet.";
-        const workspaceTabs: { view: AdminWorkspaceView; label: string }[] = [
-          { view: "overview", label: "Overview" },
-          { view: "create", label: "New workspace" },
-          { view: "access", label: "Access" },
-          { view: "billing", label: "Billing" },
-          { view: "invoices", label: "Invoices" },
-          { view: "recovery", label: "Recovery" },
+        const dashboardHref = `/portal/admin/dashboards?company=${encodeURIComponent(selectedCompanyId)}`;
+        const workspaceTabs = [
+          { href: buildWorkspaceHref("overview", selectedCompanyId), label: "Overview", active: selectedView === "overview" },
+          { href: buildWorkspaceHref("users", selectedCompanyId), label: "People", active: selectedView === "users" },
+          { href: dashboardHref, label: "Dashboards", active: false },
+          { href: buildWorkspaceHref("access", selectedCompanyId), label: "Access emails", active: selectedView === "access" },
+          { href: buildWorkspaceHref("billing", selectedCompanyId), label: "Billing", active: selectedView === "billing" },
+          { href: buildWorkspaceHref("invoices", selectedCompanyId), label: "Invoices", active: selectedView === "invoices" },
+          { href: buildWorkspaceHref("recovery", selectedCompanyId), label: "Recovery", active: selectedView === "recovery" },
         ];
 
         return (
-          <div className="space-y-6">
-            <section className="rounded-[32px] border border-slate-200 bg-white p-6">
-              <SectionHeader
-                eyebrow="Internal Admin"
-                title="Workspace provisioning"
-                description="Create a client workspace, assign dashboards, connect billing contacts, and send invoices without leaving the portal."
-                actions={
-                  selectedCompanyId ? (
-                    <Link
-                      href={`/portal/admin/dashboards?company=${encodeURIComponent(selectedCompanyId)}`}
-                      className="rounded-xl border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700"
-                    >
-                      Open dashboard access
-                    </Link>
-                  ) : null
-                }
-              />
-              <div className="mt-6 flex flex-wrap gap-2 rounded-[24px] bg-slate-50 p-2">
-                {workspaceTabs.map((tab) => (
+          <div className="space-y-5">
+            <section className="rounded-2xl border border-emerald-950/10 bg-white">
+              <div className="flex flex-wrap items-start justify-between gap-4 px-5 py-5 sm:px-7">
+                <div>
+                  <h1 className="text-3xl font-semibold tracking-tight text-emerald-950">Manage workspaces</h1>
+                  <p className="mt-2 text-sm text-slate-600">Manage client accounts, dashboard access, and subscriptions.</p>
+                </div>
+                {selectedView !== "create" ? (
                   <Link
-                    key={tab.view}
-                    href={buildWorkspaceHref(tab.view, selectedCompanyId)}
-                    className={`rounded-2xl px-4 py-2 text-sm font-semibold transition ${
-                      selectedView === tab.view
-                        ? "bg-slate-950 text-white shadow-sm"
-                        : "text-slate-600 hover:bg-white hover:text-slate-950"
-                    }`}
+                    href={buildWorkspaceHref("create", selectedCompanyId)}
+                    className="inline-flex items-center gap-2 rounded-xl bg-emerald-800 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-950"
                   >
-                    {tab.label}
+                    <Plus aria-hidden="true" className="h-4 w-4" /> New workspace
                   </Link>
-                ))}
+                ) : (
+                  <Link href={buildWorkspaceHref("overview", selectedCompanyId)} className="text-sm font-semibold text-emerald-800 underline">
+                    Back to workspaces
+                  </Link>
+                )}
               </div>
-              <div className="mt-5 grid gap-4 md:grid-cols-4">
-                <div className="rounded-[24px] bg-slate-950 p-4 text-white">
-                  <p className="text-xs font-semibold uppercase tracking-[0.22em] text-slate-400">Client workspaces</p>
-                  <p className="mt-2 text-3xl font-semibold">{clientCompanies.length}</p>
+              {selectedView !== "create" ? (
+                <div className="border-t border-emerald-950/10 px-5 pt-4 sm:px-7">
+                  <AdminWorkspacePicker
+                    compact
+                    companies={clientCompanies.map((company) => ({
+                      id: company.id,
+                      name: company.name,
+                      subtitle: company.subscriberType === "agency" ? "Agency workspace" : "Client workspace",
+                    }))}
+                    selectedCompanyId={selectedCompanyId}
+                  />
+                  {selectedCompany ? (
+                    <nav aria-label="Company workspace" className="mt-4 flex flex-wrap gap-x-4 gap-y-1">
+                      {workspaceTabs.map((tab) => (
+                        <Link
+                          key={tab.href}
+                          href={tab.href}
+                          aria-current={tab.active ? "page" : undefined}
+                          className={`border-b-2 px-1 py-3 text-sm font-semibold ${tab.active
+                            ? "border-emerald-700 text-emerald-950"
+                            : "border-transparent text-slate-600 hover:border-emerald-300 hover:text-emerald-950"}`}
+                        >
+                          {tab.label}
+                        </Link>
+                      ))}
+                    </nav>
+                  ) : <p className="pb-4 pt-3 text-sm text-slate-600">Create a workspace to get started.</p>}
                 </div>
-                <div className="rounded-[24px] bg-emerald-50 p-4">
-                  <p className="text-xs font-semibold uppercase tracking-[0.22em] text-emerald-700">Catalog dashboards</p>
-                  <p className="mt-2 text-3xl font-semibold text-emerald-950">{dashboardCatalog.length}</p>
-                </div>
-                <div className="rounded-[24px] bg-sky-50 p-4">
-                  <p className="text-xs font-semibold uppercase tracking-[0.22em] text-sky-700">Selected assignments</p>
-                  <p className="mt-2 text-3xl font-semibold text-sky-950">{selectedActiveDashboardConfigs.length}</p>
-                </div>
-                <div className="rounded-[24px] bg-amber-50 p-4">
-                  <p className="text-xs font-semibold uppercase tracking-[0.22em] text-amber-700">Recent invoices</p>
-                  <p className="mt-2 text-3xl font-semibold text-amber-950">{selectedInvoices.length}</p>
-                </div>
-              </div>
+              ) : null}
             </section>
 
-            {selectedView === "overview" ? (
-              <section className="grid gap-6 xl:grid-cols-[0.9fr_1.1fr]">
-                <AdminWorkspacePicker
-                  companies={clientCompanies.map((company) => ({
-                    id: company.id,
-                    name: company.name,
-                    subtitle: company.subscriberType === "agency" ? "Agency workspace" : "Client workspace",
-                  }))}
-                  selectedCompanyId={selectedCompanyId}
-                />
+            {selectedView === "overview" && selectedCompany ? (
+              <section className="space-y-5">
+                <div className="rounded-2xl border border-emerald-950/10 bg-white p-5 sm:p-7">
+                  <h2 className="text-2xl font-semibold tracking-tight text-emerald-950">{selectedCompany.name}</h2>
+                  <p className="mt-1 text-sm text-slate-600">{selectedPlanName || "No subscription"}</p>
+                  <dl className="mt-5 grid gap-4 border-t border-slate-200 pt-5 sm:grid-cols-3">
+                    <div>
+                      <dt className="text-sm text-slate-600">Seats used</dt>
+                      <dd className="mt-1 text-lg font-semibold text-emerald-950">
+                        {selectedSubscription ? `${selectedSubscription.seatsUsed} of ${selectedSubscription.seatsPurchased}` : "No plan"}
+                      </dd>
+                      <dd className="mt-1 text-sm text-slate-600">{selectedSubscription ? renewalLabel : null}</dd>
+                    </div>
+                    <div>
+                      <dt className="text-sm text-slate-600">Dashboards assigned</dt>
+                      <dd className="mt-1 text-lg font-semibold text-emerald-950">{selectedActiveDashboardConfigs.length}</dd>
+                    </div>
+                    <div>
+                      <dt className="text-sm text-slate-600">Billing status</dt>
+                      <dd className="mt-1 text-lg font-semibold capitalize text-emerald-950">{formatStatusLabel(effectiveBillingStatus)}</dd>
+                    </div>
+                  </dl>
+                </div>
 
-                <div className="rounded-[32px] border border-slate-200 bg-white p-6">
-                  <SectionHeader
-                    eyebrow="Workspace Snapshot"
-                    title={selectedCompany ? selectedCompany.name : "Select a workspace"}
-                    description={
-                      selectedCompany
-                        ? "Use this summary to decide the next operational step without opening every tool at once."
-                        : "Pick a client workspace to inspect status, billing, and dashboard assignment."
-                    }
-                  />
-                  {selectedCompany && selectedSubscription ? (
-                    <div className="mt-5 flex flex-wrap items-center gap-2">
-                      <span
-                        className={`rounded-full px-3 py-1 text-xs font-semibold ${
-                          isSelectedDemoSuite ? "bg-amber-100 text-amber-800" : "bg-emerald-100 text-emerald-800"
-                        }`}
-                      >
-                        {isSelectedDemoSuite ? "Demo Suite" : "Enterprise Insight Suite"}
-                      </span>
-                      <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold capitalize text-slate-700">
-                        {effectiveBillingStatus.replace(/_/g, " ")}
-                      </span>
-                    </div>
-                  ) : null}
-                  {selectedCompany ? (
-                    <div className="mt-6 grid gap-4 md:grid-cols-2">
-                      <div className="rounded-[24px] bg-slate-50 p-5">
-                        <p className="text-xs font-semibold uppercase tracking-[0.2em] text-slate-500">Billing status</p>
-                        <p className="mt-3 text-2xl font-semibold capitalize text-slate-950">
-                          {formatStatusLabel(effectiveBillingStatus)}
-                        </p>
-                        <p className="mt-2 text-sm leading-6 text-slate-600">
-                          {selectedCompany.billingEmail || "No billing email saved yet."}
-                        </p>
-                        <Link
-                          href={buildWorkspaceHref("billing", selectedCompany.id)}
-                          className="mt-4 inline-flex rounded-xl border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700"
-                        >
-                          Manage billing
-                        </Link>
+                <div className="grid gap-3 md:grid-cols-3">
+                  {[
+                    { href: buildWorkspaceHref("users", selectedCompanyId), title: "Assign a user", description: "Invite someone new or add an existing portal user.", icon: Users },
+                    { href: dashboardHref, title: "Assign dashboards", description: "Choose which research dashboards this company can open.", icon: LayoutDashboard },
+                    { href: buildWorkspaceHref("access", selectedCompanyId), title: "Manage access emails", description: "Review or send the company admin’s setup email.", icon: Mail },
+                  ].map(({ href, title, description, icon: Icon }) => (
+                    <Link key={href} href={href} className="group rounded-2xl border border-emerald-950/10 bg-white p-5 hover:border-emerald-600 hover:bg-emerald-50">
+                      <div className="flex items-center justify-between gap-3 text-emerald-800">
+                        <Icon aria-hidden="true" className="h-5 w-5" />
+                        <ArrowUpRight aria-hidden="true" className="h-4 w-4" />
                       </div>
-                      <div className="rounded-[24px] bg-emerald-50 p-5">
-                        <p className="text-xs font-semibold uppercase tracking-[0.2em] text-emerald-700">Seat licensing</p>
-                        <p className="mt-3 text-2xl font-semibold text-emerald-950">
-                          {selectedSubscription
-                            ? `${selectedSubscription.seatsUsed}/${selectedSubscription.seatsPurchased} seats`
-                            : "No plan"}
-                        </p>
-                        <p className="mt-2 text-sm leading-6 text-emerald-900">
-                          {selectedSubscription ? renewalLabel : "Create a subscription record before sending access."}
-                        </p>
-                      </div>
-                      <div className="rounded-[24px] bg-teal-50 p-5">
-                        <p className="text-xs font-semibold uppercase tracking-[0.2em] text-teal-700">Access handoff</p>
-                        <p className="mt-3 text-lg font-semibold text-teal-950">
-                          {isSelectedDemoSuite
-                            ? selectedAccessEmailSentAt
-                              ? "Demo setup already sent"
-                              : "Demo access can be sent"
-                            : effectiveBillingStatus === "paid"
-                              ? selectedAccessEmailSentAt
-                                ? "Paid setup already sent"
-                                : "Paid access can be sent"
-                              : "Access held until payment"}
-                        </p>
-                        <p className="mt-2 text-sm leading-6 text-teal-900">
-                          {selectedClientAdmin
-                            ? `${selectedClientAdmin.name} <${selectedClientAdmin.email}>`
-                            : "No company admin found yet."}
-                        </p>
-                        <Link
-                          href={buildWorkspaceHref("access", selectedCompany.id)}
-                          className="mt-4 inline-flex rounded-xl border border-teal-200 px-4 py-2 text-sm font-semibold text-teal-800"
-                        >
-                          Open access
-                        </Link>
-                      </div>
-                      <div className="rounded-[24px] bg-sky-50 p-5">
-                        <p className="text-xs font-semibold uppercase tracking-[0.2em] text-sky-700">Dashboard access</p>
-                        <p className="mt-3 text-2xl font-semibold text-sky-950">
-                          {selectedActiveDashboardConfigs.length} assigned
-                        </p>
-                        <p className="mt-2 text-sm leading-6 text-sky-900">
-                          Assign or update company-specific Displayr URLs from the dashboard access console.
-                        </p>
-                        <Link
-                          href={`/portal/admin/dashboards?company=${encodeURIComponent(selectedCompany.id)}`}
-                          className="mt-4 inline-flex rounded-xl border border-sky-200 px-4 py-2 text-sm font-semibold text-sky-800"
-                        >
-                          Open dashboards
-                        </Link>
-                      </div>
-                      <div className="rounded-[24px] bg-amber-50 p-5">
-                        <p className="text-xs font-semibold uppercase tracking-[0.2em] text-amber-700">Next action</p>
-                        <p className="mt-3 text-lg font-semibold text-amber-950">
-                          {selectedAccessEmailSentAt
-                            ? selectedAccessEmailDeliveryStatus === "manual_only"
-                              ? "Setup link generated"
-                              : "Access email sent"
-                            : isSelectedDemoSuite
-                              ? "Send demo setup email"
-                              : selectedSubscription?.billingStatus === "paid"
-                                ? "Send paid access email"
-                                : selectedInvoices.length
-                                  ? "Watch invoice status"
-                                  : "Send the first invoice"}
-                        </p>
-                        <p className="mt-2 text-sm leading-6 text-amber-900">
-                          Use the focused billing and invoice views when you need to take action.
-                        </p>
-                      </div>
-                    </div>
-                  ) : (
-                    <div className="mt-6 rounded-[24px] bg-slate-50 p-4 text-sm text-slate-600">
-                      No workspace selected yet.
-                    </div>
-                  )}
+                      <h3 className="mt-3 font-semibold text-emerald-950">{title}</h3>
+                      <p className="mt-1 text-sm text-slate-600">{description}</p>
+                    </Link>
+                  ))}
                 </div>
               </section>
             ) : null}
 
-            {selectedView === "access" ? (
-              <section className="grid gap-6 xl:grid-cols-[0.82fr_1.18fr]">
-                <AdminWorkspacePicker
-                  companies={clientCompanies.map((company) => ({
-                    id: company.id,
-                    name: company.name,
-                    subtitle: company.subscriberType === "agency" ? "Agency workspace" : "Client workspace",
-                  }))}
-                  selectedCompanyId={selectedCompanyId}
-                />
+            {selectedView === "users" ? (
+              <section className="grid items-start gap-5 xl:grid-cols-2">
+                <div className="rounded-2xl border border-emerald-950/10 bg-white p-5 sm:p-7">
+                  {selectedCompany && selectedSubscription ? (
+                    <>
+                      <h2 className="text-xl font-semibold tracking-tight text-emerald-950">Assign a user</h2>
+                      <p className="mt-2 text-sm text-slate-600">
+                        New users receive a password setup email. Existing members can use their current login.
+                      </p>
+                      <TeamInviteForm
+                        key={selectedCompany.id}
+                        companyId={selectedCompany.id}
+                        canManage={!access.isPreviewMode}
+                        seatsAvailable={selectedSubscription.seatsPurchased - selectedSubscription.seatsUsed}
+                        subscriberType={selectedCompany.subscriberType || "brand"}
+                      />
+                    </>
+                  ) : (
+                    <p className="text-sm text-slate-600">Select a client workspace with a subscription to assign users.</p>
+                  )}
+                </div>
+                {selectedCompany ? (
+                  <div className="rounded-2xl border border-emerald-950/10 bg-white p-5 sm:p-7">
+                    <h2 className="text-xl font-semibold tracking-tight text-emerald-950">People at {selectedCompany.name}</h2>
+                    {assignedUsers?.length ? (
+                      <ul className="mt-3 divide-y divide-slate-200">
+                        {assignedUsers.map((user) => (
+                          <li key={user.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-3 text-sm">
+                            <div className="min-w-0 break-words">
+                              <p className="font-medium text-slate-950">{user.name}</p>
+                              <p className="text-slate-600">{user.email}</p>
+                            </div>
+                            <span className={`rounded-full px-2.5 py-1 text-xs font-medium capitalize ${user.status === "active" ? "bg-emerald-100 text-emerald-950" : "bg-slate-100 text-slate-700"}`}>
+                              {user.status}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    ) : (
+                      <p className="mt-2 text-sm text-slate-600">
+                        {assignedUsers ? "No users assigned yet." : "Unable to load assigned users."}
+                      </p>
+                    )}
+                  </div>
+                ) : null}
+              </section>
+            ) : null}
 
+            {selectedView === "access" ? (
+              <section>
                 {selectedCompany && selectedSubscription ? (
-                  <div className="space-y-6">
+                  <div className="grid items-start gap-5 xl:grid-cols-2">
                     <AdminWorkspaceUpgradeCard
                       annualHoursLimit={selectedAllowance?.annualHoursLimit || null}
                       companyId={selectedCompany.id}
@@ -404,16 +361,7 @@ export default async function AdminWorkspacesPage({
             ) : null}
 
             {selectedView === "billing" ? (
-              <section className="grid gap-6 xl:grid-cols-[0.82fr_1.18fr]">
-                <AdminWorkspacePicker
-                  companies={clientCompanies.map((company) => ({
-                    id: company.id,
-                    name: company.name,
-                    subtitle: company.subscriberType === "agency" ? "Agency workspace" : "Client workspace",
-                  }))}
-                  selectedCompanyId={selectedCompanyId}
-                />
-
+              <section>
                 <div className="rounded-[32px] border border-slate-200 bg-white p-6">
                   <SectionHeader
                     eyebrow="Billing"
@@ -463,16 +411,7 @@ export default async function AdminWorkspacesPage({
             ) : null}
 
             {selectedView === "invoices" ? (
-              <section className="grid gap-6 xl:grid-cols-[0.82fr_1.18fr]">
-                <AdminWorkspacePicker
-                  companies={clientCompanies.map((company) => ({
-                    id: company.id,
-                    name: company.name,
-                    subtitle: company.subscriberType === "agency" ? "Agency workspace" : "Client workspace",
-                  }))}
-                  selectedCompanyId={selectedCompanyId}
-                />
-
+              <section>
                 <div className="rounded-[32px] border border-slate-200 bg-white p-6">
                   <SectionHeader
                     eyebrow="Invoices"
@@ -526,16 +465,7 @@ export default async function AdminWorkspacesPage({
             ) : null}
 
             {selectedView === "recovery" ? (
-              <section className="grid gap-6 xl:grid-cols-[0.82fr_1.18fr]">
-                <AdminWorkspacePicker
-                  companies={clientCompanies.map((company) => ({
-                    id: company.id,
-                    name: company.name,
-                    subtitle: company.subscriberType === "agency" ? "Agency workspace" : "Client workspace",
-                  }))}
-                  selectedCompanyId={selectedCompanyId}
-                />
-
+              <section>
                 <div className="rounded-[32px] border border-amber-200 bg-amber-50 p-6">
                   <SectionHeader
                     eyebrow="Advanced Recovery"

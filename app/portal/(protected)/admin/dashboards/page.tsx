@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { AdminDashboardManagementCard } from "@/components/portal/AdminDashboardManagementCard";
 import { AdminWorkspacePicker } from "@/components/portal/AdminWorkspacePicker";
 import { RoleGuard } from "@/components/portal/RoleGuard";
@@ -71,33 +72,25 @@ export default async function AdminDashboardsPage({
 
         return (
           <div className="space-y-6">
-            <section className="rounded-[32px] border border-slate-200 bg-white p-6">
+            <section className="rounded-2xl border border-emerald-950/10 bg-white p-5 sm:p-7">
               <SectionHeader
-                eyebrow="Internal Admin"
-                title="Dashboard access and catalog management"
-                description="Search workspaces, manage company-specific Displayr URLs, and keep the shared dashboard catalog organized without relying on a tiny static company list."
+                title="Dashboard access"
+                description={selectedCompany ? `${configuredCount} dashboards configured for ${selectedCompany.name}.` : "Choose a workspace to manage dashboard access."}
+                actions={selectedCompany?.subscriberType !== "internal" && selectedCompany ? (
+                  <Link
+                    href={`/portal/admin/workspaces?company=${encodeURIComponent(selectedCompany.id)}`}
+                    className="rounded-xl border border-emerald-900/20 px-4 py-2 text-sm font-semibold text-emerald-900 hover:bg-emerald-50"
+                  >
+                    Back to company workspace
+                  </Link>
+                ) : null}
               />
-              <div className="mt-5 grid gap-4 md:grid-cols-3">
-                <div className="rounded-[24px] bg-slate-950 p-4 text-white">
-                  <p className="text-xs font-semibold uppercase tracking-[0.22em] text-slate-400">Managed companies</p>
-                  <p className="mt-2 text-3xl font-semibold">{companies.length}</p>
-                </div>
-                <div className="rounded-[24px] bg-emerald-50 p-4">
-                  <p className="text-xs font-semibold uppercase tracking-[0.22em] text-emerald-700">Configured for selected company</p>
-                  <p className="mt-2 text-3xl font-semibold text-emerald-900">{configuredCount}</p>
-                </div>
-                <div className="rounded-[24px] bg-sky-50 p-4">
-                  <p className="text-xs font-semibold uppercase tracking-[0.22em] text-sky-700">Catalog size</p>
-                  <p className="mt-2 text-3xl font-semibold text-sky-900">{dashboardCatalog.length}</p>
-                </div>
+              <div className="mt-5">
+                <AdminWorkspacePicker compact companies={workspaceOptions} selectedCompanyId={selectedCompanyId} />
               </div>
             </section>
 
-            <section className="space-y-6">
-              <AdminWorkspacePicker
-                companies={workspaceOptions}
-                selectedCompanyId={selectedCompanyId}
-              />
+            <section>
               {selectedCompany ? (
                 <AdminDashboardManagementCard
                   companyId={selectedCompany.id}

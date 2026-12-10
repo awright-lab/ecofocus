@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getPortalAccessContext } from "@/lib/portal/auth";
-import { isPortalWorkspaceManager } from "@/lib/portal/data";
+import { getPortalCompanies, getPortalSubscriptionByCompany, isPortalWorkspaceManager } from "@/lib/portal/data";
 import { sendPortalTeamInviteEmail } from "@/lib/portal/email";
 import { getPortalOrigin } from "@/lib/portal/host";
 import { createPortalPasswordSetupToken, createPortalTeamInvite } from "@/lib/portal/provisioning";
@@ -11,6 +11,7 @@ const NOINDEX_HEADERS = {
 };
 
 type InviteBody = {
+  companyId?: string;
   name?: string;
   email?: string;
   role?: "client_user" | "client_admin" | "agency_user" | "agency_admin";
@@ -36,9 +37,30 @@ export async function POST(req: NextRequest) {
     return asJson({ error: "Invalid body" }, 400);
   }
 
-  const name = String(body.name || "").trim();
-  const email = String(body.email || "").trim();
-  const companyType = access.company.subscriberType || "brand";
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    return asJson({ error: "Invalid body" }, 400);
+  }
+  const name = typeof body.name === "string" ? body.name.trim() : "";
+  const email = typeof body.email === "string" ? body.email.trim() : "";
+  if (!name || !email) {
+    return asJson({ error: "Name and email are required." }, 400);
+  }
+  const companyId = body.companyId;
+  const adminAssignment = companyId !== undefined;
+  if (adminAssignment && access.user.role !== "support_admin") {
+    return asJson({ error: "Only EcoFocus support admins can assign users to another workspace." }, 403);
+  }
+
+  const company = adminAssignment
+    ? (await getPortalCompanies()).find((item) =>
+        item.id === companyId && item.id !== access.homeCompany.id && item.subscriberType !== "internal")
+    : access.company;
+  if (!company) return asJson({ error: "Client workspace not found." }, 404);
+
+  const subscription = adminAssignment ? await getPortalSubscriptionByCompany(company.id) : access.subscription;
+  if (!subscription) return asJson({ error: "Set up the workspace subscription before assigning users." }, 400);
+
+  const companyType = company.subscriberType || "brand";
   const role =
     companyType === "agency"
       ? body.role === "agency_admin"
@@ -48,18 +70,19 @@ export async function POST(req: NextRequest) {
         ? "client_admin"
         : "client_user";
 
-  if (!name || !email) {
-    return asJson({ error: "Name and email are required." }, 400);
-  }
-
   try {
     const result = await createPortalTeamInvite({
-      companyId: access.company.id,
-      subscriptionId: access.subscription.id,
+      companyId: company.id,
+      subscriptionId: subscription.id,
+      adminAssignment,
       name,
       email,
       role,
     });
+
+    if (adminAssignment && result.alreadyActive) {
+      return asJson({ ok: true, assigned: true, email: result.email });
+    }
 
     const inviteUrl = new URL("/set-password", getPortalOrigin(req.url));
     inviteUrl.searchParams.set("email", result.email);
@@ -72,7 +95,7 @@ export async function POST(req: NextRequest) {
     inviteUrl.searchParams.set("setup", setupToken.token);
     inviteUrl.searchParams.set("token", setupToken.token);
     const emailDelivery = await sendPortalTeamInviteEmail({
-      companyName: access.company.name,
+      companyName: company.name,
       inviteUrl: inviteUrl.toString(),
       invitedByName: access.user.name,
       recipientName: name,
@@ -87,7 +110,7 @@ export async function POST(req: NextRequest) {
     try {
       const admin = getServiceSupabase();
       await admin.from("portal_team_invites").insert({
-        company_id: access.company.id,
+        company_id: company.id,
         invited_user_id: result.userId,
         invited_name: name,
         invited_email: result.email,

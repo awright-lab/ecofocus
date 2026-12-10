@@ -1,5 +1,5 @@
 import type Stripe from "stripe";
-import { createHash, randomBytes } from "crypto";
+import { createHash, randomBytes, randomUUID } from "crypto";
 import { getServiceSupabase } from "@/lib/supabase/server";
 
 export type PortalDashboardProvisioningInput = {
@@ -31,6 +31,7 @@ export type PortalAccountProvisioningInput = {
 };
 
 export type PortalTeamInviteInput = {
+  adminAssignment?: boolean;
   companyId: string;
   subscriptionId: string;
   name: string;
@@ -344,14 +345,31 @@ export async function createPortalTeamInvite(input: PortalTeamInviteInput) {
 
   const { data: existingUser, error: existingUserError } = await admin
     .from("portal_users")
-    .select("id, company_id, home_company_id, status")
-    .ilike("email", email)
+    .select("id, company_id, home_company_id, status, role")
+    .ilike("email", email.replace(/[\\_%]/g, "\\$&"))
     .maybeSingle();
 
   if (existingUserError) throw new Error(existingUserError.message);
   const existingHomeCompanyId = existingUser?.home_company_id || existingUser?.company_id || null;
   const isCrossAccount = Boolean(existingUser && existingHomeCompanyId && existingHomeCompanyId !== input.companyId);
-  if (existingUser && existingUser.company_id === input.companyId && existingUser.status !== "inactive") {
+  if (input.adminAssignment && existingUser?.role === "support_admin") {
+    throw new Error("This user already has EcoFocus support access.");
+  }
+  if (input.adminAssignment && isCrossAccount && (
+    existingUser?.status !== "active" ||
+    !["client_user", "agency_user"].includes(existingUser.role) ||
+    !["client_user", "agency_user"].includes(input.role)
+  )) {
+    throw new Error("Cross-workspace assignments require an active client or agency user and a member role.");
+  }
+  if (input.adminAssignment && existingUser?.status === "active" && !isCrossAccount) {
+    return { userId: existingUser.id, email, alreadyActive: true };
+  }
+  const retryingAdminInvite = input.adminAssignment && existingUser?.status === "invited" && !isCrossAccount;
+  if (retryingAdminInvite && existingUser.role !== input.role) {
+    throw new Error("Use the original invite role when resending this user's setup link.");
+  }
+  if (!retryingAdminInvite && existingUser && existingUser.company_id === input.companyId && existingUser.status !== "inactive") {
     throw new Error("A portal user with this email already exists for the selected company.");
   }
 
@@ -361,7 +379,7 @@ export async function createPortalTeamInvite(input: PortalTeamInviteInput) {
     .eq("id", input.subscriptionId)
     .maybeSingle();
 
-  const userId = existingUser?.id || slugifyUserId(email);
+  const userId = existingUser?.id || (input.adminAssignment ? `user-${randomUUID()}` : slugifyUserId(email));
   const { data: existingMembership, error: membershipLookupError } = await admin
     .from("portal_workspace_memberships")
     .select("id")
@@ -370,6 +388,9 @@ export async function createPortalTeamInvite(input: PortalTeamInviteInput) {
     .maybeSingle();
 
   if (membershipLookupError) throw new Error(membershipLookupError.message);
+  if (input.adminAssignment && existingMembership && existingUser?.status !== "inactive") {
+    return { userId, email, alreadyActive: existingUser?.status === "active" };
+  }
 
   if (subscriptionError) throw new Error(subscriptionError.message);
   if (!subscription) throw new Error("Subscription not found.");
@@ -377,7 +398,7 @@ export async function createPortalTeamInvite(input: PortalTeamInviteInput) {
     throw new Error("No seats are currently available for this account.");
   }
 
-  if (!existingUser || !isCrossAccount) {
+  if (!retryingAdminInvite && (!existingUser || !isCrossAccount)) {
     const { error: userError } = await admin.from("portal_users").upsert(
       {
         id: userId,
@@ -417,7 +438,7 @@ export async function createPortalTeamInvite(input: PortalTeamInviteInput) {
 
   if (subscriptionUpdateError) throw new Error(subscriptionUpdateError.message);
 
-  return { userId, email };
+  return { userId, email, alreadyActive: existingUser?.status === "active" };
 }
 
 export async function updatePortalTeamMemberStatus(input: PortalTeamStatusUpdateInput) {

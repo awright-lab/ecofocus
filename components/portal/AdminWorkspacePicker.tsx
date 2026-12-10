@@ -13,9 +13,13 @@ type WorkspaceOption = {
 export function AdminWorkspacePicker({
   companies,
   selectedCompanyId,
+  compact = false,
+  description = "Search across all client and internal workspaces, then choose the one whose dashboard access you want to edit.",
 }: {
   companies: WorkspaceOption[];
   selectedCompanyId: string;
+  description?: string;
+  compact?: boolean;
 }) {
   const router = useRouter();
   const pathname = usePathname();
@@ -51,29 +55,31 @@ export function AdminWorkspacePicker({
   }
 
   return (
-    <div className="rounded-[32px] border border-slate-200 bg-white p-6">
-      <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
+    <div className={compact ? "w-full sm:w-72" : "rounded-[32px] border border-slate-200 bg-white p-6"}>
+      {!compact ? <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
         <div>
           <h3 className="text-lg font-semibold text-slate-950">Workspace selection</h3>
           <p className="mt-2 text-sm leading-6 text-slate-600">
-            Search across all client and internal workspaces, then choose the one whose dashboard access you want to edit.
+            {description}
           </p>
         </div>
         <div className="rounded-full bg-slate-100 px-4 py-2 text-sm font-medium text-slate-700">
           {companies.length} workspaces
         </div>
-      </div>
+      </div> : null}
 
-      <div className="relative mt-5">
+      <div className={compact ? "relative" : "relative mt-5"}>
         <button
           type="button"
           onClick={() => setIsOpen((current) => !current)}
-          className="flex w-full items-center justify-between rounded-[24px] border border-slate-300 bg-slate-50 px-5 py-4 text-left transition hover:border-emerald-300"
+          aria-expanded={isOpen}
+          disabled={!companies.length}
+          className={`flex w-full items-center justify-between gap-3 border border-slate-300 bg-white text-left transition hover:border-emerald-600 focus-visible:outline-emerald-700 ${compact ? "rounded-xl px-3 py-2" : "rounded-2xl px-5 py-4"}`}
         >
           <div>
-            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">Editing workspace</p>
+            <p className="text-xs font-medium text-slate-600">{compact ? "Company workspace" : "Editing workspace"}</p>
             <p className="mt-1 text-base font-semibold text-slate-950">{selectedCompany?.name || "Select workspace"}</p>
-            <p className="mt-1 text-sm text-slate-600">{selectedCompany?.subtitle || "No workspace selected"}</p>
+            {!compact && selectedCompany ? <p className="mt-1 text-sm text-slate-600">{selectedCompany.subtitle}</p> : null}
           </div>
           <ChevronDown className={`h-5 w-5 text-slate-500 transition ${isOpen ? "rotate-180" : ""}`} />
         </button>
@@ -86,6 +92,7 @@ export function AdminWorkspacePicker({
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
                 placeholder="Search by workspace name or ID"
+                aria-label="Search company workspaces"
                 className="w-full bg-transparent outline-none"
               />
             </label>
@@ -106,7 +113,7 @@ export function AdminWorkspacePicker({
                   >
                     <p className="font-semibold text-slate-900">{company.name}</p>
                     <p className="mt-1 text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">{company.subtitle}</p>
-                    <p className="mt-1 text-sm text-slate-600">{company.id}</p>
+                    {!compact ? <p className="mt-1 text-sm text-slate-600">{company.id}</p> : null}
                   </button>
                 );
               })}
@@ -121,7 +128,7 @@ export function AdminWorkspacePicker({
         ) : null}
       </div>
 
-      {isPending ? <p className="mt-4 text-xs text-emerald-700">Loading workspace…</p> : null}
+      {isPending ? <p role="status" className="mt-2 text-xs text-emerald-800">Loading workspace…</p> : null}
     </div>
   );
 }

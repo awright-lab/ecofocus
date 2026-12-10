@@ -1,11 +1,13 @@
 "use client";
 
+import { useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   Activity,
   BarChart3,
   Bell,
+  ChevronDown,
   CircleHelp,
   Gauge,
   Home,
@@ -36,17 +38,17 @@ const supportAdminNavSections = [
     ],
   },
   {
-    title: "Access",
+    title: "Client workspaces",
     items: [
-      { href: "/portal/workspaces", label: "Workspaces", icon: PanelsTopLeft },
+      { href: "/portal/admin/workspaces", label: "Manage Workspaces", icon: PanelsTopLeft },
+      { href: "/portal/workspaces", label: "Workspace Directory", icon: Users },
       { href: "/portal/admin/library", label: "Dashboard Library", icon: BarChart3 },
       { href: "/portal/admin/dashboards", label: "Dashboard Access", icon: ShieldCheck },
     ],
   },
   {
-    title: "Billing and Admin",
+    title: "Usage",
     items: [
-      { href: "/portal/admin/workspaces", label: "Workspace Provisioning", icon: PanelsTopLeft },
       { href: "/portal/admin/usage", label: "Usage Controls", icon: Gauge },
     ],
   },
@@ -73,86 +75,62 @@ export function PortalSidebar({
         ? pathname
         : `/portal${pathname}`;
   const canManageTeam = role === "client_admin" || role === "agency_admin" || role === "support_admin";
-  const navLabel = role === "support_admin" ? "EcoFocus Workspace" : "Portal Navigation";
-  const filteredClientNavItems = clientNavItems
-    .filter((item) => item.href !== "/portal/team" || canManageTeam)
-    .filter((item) => item.href !== "/portal/workspaces" || showWorkspaceDirectory);
-  const filteredAdminSections = supportAdminNavSections
-    .map((section) => ({
-      ...section,
-      items: section.items.filter((item) => item.href !== "/portal/workspaces" || showWorkspaceDirectory),
-    }))
-    .filter((section) => section.items.length > 0);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const sections = role === "support_admin"
+    ? supportAdminNavSections
+    : [{ title: "Portal", items: clientNavItems }];
+  const visibleSections = sections.map((section) => ({
+    ...section,
+    items: section.items.filter(({ href }) =>
+      (href !== "/portal/workspaces" || showWorkspaceDirectory) &&
+      (href !== "/portal/team" || canManageTeam)),
+  }));
 
   return (
-    <aside className="w-full xl:w-64 2xl:w-72">
-      <div className="sticky top-6">
-        <div className="rounded-[28px] border border-emerald-100 bg-white/90 p-4 shadow-[0_18px_60px_-35px_rgba(6,95,70,0.45)] backdrop-blur">
-          <p className="text-[11px] font-semibold uppercase tracking-[0.22em] text-emerald-700">
-            {navLabel}
-          </p>
-          {role === "support_admin" ? (
-            <div className="mt-4 space-y-5">
-              {filteredAdminSections.map((section) => (
-                <div key={section.title}>
-                  <p className="px-2 text-[11px] font-semibold uppercase tracking-[0.2em] text-slate-400">
-                    {section.title}
-                  </p>
-                  <nav className="mt-2 space-y-1">
-                    {section.items.map((item) => {
-                      const isActive =
-                        normalizedPathname === item.href || normalizedPathname.startsWith(`${item.href}/`);
-                      const Icon = item.icon;
-                      return (
-                        <Link
-                          key={item.href}
-                          href={item.href}
-                          className={cx(
-                            "flex items-center gap-3 rounded-2xl px-4 py-3 text-sm font-medium transition",
-                            isActive
-                              ? "bg-emerald-600 text-white shadow-sm"
-                              : "text-slate-700 hover:bg-emerald-50 hover:text-emerald-800",
-                          )}
-                        >
-                          <Icon className="h-4 w-4" />
-                          <span>{item.label}</span>
-                        </Link>
-                      );
-                    })}
-                  </nav>
-                </div>
-              ))}
+    <aside className="w-full shrink-0 lg:w-56">
+      <div className="rounded-2xl bg-[#102d2a] p-3 text-white lg:sticky lg:top-5">
+        <button
+          type="button"
+          aria-expanded={menuOpen}
+          aria-controls="portal-navigation"
+          onClick={() => setMenuOpen((open) => !open)}
+          className="flex w-full items-center justify-between rounded-lg px-2 py-1 text-sm font-semibold focus-visible:outline-white lg:hidden"
+        >
+          Portal menu
+          <ChevronDown aria-hidden="true" className={`h-4 w-4 ${menuOpen ? "rotate-180" : ""}`} />
+        </button>
+        <div id="portal-navigation" className={`gap-3 sm:grid-cols-2 lg:mt-0 lg:grid lg:grid-cols-1 ${menuOpen ? "mt-3 grid" : "hidden"}`}>
+          {visibleSections.map((section) => (
+            <div key={section.title}>
+              {role === "support_admin" ? <p className="px-2 text-xs font-semibold text-emerald-100">{section.title}</p> : null}
+              <nav aria-label={section.title} className="mt-1 flex flex-wrap gap-1 lg:block lg:space-y-1">
+                {section.items.map(({ href, label, icon: Icon }) => {
+                  const isActive = normalizedPathname === href || normalizedPathname.startsWith(`${href}/`);
+                  return (
+                    <Link
+                      key={href}
+                      href={href}
+                      aria-current={isActive ? "page" : undefined}
+                      onClick={() => setMenuOpen(false)}
+                      className={cx(
+                        "flex items-center gap-3 rounded-lg px-2.5 py-2 text-sm font-medium transition focus-visible:outline-white",
+                        isActive ? "bg-[#d8f3e5] text-[#102d2a]" : "text-white/90 hover:bg-white/10 hover:text-white",
+                      )}
+                    >
+                      <Icon aria-hidden="true" className="h-4 w-4 shrink-0" />
+                      <span>{label}</span>
+                      {href === "/portal/support" && supportNotificationCount > 0 ? (
+                        <span className="ml-auto inline-flex min-w-5 items-center justify-center rounded-full bg-rose-600 px-1.5 py-0.5 text-[11px] font-semibold leading-none text-white">
+                          <Bell aria-hidden="true" className="mr-1 h-3 w-3" />
+                          <span aria-label={`${supportNotificationCount} unread updates`}>{supportNotificationCount > 9 ? "9+" : supportNotificationCount}</span>
+                        </span>
+                      ) : null}
+                    </Link>
+                  );
+                })}
+              </nav>
             </div>
-          ) : (
-            <nav className="mt-4 space-y-1">
-              {filteredClientNavItems.map((item) => {
-                const isActive =
-                  normalizedPathname === item.href || normalizedPathname.startsWith(`${item.href}/`);
-                const Icon = item.icon;
-                return (
-                  <Link
-                    key={item.href}
-                    href={item.href}
-                    className={cx(
-                      "flex items-center gap-3 rounded-2xl px-4 py-3 text-sm font-medium transition",
-                      isActive
-                        ? "bg-emerald-600 text-white shadow-sm"
-                        : "text-slate-700 hover:bg-emerald-50 hover:text-emerald-800",
-                    )}
-                  >
-                    <Icon className="h-4 w-4" />
-                    <span>{item.label}</span>
-                    {item.href === "/portal/support" && supportNotificationCount > 0 ? (
-                      <span className="ml-auto inline-flex min-w-5 items-center justify-center rounded-full bg-rose-500 px-1.5 py-0.5 text-[11px] font-semibold leading-none text-white">
-                        <Bell className="mr-1 h-3 w-3" />
-                        {supportNotificationCount > 9 ? "9+" : supportNotificationCount}
-                      </span>
-                    ) : null}
-                  </Link>
-                );
-              })}
-            </nav>
-          )}
+          ))}
         </div>
       </div>
     </aside>

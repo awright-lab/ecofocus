@@ -1485,6 +1485,25 @@ export async function getPortalTeamMembersByCompany(companyId: string) {
   return portalTeamMembers.filter((member) => member.companyId === companyId);
 }
 
+export async function getPortalAssignedUsersByCompany(companyId: string) {
+  const admin = getServiceSupabase();
+  const [homeUsers, memberships] = await Promise.all([
+    admin.from("portal_users").select("id, name, email, status").eq("company_id", companyId),
+    admin.from("portal_workspace_memberships").select("user_id").eq("workspace_company_id", companyId),
+  ]);
+  if (homeUsers.error || memberships.error) throw new Error("Unable to load workspace users.");
+
+  const users = new Map(homeUsers.data.map((user) => [user.id, user]));
+  const additionalIds = memberships.data.map((membership) => membership.user_id).filter((id) => !users.has(id));
+  if (additionalIds.length) {
+    const { data, error } = await admin.from("portal_users")
+      .select("id, name, email, status").in("id", additionalIds);
+    if (error) throw new Error("Unable to load workspace users.");
+    for (const user of data) users.set(user.id, user);
+  }
+  return [...users.values()].sort((a, b) => a.name.localeCompare(b.name));
+}
+
 export async function getPortalTeamInvitesByCompany(companyId: string) {
   const runtimeInvites = await queryPortalTeamInvites(companyId);
   if (runtimeInvites) return runtimeInvites;
