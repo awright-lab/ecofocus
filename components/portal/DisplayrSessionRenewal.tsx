@@ -68,7 +68,7 @@ export function DisplayrSessionRenewal({ origin, dashboardSlug, ready }: {
     };
   }, [origin, dashboardSlug, ready]);
   return <>
-    {failed ? <p role="status" className="mb-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">We couldn’t renew dashboard access. If the dashboard stops responding, reload this page to reconnect.</p> : null}
+    {failed ? <p role="status" className="mb-3 rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">We couldn’t renew dashboard access. If the dashboard stops responding, reload this page to reconnect.</p> : null}
     <iframe ref={frame} src={url} title="Dashboard session renewal" hidden referrerPolicy="no-referrer" />
   </>;
 }

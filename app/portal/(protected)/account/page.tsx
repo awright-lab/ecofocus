@@ -68,7 +68,7 @@ export default async function AccountPage() {
 
   return (
     <div className="space-y-6">
-      <section className="rounded-[32px] border border-slate-200 bg-white p-6">
+      <section className="rounded-md border border-slate-200 bg-white p-6">
         <SectionHeader
           eyebrow="Account"
           title="Workspace and access"
@@ -81,7 +81,7 @@ export default async function AccountPage() {
       </section>
 
       <section className="grid gap-6 xl:grid-cols-3">
-        <div className="rounded-[32px] border border-slate-200 bg-white p-6">
+        <div className="rounded-md border border-slate-200 bg-white p-6">
           <div className="flex items-center gap-3 text-sm font-semibold text-slate-900">
             <Users className="h-5 w-5 text-emerald-700" />
             User info
@@ -102,7 +102,7 @@ export default async function AccountPage() {
           </dl>
         </div>
 
-        <div className="rounded-[32px] border border-slate-200 bg-white p-6">
+        <div className="rounded-md border border-slate-200 bg-white p-6">
           <div className="flex items-center gap-3 text-sm font-semibold text-slate-900">
             <CreditCard className="h-5 w-5 text-emerald-700" />
             Workspace and subscription
@@ -137,7 +137,7 @@ export default async function AccountPage() {
           </dl>
         </div>
 
-        <div className="rounded-[32px] border border-slate-200 bg-slate-950 p-6 text-white">
+        <div className="rounded-md border border-slate-200 bg-slate-950 p-6 text-white">
           <div className="flex items-center gap-3 text-sm font-semibold">
             <LayoutDashboard className="h-5 w-5 text-emerald-300" />
             Seat usage
@@ -145,7 +145,7 @@ export default async function AccountPage() {
           <p className="mt-4 text-4xl font-semibold">{access.subscription.seatsUsed}<span className="text-lg text-slate-400">/{access.subscription.seatsPurchased}</span></p>
           <p className="mt-2 text-sm text-slate-300">Seats used versus seats purchased across the organization.</p>
           {access.effectiveRole === "client_admin" || access.effectiveRole === "agency_admin" ? (
-            <Link href="/portal/team" className="mt-5 inline-flex rounded-xl bg-white px-4 py-2 text-sm font-semibold text-slate-950">
+            <Link href="/portal/team" className="mt-5 inline-flex rounded bg-white px-4 py-2 text-sm font-semibold text-slate-950">
               Manage team access
             </Link>
           ) : null}
@@ -153,7 +153,7 @@ export default async function AccountPage() {
       </section>
 
       {usage.annualHoursLimit ? (
-        <section className="rounded-[32px] border border-slate-200 bg-white p-6">
+        <section className="rounded-md border border-slate-200 bg-white p-6">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div>
               <div className="flex items-center gap-3 text-sm font-semibold text-slate-900">
@@ -164,7 +164,7 @@ export default async function AccountPage() {
                 {usage.hoursUsedDisplay} of {usage.annualHoursLimit} annual hours have been used across this workspace for embedded dashboard access.
               </p>
             </div>
-            <span className={`rounded-full px-3 py-1 text-xs font-semibold ${usage.isLocked ? "bg-amber-100 text-amber-800" : "bg-emerald-100 text-emerald-800"}`}>
+            <span className={`rounded-sm px-2 py-0.5 text-xs font-semibold ${usage.isLocked ? "bg-amber-100 text-amber-800" : "bg-emerald-100 text-emerald-800"}`}>
               {usage.isLocked ? "Allowance exhausted" : `${usage.hoursRemainingDisplay} remaining`}
             </span>
           </div>
@@ -175,12 +175,12 @@ export default async function AccountPage() {
             {!access.isPreviewMode ? (
               <Link
                 href={`/portal/support/new?issueType=${encodeURIComponent("Billing / Invoices")}`}
-                className="rounded-xl bg-slate-950 px-4 py-2 text-sm font-semibold text-white"
+                className="rounded bg-slate-950 px-4 py-2 text-sm font-semibold text-white"
               >
                 Request additional hours
               </Link>
             ) : null}
-            <Link href="/portal/support" className="rounded-xl border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700">
+            <Link href="/portal/support" className="rounded border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700">
               Contact support
             </Link>
           </div>
@@ -188,14 +188,14 @@ export default async function AccountPage() {
       ) : null}
 
       <section className="grid gap-6 xl:grid-cols-[0.9fr_1.1fr]">
-        <div className="rounded-[32px] border border-slate-200 bg-white p-6">
+        <div className="rounded-md border border-slate-200 bg-white p-6">
           <h3 className="text-lg font-semibold text-slate-950">Assigned dashboards</h3>
           <div className="mt-4 space-y-3">
             {dashboards.map((dashboard) => (
-              <div key={dashboard.id} className="rounded-2xl bg-slate-50 px-4 py-3 text-sm text-slate-700">
+              <div key={dashboard.id} className="rounded-md bg-slate-50 px-4 py-3 text-sm text-slate-700">
                 <div className="flex items-center justify-between gap-4">
                   <span className="font-medium text-slate-900">{dashboard.name}</span>
-                  <span className="rounded-full bg-emerald-100 px-3 py-1 text-xs font-semibold text-emerald-700">
+                  <span className="rounded-sm bg-emerald-100 px-2 py-0.5 text-xs font-semibold text-emerald-700">
                     {dashboard.accessTag}
                   </span>
                 </div>
@@ -204,19 +204,19 @@ export default async function AccountPage() {
           </div>
         </div>
 
-        <div className="rounded-[32px] border border-slate-200 bg-white p-6">
+        <div className="rounded-md border border-slate-200 bg-white p-6">
           <h3 className="text-lg font-semibold text-slate-950">Billing and plan support</h3>
           <p className="mt-4 text-sm leading-6 text-slate-600">
             Keep your plan details visible and route billing-related questions to the EcoFocus team.
           </p>
-          <div className="mt-6 rounded-[24px] bg-slate-50 p-5 text-sm text-slate-600">
+          <div className="mt-6 rounded-md bg-slate-50 p-5 text-sm text-slate-600">
             Renewal date, plan status, seat usage, and invoice state shown above reflect the current account record on file for your company.
           </div>
           <div className="mt-6 flex flex-wrap gap-3">
             {!access.isPreviewMode ? (
               <Link
                 href={`/portal/support/new?issueType=${encodeURIComponent("Billing / Invoices")}`}
-                className="rounded-xl bg-slate-950 px-4 py-2 text-sm font-semibold text-white"
+                className="rounded bg-slate-950 px-4 py-2 text-sm font-semibold text-white"
               >
                 Contact billing support
               </Link>
@@ -224,13 +224,13 @@ export default async function AccountPage() {
             {!access.isPreviewMode && access.billingCompany.stripeCustomerId ? (
               <a
                 href="/api/portal/billing/portal"
-                className="rounded-xl border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700"
+                className="rounded border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700"
               >
                 Open billing portal
               </a>
             ) : null}
             {access.effectiveRole === "client_admin" || access.effectiveRole === "agency_admin" ? (
-              <Link href="/portal/team" className="rounded-xl border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700">
+              <Link href="/portal/team" className="rounded border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700">
                 Review team access
               </Link>
             ) : null}
@@ -241,7 +241,7 @@ export default async function AccountPage() {
         </div>
       </section>
 
-      <section className="rounded-[32px] border border-slate-200 bg-white p-6">
+      <section className="rounded-md border border-slate-200 bg-white p-6">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
             <h3 className="text-lg font-semibold text-slate-950">Invoices</h3>
@@ -252,7 +252,7 @@ export default async function AccountPage() {
           {access.billingCompany.stripeCustomerId && !access.isPreviewMode ? (
             <a
               href="/api/portal/billing/portal"
-              className="rounded-xl border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700"
+              className="rounded border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700"
             >
               Manage billing
             </a>
@@ -261,7 +261,7 @@ export default async function AccountPage() {
         <div className="mt-5 space-y-3">
           {invoices.length ? (
             invoices.map((invoice) => (
-              <div key={invoice.id} className="rounded-[24px] bg-slate-50 p-4">
+              <div key={invoice.id} className="rounded-md bg-slate-50 p-4">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
                     <p className="font-semibold text-slate-900">{invoice.description || invoice.number || invoice.id}</p>
@@ -273,7 +273,7 @@ export default async function AccountPage() {
                       {invoice.dueAt ? ` · Due ${formatDate(invoice.dueAt)}` : ""}
                     </p>
                   </div>
-                  <span className="rounded-full bg-slate-200 px-3 py-1 text-xs font-semibold text-slate-700">
+                  <span className="rounded-sm bg-slate-200 px-2 py-0.5 text-xs font-semibold text-slate-700">
                     {invoice.status === "paid"
                       ? "Paid"
                       : invoice.status === "open"
@@ -288,7 +288,7 @@ export default async function AccountPage() {
                         href={invoice.hostedInvoiceUrl}
                         target="_blank"
                         rel="noreferrer"
-                        className="rounded-xl border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700"
+                        className="rounded border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700"
                       >
                         Open invoice
                       </a>
@@ -298,7 +298,7 @@ export default async function AccountPage() {
                         href={invoice.invoicePdf}
                         target="_blank"
                         rel="noreferrer"
-                        className="rounded-xl border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700"
+                        className="rounded border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700"
                       >
                         PDF
                       </a>
@@ -308,14 +308,14 @@ export default async function AccountPage() {
               </div>
             ))
           ) : (
-            <div className="rounded-[24px] bg-slate-50 p-4 text-sm text-slate-600">
+            <div className="rounded-md bg-slate-50 p-4 text-sm text-slate-600">
               No invoices are available for this workspace yet.
             </div>
           )}
         </div>
       </section>
 
-      <section className="rounded-[32px] border border-slate-200 bg-white p-6">
+      <section className="rounded-md border border-slate-200 bg-white p-6">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
             <h3 className="text-lg font-semibold text-slate-950">Usage activity</h3>
@@ -324,14 +324,14 @@ export default async function AccountPage() {
             </p>
           </div>
           {!access.isPreviewMode ? (
-            <Link href="/api/portal/usage/export" className="rounded-xl border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700">
+            <Link href="/api/portal/usage/export" className="rounded border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700">
               Download CSV
             </Link>
           ) : null}
         </div>
         <div className="mt-5 space-y-3">
           {usageLogs.map((log) => (
-            <div key={log.id} className="grid gap-3 rounded-[24px] bg-slate-50 p-4 md:grid-cols-[1.15fr_1fr_0.6fr_0.9fr] md:items-center">
+            <div key={log.id} className="grid gap-3 rounded-md bg-slate-50 p-4 md:grid-cols-[1.15fr_1fr_0.6fr_0.9fr] md:items-center">
               <div>
                 <p className="font-semibold text-slate-900">{log.dashboardName}</p>
                 <p className="mt-1 text-sm text-slate-600">{log.notes || log.eventType}</p>
@@ -345,7 +345,7 @@ export default async function AccountPage() {
             </div>
           ))}
         </div>
-        <div className="mt-4 rounded-2xl bg-slate-50 p-4 text-xs text-slate-600">
+        <div className="mt-4 rounded-md bg-slate-50 p-4 text-xs text-slate-600">
           Need a usage review? Export the log above or contact EcoFocus Support with the dates, dashboards, and activity you want reviewed.
         </div>
       </section>

@@ -93,14 +93,14 @@ export function TeamInviteHistory({
       {invites.map((invite) => {
         const messages = feedback[invite.id] || {};
         return (
-          <div key={invite.id} className="rounded-[24px] bg-slate-50 p-4">
+          <div key={invite.id} className="rounded-md bg-slate-50 p-4">
             <div className="flex flex-wrap items-start justify-between gap-4">
               <div>
                 <p className="font-semibold text-slate-900">{invite.invitedName}</p>
                 <p className="text-sm text-slate-600">{invite.invitedEmail}</p>
               </div>
               <span
-                className={`rounded-full px-3 py-1 text-xs font-semibold ${
+                className={`rounded-sm px-2 py-0.5 text-xs font-semibold ${
                   invite.deliveryStatus === "sent"
                     ? "bg-emerald-100 text-emerald-800"
                     : invite.deliveryStatus === "manual_only"
@@ -123,7 +123,7 @@ export function TeamInviteHistory({
                 <button
                   type="button"
                   onClick={() => copyInviteUrl(invite.id, invite.inviteUrl)}
-                  className="rounded-xl border border-emerald-300 px-3 py-2 text-xs font-semibold text-emerald-800 transition hover:bg-emerald-100"
+                  className="rounded border border-emerald-300 px-3 py-2 text-xs font-semibold text-emerald-800 transition hover:bg-emerald-100"
                 >
                   {copiedId === invite.id ? "Copied" : "Copy setup link"}
                 </button>
@@ -131,7 +131,7 @@ export function TeamInviteHistory({
                   type="button"
                   onClick={() => resendInvite(invite.id)}
                   disabled={resendingId === invite.id}
-                  className="rounded-xl border border-slate-300 px-3 py-2 text-xs font-semibold text-slate-700 transition hover:border-emerald-400 hover:text-emerald-700 disabled:cursor-not-allowed disabled:opacity-60"
+                  className="rounded border border-slate-300 px-3 py-2 text-xs font-semibold text-slate-700 transition hover:border-emerald-400 hover:text-emerald-700 disabled:cursor-not-allowed disabled:opacity-60"
                 >
                   {resendingId === invite.id ? "Refreshing..." : "Refresh setup link"}
                 </button>

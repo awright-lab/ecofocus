@@ -52,7 +52,7 @@ export function PortalSessionMenu({
       <button
         type="button"
         onClick={() => setIsOpen((value) => !value)}
-        className="flex items-center gap-3 rounded-xl border border-slate-200 px-3 py-2 text-left hover:bg-emerald-50 focus-visible:outline-emerald-700"
+        className="flex items-center gap-3 rounded border border-slate-200 px-3 py-2 text-left hover:bg-emerald-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-tealbrand-700"
         aria-expanded={isOpen}
         aria-controls={isOpen ? "portal-session-details" : undefined}
       >
@@ -62,7 +62,7 @@ export function PortalSessionMenu({
       </button>
 
       {isOpen ? (
-        <div id="portal-session-details" className="absolute right-0 top-[calc(100%+0.5rem)] w-64 max-w-[calc(100vw-2rem)] rounded-xl border border-slate-200 bg-white p-4 text-sm text-slate-700 shadow-lg">
+        <div id="portal-session-details" className="absolute right-0 top-[calc(100%+0.5rem)] w-64 max-w-[calc(100vw-2rem)] rounded border border-slate-200 bg-white p-4 text-sm text-slate-700 shadow-lg">
           <div className="space-y-3">
             <p className="text-xs capitalize text-slate-600">{userRoleLabel}</p>
             <div>
@@ -81,7 +81,7 @@ export function PortalSessionMenu({
               <Link
                 href="/portal/account"
                 onClick={() => setIsOpen(false)}
-                className="rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-emerald-950 transition hover:bg-emerald-50"
+                className="rounded border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-emerald-950 transition hover:bg-emerald-50"
               >
                 Account
               </Link>
@@ -89,7 +89,7 @@ export function PortalSessionMenu({
                 <form action="/portal/dev-logout" method="post">
                   <button
                     type="submit"
-                    className="inline-flex items-center gap-2 rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-emerald-950 transition hover:bg-emerald-50"
+                    className="inline-flex items-center gap-2 rounded border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-emerald-950 transition hover:bg-emerald-50"
                   >
                     <LogOut className="h-3.5 w-3.5" />
                     <span>End test session</span>
@@ -100,7 +100,7 @@ export function PortalSessionMenu({
                 <form action="/api/portal/logout" method="post">
                   <button
                     type="submit"
-                    className="inline-flex items-center gap-2 rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-emerald-950 transition hover:bg-emerald-50"
+                    className="inline-flex items-center gap-2 rounded border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-emerald-950 transition hover:bg-emerald-50"
                   >
                     <LogOut className="h-3.5 w-3.5" />
                     <span>Log out</span>

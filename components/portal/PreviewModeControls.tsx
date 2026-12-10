@@ -70,7 +70,7 @@ export function PreviewModeControls({
       <details
         open={isOpen}
         onToggle={(event) => setIsOpen(event.currentTarget.open)}
-        className="overflow-hidden rounded-[24px] border border-slate-900/10 bg-slate-950 text-white shadow-[0_24px_80px_-35px_rgba(15,23,42,0.7)]"
+        className="overflow-hidden rounded-md border border-slate-900/10 bg-slate-950 text-white shadow-lg"
       >
         <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-4">
           <div className="min-w-0">
@@ -85,7 +85,7 @@ export function PreviewModeControls({
         </summary>
 
         <div className="border-t border-white/10 px-4 py-4">
-          <div className="rounded-2xl border border-amber-300/20 bg-amber-300/10 p-3 text-xs leading-5 text-amber-100">
+          <div className="rounded-md border border-amber-300/20 bg-amber-300/10 p-3 text-xs leading-5 text-amber-100">
             <div className="flex items-center gap-2 font-semibold text-amber-50">
               <ShieldAlert className="h-4 w-4" />
               <span>Read-only simulation</span>
@@ -101,7 +101,7 @@ export function PreviewModeControls({
               type="button"
               onClick={() => updatePreview("off")}
               disabled={isPending}
-              className="w-full rounded-2xl border border-rose-300/25 bg-rose-400/10 px-3 py-3 text-left text-sm text-white transition hover:bg-rose-400/15"
+              className="w-full rounded border border-rose-300/25 bg-rose-400/10 px-3 py-3 text-left text-sm text-white transition hover:bg-rose-400/15"
             >
               <div className="font-semibold">Exit preview</div>
               <div className="mt-1 text-xs text-rose-100/80">
@@ -117,7 +117,7 @@ export function PreviewModeControls({
                   type="button"
                   onClick={() => updatePreview(role)}
                   disabled={isPending}
-                  className={`w-full rounded-2xl border px-3 py-3 text-left text-sm transition ${
+                  className={`w-full rounded border px-3 py-3 text-left text-sm transition ${
                     active
                       ? "border-emerald-300 bg-emerald-500/15 text-white"
                       : "border-white/10 bg-white/5 text-emerald-50/85 hover:bg-white/10"

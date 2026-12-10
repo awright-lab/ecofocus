@@ -105,7 +105,7 @@ export function AdminSupportQueueTable({
   }
 
   return (
-    <section className="overflow-hidden rounded-[32px] border border-slate-200 bg-white">
+    <section className="overflow-hidden rounded-md border border-slate-200 bg-white">
       <div className="border-b border-slate-200 px-6 py-4">
         <div className="flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
           <p className="text-sm text-slate-600">
@@ -117,7 +117,7 @@ export function AdminSupportQueueTable({
               <select
                 value={bulkStatus}
                 onChange={(event) => setBulkStatus(event.target.value)}
-                className="rounded-2xl border border-slate-300 px-4 py-2.5 text-sm outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
+                className="rounded border border-slate-300 px-4 py-2.5 text-sm outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
               >
                 <option value="">Keep status</option>
                 <option value="open">Open</option>
@@ -131,7 +131,7 @@ export function AdminSupportQueueTable({
               <select
                 value={bulkOwnerId}
                 onChange={(event) => setBulkOwnerId(event.target.value)}
-                className="rounded-2xl border border-slate-300 px-4 py-2.5 text-sm outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
+                className="rounded border border-slate-300 px-4 py-2.5 text-sm outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
               >
                 <option value="">Keep owner</option>
                 <option value="unassigned">Unassigned</option>
@@ -146,7 +146,7 @@ export function AdminSupportQueueTable({
               type="button"
               onClick={applyBulkUpdates}
               disabled={isSubmitting}
-              className="rounded-xl bg-slate-950 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-60"
+              className="rounded bg-slate-950 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-60"
             >
               {isSubmitting ? "Applying..." : `Apply to ${selectedIds.length || 0}`}
             </button>
@@ -193,10 +193,10 @@ export function AdminSupportQueueTable({
               <div className="mt-3 flex flex-wrap gap-2 min-[1180px]:hidden">
                 <TicketStatusBadge status={ticket.status} />
                 <PriorityBadge priority={ticket.priority} />
-                <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-700">
+                <span className="rounded-sm bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-700">
                   {ticket.awaitingLabel}
                 </span>
-                <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-700">
+                <span className="rounded-sm bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-700">
                   {ticket.escalationLabel}
                 </span>
               </div>
@@ -213,7 +213,7 @@ export function AdminSupportQueueTable({
             </div>
             <div className="space-y-2 min-[1180px]:hidden">
               <p className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">Attention</p>
-              <span className="inline-flex rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-700">
+              <span className="inline-flex rounded-sm bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-700">
                 {ticket.attentionLabel}
               </span>
               <p className="text-xs text-slate-500">{ticket.awaitingLabel}</p>
@@ -221,7 +221,7 @@ export function AdminSupportQueueTable({
             </div>
             <div className="hidden min-[1180px]:block">
               <div className="space-y-2">
-                <span className="inline-flex rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-700">
+                <span className="inline-flex rounded-sm bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-700">
                   {ticket.attentionLabel}
                 </span>
                 <p className="text-xs text-slate-500">{ticket.awaitingLabel}</p>
@@ -232,7 +232,7 @@ export function AdminSupportQueueTable({
               <p className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-500 min-[1180px]:hidden">Owner</p>
               <p className="font-medium text-slate-900 min-[1180px]:font-normal">{ticket.ownerName}</p>
             </div>
-            <div className="rounded-[24px] bg-slate-50 p-4">
+            <div className="rounded-md bg-slate-50 p-4">
               <p className="mb-3 text-xs font-semibold uppercase tracking-[0.18em] text-slate-500 min-[1180px]:hidden">Queue actions</p>
               <TicketAdminControls
                 ticketId={ticket.id}

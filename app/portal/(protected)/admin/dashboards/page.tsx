@@ -72,14 +72,14 @@ export default async function AdminDashboardsPage({
 
         return (
           <div className="space-y-6">
-            <section className="rounded-2xl border border-emerald-950/10 bg-white p-5 sm:p-7">
+            <section className="rounded-md border border-emerald-950/10 bg-white p-5 sm:p-6">
               <SectionHeader
                 title="Dashboard access"
                 description={selectedCompany ? `${configuredCount} dashboards configured for ${selectedCompany.name}.` : "Choose a workspace to manage dashboard access."}
                 actions={selectedCompany?.subscriberType !== "internal" && selectedCompany ? (
                   <Link
                     href={`/portal/admin/workspaces?company=${encodeURIComponent(selectedCompany.id)}`}
-                    className="rounded-xl border border-emerald-900/20 px-4 py-2 text-sm font-semibold text-emerald-900 hover:bg-emerald-50"
+                    className="rounded border border-emerald-900/20 px-4 py-2 text-sm font-semibold text-emerald-900 hover:bg-emerald-50"
                   >
                     Back to company workspace
                   </Link>
@@ -103,7 +103,7 @@ export default async function AdminDashboardsPage({
                   storageReady={isCatalogStorageReady}
                 />
               ) : (
-                <div className="rounded-[32px] border border-slate-200 bg-white p-6 text-sm text-slate-600">
+                <div className="rounded-md border border-slate-200 bg-white p-6 text-sm text-slate-600">
                   No client companies are available yet.
                 </div>
               )}

@@ -69,7 +69,7 @@ export default async function PortalDashboardDetailPage({
 
   return (
     <div className="space-y-6">
-      <section className="rounded-[32px] border border-slate-200 bg-white p-6">
+      <section className="rounded-md border border-slate-200 bg-white p-6">
         <div className="flex flex-col gap-5 xl:flex-row xl:items-start xl:justify-between">
           <div className="max-w-2xl">
             <p className="text-[11px] font-semibold uppercase tracking-[0.24em] text-emerald-700">Dashboard Viewer</p>
@@ -77,27 +77,27 @@ export default async function PortalDashboardDetailPage({
             <p className="mt-3 text-sm leading-7 text-slate-600">{dashboard.description}</p>
           </div>
           <div className="flex max-w-xl flex-wrap gap-3 xl:justify-end">
-            <Link href="/portal/dashboards" className="rounded-xl border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700">
+            <Link href="/portal/dashboards" className="rounded border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700">
               <span className="inline-flex items-center gap-2">
                 <ArrowLeft className="h-4 w-4" />
                 {isSupportAdmin ? "Back to Dashboard Library" : "Back to Dashboards"}
               </span>
             </Link>
-            <Link href={`/portal/support?dashboard=${encodeURIComponent(dashboard.name)}`} className="rounded-xl border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700">
+            <Link href={`/portal/support?dashboard=${encodeURIComponent(dashboard.name)}`} className="rounded border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700">
               Need Help
             </Link>
             {access.isPreviewMode ? (
-              <span className="rounded-xl bg-slate-200 px-4 py-2 text-sm font-semibold text-slate-500">
+              <span className="rounded-md bg-slate-200 px-4 py-2 text-sm font-semibold text-slate-500">
                 Reporting disabled in preview
               </span>
             ) : (
-              <Link href={`/portal/support/new?dashboard=${encodeURIComponent(dashboard.name)}&issueType=${encodeURIComponent("Possible Bug")}`} className="rounded-xl bg-slate-950 px-4 py-2 text-sm font-semibold text-white">
+              <Link href={`/portal/support/new?dashboard=${encodeURIComponent(dashboard.name)}&issueType=${encodeURIComponent("Possible Bug")}`} className="rounded bg-slate-950 px-4 py-2 text-sm font-semibold text-white">
                 Report an Issue
               </Link>
             )}
             <Link
               href="/portal/help/exporting-charts-and-tables"
-              className="rounded-xl border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700"
+              className="rounded border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700"
             >
               Export Tips
             </Link>
@@ -107,9 +107,9 @@ export default async function PortalDashboardDetailPage({
 
       <section className="space-y-6">
         {usage.isLocked ? (
-          <div className="rounded-[28px] border border-amber-200 bg-amber-50 p-8">
+          <div className="rounded-md border border-amber-200 bg-amber-50 p-8">
             <div className="flex items-center gap-3 text-amber-900">
-              <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-white">
+              <div className="flex h-12 w-12 items-center justify-center rounded-md bg-white">
                 <Clock3 className="h-5 w-5" />
               </div>
               <div>
@@ -143,7 +143,7 @@ export default async function PortalDashboardDetailPage({
 
         <div className="grid gap-6 xl:grid-cols-3">
           {isSupportAdmin ? (
-            <div className="rounded-[28px] border border-violet-200 bg-violet-50 p-6">
+            <div className="rounded-md border border-violet-200 bg-violet-50 p-6">
               <h3 className="text-lg font-semibold text-violet-950">Internal company context</h3>
               <p className="mt-3 text-sm leading-6 text-violet-900">
                 You are viewing this dashboard using the <span className="font-semibold">{selectedCompany.name}</span> configuration while signed in as EcoFocus.
@@ -154,7 +154,7 @@ export default async function PortalDashboardDetailPage({
             </div>
           ) : null}
 
-          <div className="rounded-[28px] border border-slate-200 bg-white p-6">
+          <div className="rounded-md border border-slate-200 bg-white p-6">
             <h3 className="text-lg font-semibold text-slate-950">How to use this dashboard</h3>
             <ul className="mt-4 space-y-3 text-sm leading-6 text-slate-600">
               <li>Start with the default view, then apply one segment dimension at a time.</li>
@@ -163,11 +163,11 @@ export default async function PortalDashboardDetailPage({
             </ul>
           </div>
 
-          <div className="rounded-[28px] border border-slate-200 bg-white p-6">
+          <div className="rounded-md border border-slate-200 bg-white p-6">
             <h3 className="text-lg font-semibold text-slate-950">Related help articles</h3>
             <div className="mt-4 space-y-3">
               {relatedArticles.map((article) => (
-                <Link key={article.id} href={`/portal/help/${article.slug}`} className="block rounded-2xl bg-slate-50 p-4 transition hover:bg-slate-100">
+                <Link key={article.id} href={`/portal/help/${article.slug}`} className="block rounded bg-slate-50 p-4 transition hover:bg-slate-100">
                   <p className="text-xs font-semibold uppercase tracking-[0.22em] text-slate-500">{article.category}</p>
                   <p className="mt-2 text-sm font-semibold text-slate-900">{article.title}</p>
                   <p className="mt-2 text-sm text-slate-600">{article.summary}</p>
@@ -176,7 +176,7 @@ export default async function PortalDashboardDetailPage({
             </div>
           </div>
 
-          <div className="rounded-[28px] border border-slate-200 bg-white p-6">
+          <div className="rounded-md border border-slate-200 bg-white p-6">
             <h3 className="text-lg font-semibold text-slate-950">{isSupportAdmin ? "Subscription and access" : "Access details"}</h3>
             <p className="mt-3 text-sm leading-6 text-slate-600">
               Access tag: <span className="font-semibold text-slate-900">{dashboard.accessTag}</span>.
@@ -186,47 +186,47 @@ export default async function PortalDashboardDetailPage({
             </p>
             <div className="mt-4 flex flex-wrap gap-3 text-sm">
               {usage.annualHoursLimit ? (
-                <span className="inline-flex items-center gap-2 rounded-full bg-slate-100 px-3 py-2 font-medium text-slate-700">
+                <span className="inline-flex items-center gap-2 rounded bg-slate-100 px-3 py-2 font-medium text-slate-700">
                   <Clock3 className="h-4 w-4" />
                   {usage.hoursUsedDisplay}/{usage.annualHoursLimit} annual hours used
                 </span>
               ) : null}
               {isSupportAdmin ? (
-                <span className="inline-flex items-center gap-2 rounded-full bg-violet-50 px-3 py-2 font-medium text-violet-700">
+                <span className="inline-flex items-center gap-2 rounded bg-violet-50 px-3 py-2 font-medium text-violet-700">
                   <FileWarning className="h-4 w-4" />
                   Internal support viewing mode
                 </span>
               ) : access.isPreviewMode ? (
-                <span className="inline-flex items-center gap-2 rounded-full bg-sky-50 px-3 py-2 font-medium text-sky-700">
+                <span className="inline-flex items-center gap-2 rounded bg-sky-50 px-3 py-2 font-medium text-sky-700">
                   <FileWarning className="h-4 w-4" />
                   Read-only member preview
                 </span>
               ) : null}
               {isSupportAdmin ? (
-                <span className="inline-flex items-center gap-2 rounded-full bg-emerald-50 px-3 py-2 font-medium text-emerald-700">
+                <span className="inline-flex items-center gap-2 rounded bg-emerald-50 px-3 py-2 font-medium text-emerald-700">
                   <ExternalLink className="h-4 w-4" />
                   {embedState.isConfigured ? "Company dashboard mapping configured" : "Company dashboard mapping required"}
                 </span>
               ) : null}
               {isSupportAdmin ? (
-                <span className="inline-flex items-center gap-2 rounded-full bg-amber-50 px-3 py-2 font-medium text-amber-700">
+                <span className="inline-flex items-center gap-2 rounded bg-amber-50 px-3 py-2 font-medium text-amber-700">
                   <FileWarning className="h-4 w-4" />
                   {embedState.requiresDisplayrLogin ? "Displayr login required" : "Displayr public-link publish mode"}
                 </span>
               ) : null}
-              <span className="inline-flex items-center gap-2 rounded-full bg-sky-50 px-3 py-2 font-medium text-sky-700">
+              <span className="inline-flex items-center gap-2 rounded bg-sky-50 px-3 py-2 font-medium text-sky-700">
                 <LifeBuoy className="h-4 w-4" />
                 Dashboard-aware support actions
               </span>
             </div>
             {isSupportAdmin ? (
-              <div className="mt-4 rounded-2xl bg-slate-50 p-4 text-xs text-slate-600">
+              <div className="mt-4 rounded-md bg-slate-50 p-4 text-xs text-slate-600">
                 Configuration source: <span className="font-semibold text-slate-900">{embedState.configSource}</span>. In production, embeds should come from company-specific private portal configuration storage.
                 {" "}Internal support views do not post dashboard session minutes to the standard usage tracker.
                 {` Current dashboard company context: ${selectedCompany.name}.`}
               </div>
             ) : access.isPreviewMode ? (
-              <div className="mt-4 rounded-2xl bg-slate-50 p-4 text-xs text-slate-600">
+              <div className="mt-4 rounded-md bg-slate-50 p-4 text-xs text-slate-600">
                 Support preview mode uses this company&apos;s dashboard and allowance context for rendering, but it does not post viewer-session minutes or consume the company&apos;s tracked hours.
               </div>
             ) : null}

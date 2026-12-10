@@ -297,7 +297,7 @@ export function AdminDashboardManagementCard({
   }
 
   return (
-    <section className="rounded-[32px] border border-slate-200 bg-white p-6">
+    <section className="rounded-md border border-slate-200 bg-white p-6">
       <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
         <div>
           <h3 className="text-lg font-semibold text-slate-950">Catalog and workspace access</h3>
@@ -309,20 +309,20 @@ export function AdminDashboardManagementCard({
           type="button"
           onClick={() => openDashboard(null)}
           disabled={!storageReady}
-          className="rounded-xl border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-700 transition hover:border-emerald-400 hover:text-emerald-700 disabled:cursor-not-allowed disabled:opacity-50"
+          className="rounded border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-700 transition hover:border-emerald-400 hover:text-emerald-700 disabled:cursor-not-allowed disabled:opacity-50"
         >
           Add dashboard
         </button>
       </div>
 
       {!storageReady ? (
-        <div className="mt-5 rounded-[24px] border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+        <div className="mt-5 rounded-md border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
           Dashboard catalog editing needs runtime storage first. Apply the `portal_dashboards.sql` migration in Supabase to add, remove, or recategorize dashboards from this page.
         </div>
       ) : null}
 
-      <div className="mt-6 rounded-[24px] border border-slate-200 bg-slate-50 p-5">
-        <label className="flex items-center gap-3 rounded-2xl border border-slate-300 bg-white px-4 py-3 text-sm text-slate-600">
+      <div className="mt-6 rounded-md border border-slate-200 bg-slate-50 p-5">
+        <label className="flex items-center gap-3 rounded border border-slate-300 bg-white px-4 py-3 text-sm text-slate-600">
           <Search className="h-4 w-4 text-slate-400" />
           <input
             value={query}
@@ -339,26 +339,26 @@ export function AdminDashboardManagementCard({
             key={dashboard.slug}
             type="button"
             onClick={() => openDashboard(dashboard.slug)}
-            className="rounded-[28px] border border-slate-200 bg-white p-5 text-left shadow-[0_16px_50px_-40px_rgba(15,23,42,0.45)] transition hover:border-emerald-300 hover:bg-emerald-50/30"
+            className="rounded-md border border-slate-200 bg-white p-5 text-left transition hover:border-emerald-300 hover:bg-emerald-50/30"
           >
             <div className="flex flex-wrap items-center gap-2">
-              <span className="rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700">
+              <span className="rounded-sm bg-emerald-50 px-2 py-0.5 text-xs font-semibold text-emerald-700">
                 {dashboard.accessTag}
               </span>
               <span
-                className={`rounded-full px-3 py-1 text-xs font-semibold ${
+                className={`rounded-sm px-2 py-0.5 text-xs font-semibold ${
                   dashboard.isActive ? "bg-slate-950 text-white" : "bg-slate-100 text-slate-600"
                 }`}
               >
                 {dashboard.isActive ? "Enabled for workspace" : "Not enabled"}
               </span>
               {dashboard.availableToAll ? (
-                <span className="rounded-full bg-sky-50 px-3 py-1 text-xs font-semibold text-sky-700">
+                <span className="rounded-sm bg-sky-50 px-2 py-0.5 text-xs font-semibold text-sky-700">
                   Available to all
                 </span>
               ) : null}
               {dashboard.isHidden ? (
-                <span className="rounded-full bg-rose-50 px-3 py-1 text-xs font-semibold text-rose-700">
+                <span className="rounded-sm bg-rose-50 px-2 py-0.5 text-xs font-semibold text-rose-700">
                   Hidden for workspace
                 </span>
               ) : null}
@@ -371,13 +371,13 @@ export function AdminDashboardManagementCard({
       </div>
 
       {!paginatedDashboards.length ? (
-        <div className="mt-6 rounded-[24px] bg-slate-50 p-5 text-sm text-slate-600">
+        <div className="mt-6 rounded-md bg-slate-50 p-5 text-sm text-slate-600">
           No dashboards match this search yet.
         </div>
       ) : null}
 
       {totalPages > 1 ? (
-        <div className="mt-6 flex flex-col gap-3 rounded-[28px] border border-slate-200 bg-white p-5 sm:flex-row sm:items-center sm:justify-between">
+        <div className="mt-6 flex flex-col gap-3 rounded-md border border-slate-200 bg-white p-5 sm:flex-row sm:items-center sm:justify-between">
           <p className="text-sm text-slate-600">
             Showing {(page - 1) * DASHBOARDS_PER_PAGE + 1} - {Math.min(page * DASHBOARDS_PER_PAGE, filteredDashboards.length)} of {filteredDashboards.length} dashboards
           </p>
@@ -386,18 +386,18 @@ export function AdminDashboardManagementCard({
               type="button"
               onClick={() => setPage((current) => Math.max(1, current - 1))}
               disabled={page === 1}
-              className="rounded-xl border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 transition hover:border-slate-400 disabled:cursor-not-allowed disabled:opacity-40"
+              className="rounded border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 transition hover:border-slate-400 disabled:cursor-not-allowed disabled:opacity-40"
             >
               Previous
             </button>
-            <span className="rounded-xl bg-slate-100 px-4 py-2 text-sm font-semibold text-slate-700">
+            <span className="rounded-md bg-slate-100 px-4 py-2 text-sm font-semibold text-slate-700">
               Page {page} of {totalPages}
             </span>
             <button
               type="button"
               onClick={() => setPage((current) => Math.min(totalPages, current + 1))}
               disabled={page === totalPages}
-              className="rounded-xl border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 transition hover:border-slate-400 disabled:cursor-not-allowed disabled:opacity-40"
+              className="rounded border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 transition hover:border-slate-400 disabled:cursor-not-allowed disabled:opacity-40"
             >
               Next
             </button>
@@ -407,7 +407,7 @@ export function AdminDashboardManagementCard({
 
       {isModalOpen ? (
         <div className="fixed inset-0 z-[120] flex items-center justify-center bg-slate-950/45 p-4">
-          <div role="dialog" aria-modal="true" className="max-h-[90vh] w-full max-w-5xl overflow-hidden rounded-[32px] bg-white shadow-[0_28px_120px_-36px_rgba(15,23,42,0.55)]">
+          <div role="dialog" aria-modal="true" className="max-h-[90vh] w-full max-w-5xl overflow-hidden rounded-md bg-white shadow-lg">
             <div className="relative max-h-[90vh] overflow-y-auto p-6">
               <button
                 type="button"
@@ -430,7 +430,7 @@ export function AdminDashboardManagementCard({
             </div>
 
             <div className="mt-6 grid gap-6 xl:grid-cols-[0.95fr_1.05fr]">
-              <div className="rounded-[24px] bg-slate-50 p-5">
+              <div className="rounded-md bg-slate-50 p-5">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
                     <p className="text-sm font-semibold text-slate-900">Catalog details</p>
@@ -444,7 +444,7 @@ export function AdminDashboardManagementCard({
                         setIsDeleteModalOpen(true);
                       }}
                       disabled={isDeleting || !storageReady}
-                      className="inline-flex items-center gap-2 rounded-xl border border-rose-200 px-4 py-2.5 text-sm font-semibold text-rose-600 transition hover:bg-rose-50 disabled:cursor-not-allowed disabled:opacity-50"
+                      className="inline-flex items-center gap-2 rounded border border-rose-200 px-4 py-2.5 text-sm font-semibold text-rose-600 transition hover:bg-rose-50 disabled:cursor-not-allowed disabled:opacity-50"
                     >
                       <Trash2 className="h-4 w-4" />
                       {isDeleting ? "Removing..." : "Remove dashboard"}
@@ -459,7 +459,7 @@ export function AdminDashboardManagementCard({
                       type="text"
                       value={formState.name}
                       onChange={(event) => setFormState((current) => ({ ...current, name: event.target.value }))}
-                      className="w-full rounded-2xl border border-slate-300 px-4 py-3 text-sm outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
+                      className="w-full rounded border border-slate-300 px-4 py-3 text-sm outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
                       placeholder="2026 Shopper Dashboard"
                     />
                   </label>
@@ -471,7 +471,7 @@ export function AdminDashboardManagementCard({
                         type="text"
                         value={formState.slug}
                         onChange={(event) => setFormState((current) => ({ ...current, slug: event.target.value }))}
-                        className="w-full rounded-2xl border border-slate-300 px-4 py-3 text-sm outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
+                        className="w-full rounded border border-slate-300 px-4 py-3 text-sm outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
                         placeholder="2026-shopper-dashboard"
                       />
                     </label>
@@ -481,7 +481,7 @@ export function AdminDashboardManagementCard({
                         type="text"
                         value={formState.accessTag}
                         onChange={(event) => setFormState((current) => ({ ...current, accessTag: event.target.value }))}
-                        className="w-full rounded-2xl border border-slate-300 px-4 py-3 text-sm outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
+                        className="w-full rounded border border-slate-300 px-4 py-3 text-sm outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
                         placeholder="Licensed"
                       />
                     </label>
@@ -493,7 +493,7 @@ export function AdminDashboardManagementCard({
                       value={formState.description}
                       onChange={(event) => setFormState((current) => ({ ...current, description: event.target.value }))}
                       rows={4}
-                      className="w-full rounded-2xl border border-slate-300 px-4 py-3 text-sm outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
+                      className="w-full rounded border border-slate-300 px-4 py-3 text-sm outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
                       placeholder="Describe what this dashboard covers and how support teams should think about it."
                     />
                   </label>
@@ -511,14 +511,14 @@ export function AdminDashboardManagementCard({
                               : "public_link",
                         }))
                       }
-                      className="w-full rounded-2xl border border-slate-300 px-4 py-3 text-sm outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
+                      className="w-full rounded border border-slate-300 px-4 py-3 text-sm outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
                     >
                       <option value="public_link">Public link embed</option>
                       <option value="displayr_login_required">Displayr login required</option>
                     </select>
                   </label>
 
-                  <label className="flex gap-3 rounded-2xl border border-sky-100 bg-sky-50 px-4 py-3 text-sm text-sky-900">
+                  <label className="flex gap-3 rounded border border-sky-100 bg-sky-50 px-4 py-3 text-sm text-sky-900">
                     <input
                       type="checkbox"
                       checked={formState.availableToAll}
@@ -540,7 +540,7 @@ export function AdminDashboardManagementCard({
                 </div>
               </div>
 
-              <div className="rounded-[24px] bg-slate-50 p-5">
+              <div className="rounded-md bg-slate-50 p-5">
                 <p className="text-sm font-semibold text-slate-900">Workspace access</p>
                 <p className="mt-1 text-sm text-slate-600">
                   Control which workspace can open this dashboard and which Displayr URL is used.
@@ -552,7 +552,7 @@ export function AdminDashboardManagementCard({
                     <select
                       value={assignedCompanyId}
                       onChange={(event) => setAssignedCompanyId(event.target.value)}
-                      className="w-full rounded-2xl border border-slate-300 px-4 py-3 text-sm outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
+                      className="w-full rounded border border-slate-300 px-4 py-3 text-sm outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
                     >
                       {companies.map((company) => (
                         <option key={company.id} value={company.id}>
@@ -566,12 +566,12 @@ export function AdminDashboardManagementCard({
                   </label>
 
                   {isLoadingAssignment ? (
-                    <div className="rounded-2xl bg-white px-4 py-3 text-sm text-slate-600">
+                    <div className="rounded-md bg-white px-4 py-3 text-sm text-slate-600">
                       Loading saved access for {assignedCompany?.name || companyName}…
                     </div>
                   ) : null}
 
-                  <label className="inline-flex items-center gap-3 rounded-full bg-white px-4 py-2 text-sm font-medium text-slate-800">
+                  <label className="inline-flex items-center gap-3 rounded bg-white px-4 py-2 text-sm font-medium text-slate-800">
                     <input
                       type="checkbox"
                       checked={formState.isActive}
@@ -586,7 +586,7 @@ export function AdminDashboardManagementCard({
                     Enable access for {assignedCompany?.name || companyName}
                   </label>
 
-                  <label className="inline-flex items-center gap-3 rounded-full bg-rose-50 px-4 py-2 text-sm font-medium text-rose-900">
+                  <label className="inline-flex items-center gap-3 rounded bg-rose-50 px-4 py-2 text-sm font-medium text-rose-900">
                     <input
                       type="checkbox"
                       checked={formState.isHidden}
@@ -613,7 +613,7 @@ export function AdminDashboardManagementCard({
                         }))
                       }
                       placeholder="https://app.displayr.com/Dashboard?id=..."
-                      className="w-full rounded-2xl border border-slate-300 px-4 py-3 text-sm outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
+                      className="w-full rounded border border-slate-300 px-4 py-3 text-sm outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
                     />
                     <p className="mt-2 text-xs text-slate-500">
                       Use the published URL for this workspace’s report. Private reports also need a verified Displayr permission mapping below.
@@ -633,7 +633,7 @@ export function AdminDashboardManagementCard({
                         }))
                       }
                       rows={3}
-                      className="w-full rounded-2xl border border-slate-300 px-4 py-3 text-sm outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
+                      className="w-full rounded border border-slate-300 px-4 py-3 text-sm outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
                       placeholder="Optional internal context about this workspace assignment."
                     />
                   </label>
@@ -646,7 +646,7 @@ export function AdminDashboardManagementCard({
                 type="button"
                 onClick={saveDashboard}
                 disabled={isSavingCatalog || !storageReady}
-                className="rounded-xl bg-slate-950 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-60"
+                className="rounded bg-slate-950 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-60"
               >
                 {isSavingCatalog || isSavingAccess
                   ? "Saving..."
@@ -668,7 +668,7 @@ export function AdminDashboardManagementCard({
             role="dialog"
             aria-modal="true"
             aria-label="Confirm dashboard deletion"
-            className="w-full max-w-lg rounded-[32px] bg-white p-6 shadow-[0_28px_120px_-36px_rgba(15,23,42,0.55)]"
+            className="w-full max-w-lg rounded-md bg-white p-6 shadow-lg"
           >
             <div className="flex items-start justify-between gap-4">
               <div>
@@ -692,7 +692,7 @@ export function AdminDashboardManagementCard({
               </button>
             </div>
 
-            <div className="mt-6 space-y-4 rounded-[24px] border border-rose-200 bg-rose-50 p-5">
+            <div className="mt-6 space-y-4 rounded-md border border-rose-200 bg-rose-50 p-5">
               <p className="text-sm text-rose-900">
                 Type <span className="font-semibold">DELETE</span> to confirm.
               </p>
@@ -701,7 +701,7 @@ export function AdminDashboardManagementCard({
                 value={deleteConfirmation}
                 onChange={(event) => setDeleteConfirmation(event.target.value)}
                 placeholder="Type DELETE"
-                className="w-full rounded-2xl border border-rose-200 bg-white px-4 py-3 text-sm outline-none transition focus:border-rose-400 focus:ring-2 focus:ring-rose-100"
+                className="w-full rounded border border-rose-200 bg-white px-4 py-3 text-sm outline-none transition focus:border-rose-400 focus:ring-2 focus:ring-rose-100"
               />
             </div>
 
@@ -710,7 +710,7 @@ export function AdminDashboardManagementCard({
                 type="button"
                 onClick={deleteDashboard}
                 disabled={deleteConfirmation !== "DELETE" || isDeleting}
-                className="rounded-xl bg-rose-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-rose-700 disabled:cursor-not-allowed disabled:opacity-50"
+                className="rounded bg-rose-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-rose-700 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {isDeleting ? "Deleting..." : "Delete dashboard"}
               </button>
@@ -720,7 +720,7 @@ export function AdminDashboardManagementCard({
                   setIsDeleteModalOpen(false);
                   setDeleteConfirmation("");
                 }}
-                className="rounded-xl border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-700 transition hover:border-slate-400"
+                className="rounded border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-700 transition hover:border-slate-400"
               >
                 Cancel
               </button>

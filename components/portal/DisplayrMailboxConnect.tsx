@@ -36,7 +36,7 @@ export function DisplayrMailboxConnect({ disabled, connected }: { disabled: bool
     }
   }
   return <div className="space-y-3">
-    <button type="button" onClick={connect} disabled={disabled || busy} className="rounded-xl bg-emerald-700 px-5 py-3 font-semibold text-white disabled:opacity-50">
+    <button type="button" onClick={connect} disabled={disabled || busy} className="rounded bg-emerald-700 px-5 py-3 font-semibold text-white disabled:opacity-50">
       {busy ? 'Opening Google…' : connected ? 'Reconnect provisioning mailbox' : 'Connect provisioning mailbox'}
     </button>
     {error ? <p role="alert">{error}</p> : null}

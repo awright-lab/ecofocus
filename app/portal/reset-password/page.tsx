@@ -24,9 +24,9 @@ export default async function PortalResetPasswordPage({
   const type = Array.isArray(typeParam) ? typeParam[0] : typeParam;
 
   return (
-    <div className="min-h-screen bg-[linear-gradient(180deg,#effcf6_0%,#eef5ff_100%)] px-4 py-10 sm:px-6">
+    <div className="min-h-screen bg-[#f4f8f7] px-4 py-10 sm:px-6">
       <div className="mx-auto grid max-w-6xl gap-8 lg:grid-cols-[1.05fr_0.95fr]">
-        <section className="rounded-[32px] bg-[radial-gradient(circle_at_top_left,#0f766e_0%,#064e3b_42%,#0f172a_100%)] p-8 text-white shadow-[0_24px_80px_-40px_rgba(2,44,34,0.7)] sm:p-10">
+        <section className="rounded-md bg-[#102d2a] p-8 text-white sm:p-10">
           <p className="text-[11px] font-semibold uppercase tracking-[0.26em] text-emerald-200">Private EcoFocus Portal</p>
           <h1 className="mt-4 max-w-xl text-4xl font-semibold leading-tight">
             Choose a new password.
@@ -36,7 +36,7 @@ export default async function PortalResetPasswordPage({
           </p>
         </section>
 
-        <section className="rounded-[32px] border border-white/70 bg-white/95 p-6 shadow-[0_18px_60px_-35px_rgba(15,23,42,0.45)] backdrop-blur sm:p-8">
+        <section className="rounded-md border border-slate-200 bg-white p-6 sm:p-8">
           <div className="mx-auto max-w-xl space-y-6">
             <div>
               <p className="text-xs font-semibold uppercase tracking-wide text-emerald-600">Password reset</p>

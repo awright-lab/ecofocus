@@ -180,7 +180,7 @@ export function AdminWorkspaceProvisioningForm({
           <input
             value={form.companyName}
             onChange={(event) => setForm((current) => ({ ...current, companyName: event.target.value }))}
-            className="w-full rounded-2xl border border-slate-300 px-4 py-3 text-sm outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
+            className="w-full rounded border border-slate-300 px-4 py-3 text-sm outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
             placeholder="GreenLoop Foods"
           />
         </label>
@@ -190,7 +190,7 @@ export function AdminWorkspaceProvisioningForm({
           <select
             value={form.subscriberType}
             onChange={(event) => setForm((current) => ({ ...current, subscriberType: event.target.value }))}
-            className="w-full rounded-2xl border border-slate-300 bg-white px-4 py-3 text-sm outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
+            className="w-full rounded border border-slate-300 bg-white px-4 py-3 text-sm outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
           >
             <option value="brand">Brand</option>
             <option value="agency">Agency</option>
@@ -201,7 +201,7 @@ export function AdminWorkspaceProvisioningForm({
         <label className="block">
           <span className="mb-2 block text-sm font-medium text-slate-800">Company logo</span>
           <div className="space-y-3">
-            <label className="flex cursor-pointer items-center justify-between rounded-2xl border border-dashed border-slate-300 bg-slate-50 px-4 py-3 text-sm text-slate-700 transition hover:border-emerald-300 hover:bg-emerald-50/60">
+            <label className="flex cursor-pointer items-center justify-between rounded border border-dashed border-slate-300 bg-slate-50 px-4 py-3 text-sm text-slate-700 transition hover:border-emerald-300 hover:bg-emerald-50/60">
               <span>{isUploadingLogo ? "Uploading logo..." : "Upload logo image"}</span>
               <input
                 type="file"
@@ -218,8 +218,8 @@ export function AdminWorkspaceProvisioningForm({
               />
             </label>
             {form.logoUrl ? (
-              <div className="flex items-center gap-3 rounded-2xl border border-slate-200 bg-white px-3 py-3">
-                <div className="flex h-14 w-14 items-center justify-center overflow-hidden rounded-2xl border border-slate-200 bg-slate-50">
+              <div className="flex items-center gap-3 rounded-md border border-slate-200 bg-white px-3 py-3">
+                <div className="flex h-14 w-14 items-center justify-center overflow-hidden rounded-md border border-slate-200 bg-slate-50">
                   <Image
                     src={form.logoUrl}
                     alt="Company logo preview"
@@ -243,7 +243,7 @@ export function AdminWorkspaceProvisioningForm({
           <input
             value={form.logoUrl}
             onChange={(event) => setForm((current) => ({ ...current, logoUrl: event.target.value }))}
-            className="w-full rounded-2xl border border-slate-300 px-4 py-3 text-sm outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
+            className="w-full rounded border border-slate-300 px-4 py-3 text-sm outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
             placeholder="Optional manual logo URL"
           />
         </label>
@@ -257,7 +257,7 @@ export function AdminWorkspaceProvisioningForm({
           <input
             value={form.billingContactName}
             onChange={(event) => setForm((current) => ({ ...current, billingContactName: event.target.value }))}
-            className="w-full rounded-2xl border border-slate-300 px-4 py-3 text-sm outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
+            className="w-full rounded border border-slate-300 px-4 py-3 text-sm outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
             placeholder="Maya Hernandez"
           />
         </label>
@@ -267,7 +267,7 @@ export function AdminWorkspaceProvisioningForm({
           <input
             value={form.billingEmail}
             onChange={(event) => setForm((current) => ({ ...current, billingEmail: event.target.value }))}
-            className="w-full rounded-2xl border border-slate-300 px-4 py-3 text-sm outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
+            className="w-full rounded border border-slate-300 px-4 py-3 text-sm outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
             placeholder="billing@greenloopfoods.com"
           />
         </label>
@@ -281,7 +281,7 @@ export function AdminWorkspaceProvisioningForm({
           <input
             value={form.adminName}
             onChange={(event) => setForm((current) => ({ ...current, adminName: event.target.value }))}
-            className="w-full rounded-2xl border border-slate-300 px-4 py-3 text-sm outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
+            className="w-full rounded border border-slate-300 px-4 py-3 text-sm outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
             placeholder="John Doe"
           />
         </label>
@@ -291,7 +291,7 @@ export function AdminWorkspaceProvisioningForm({
           <input
             value={form.adminEmail}
             onChange={(event) => setForm((current) => ({ ...current, adminEmail: event.target.value }))}
-            className="w-full rounded-2xl border border-slate-300 px-4 py-3 text-sm outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
+            className="w-full rounded border border-slate-300 px-4 py-3 text-sm outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
             placeholder="john@greenloopfoods.com"
           />
         </label>
@@ -301,7 +301,7 @@ export function AdminWorkspaceProvisioningForm({
           <select
             value={form.planName}
             onChange={(event) => applyPlanPreset(event.target.value as PlanPresetName)}
-            className="w-full rounded-2xl border border-slate-300 bg-white px-4 py-3 text-sm outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
+            className="w-full rounded border border-slate-300 bg-white px-4 py-3 text-sm outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
           >
             <option value="Enterprise Insight Suite">Enterprise Insight Suite</option>
             <option value="Demo Suite">Demo Suite</option>
@@ -319,7 +319,7 @@ export function AdminWorkspaceProvisioningForm({
             value={form.seatsPurchased}
             onChange={(event) => setForm((current) => ({ ...current, seatsPurchased: event.target.value }))}
             disabled={isDemoSuite}
-            className="w-full rounded-2xl border border-slate-300 px-4 py-3 text-sm outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-500"
+            className="w-full rounded border border-slate-300 px-4 py-3 text-sm outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-500"
           />
         </label>
 
@@ -329,12 +329,12 @@ export function AdminWorkspaceProvisioningForm({
             value={form.annualHoursLimit}
             onChange={(event) => setForm((current) => ({ ...current, annualHoursLimit: event.target.value }))}
             disabled={isDemoSuite}
-            className="w-full rounded-2xl border border-slate-300 px-4 py-3 text-sm outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-500"
+            className="w-full rounded border border-slate-300 px-4 py-3 text-sm outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-500"
           />
         </label>
 
         {isDemoSuite ? (
-          <div className="md:col-span-2 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+          <div className="md:col-span-2 rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
             Demo Suite workspaces do not require a renewal date or allowance window. Usage remains available indefinitely.
           </div>
         ) : (
@@ -345,7 +345,7 @@ export function AdminWorkspaceProvisioningForm({
                 type="date"
                 value={form.renewalDate}
                 onChange={(event) => setForm((current) => ({ ...current, renewalDate: event.target.value }))}
-                className="w-full rounded-2xl border border-slate-300 px-4 py-3 text-sm outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
+                className="w-full rounded border border-slate-300 px-4 py-3 text-sm outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
               />
             </label>
 
@@ -355,7 +355,7 @@ export function AdminWorkspaceProvisioningForm({
                 type="date"
                 value={form.periodStart}
                 onChange={(event) => setForm((current) => ({ ...current, periodStart: event.target.value }))}
-                className="w-full rounded-2xl border border-slate-300 px-4 py-3 text-sm outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
+                className="w-full rounded border border-slate-300 px-4 py-3 text-sm outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
               />
             </label>
 
@@ -365,20 +365,20 @@ export function AdminWorkspaceProvisioningForm({
                 type="date"
                 value={form.periodEnd}
                 onChange={(event) => setForm((current) => ({ ...current, periodEnd: event.target.value }))}
-                className="w-full rounded-2xl border border-slate-300 px-4 py-3 text-sm outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
+                className="w-full rounded border border-slate-300 px-4 py-3 text-sm outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
               />
             </label>
           </>
         )}
       </div>
 
-      <div className="rounded-[24px] border border-slate-200 bg-slate-50 p-4">
+      <div className="rounded-md border border-slate-200 bg-slate-50 p-4">
         <div className="flex items-center justify-between gap-4">
           <div>
             <h4 className="text-sm font-semibold text-slate-950">Assigned dashboards</h4>
             <p className="mt-1 text-sm text-slate-600">Choose the dashboards this workspace should see in the portal.</p>
           </div>
-          <span className="rounded-full bg-white px-3 py-1 text-xs font-semibold text-slate-700">
+          <span className="rounded-sm bg-white px-2 py-0.5 text-xs font-semibold text-slate-700">
             {selectedDashboardIds.length} selected
           </span>
         </div>
@@ -395,7 +395,7 @@ export function AdminWorkspaceProvisioningForm({
                       key={dashboard.id}
                       type="button"
                       onClick={() => toggleDashboard(dashboard.id)}
-                      className={`rounded-2xl border px-4 py-3 text-left text-sm transition ${
+                      className={`rounded border px-4 py-3 text-left text-sm transition ${
                         isSelected
                           ? "border-emerald-500 bg-emerald-50 text-emerald-900"
                           : "border-slate-200 bg-white text-slate-700 hover:border-emerald-300 hover:bg-emerald-50/50"
@@ -418,7 +418,7 @@ export function AdminWorkspaceProvisioningForm({
         </div>
       </div>
 
-      <label className="flex items-start gap-3 rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700">
+      <label className="flex items-start gap-3 rounded border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700">
         <input
           type="checkbox"
           checked={form.createStripeCustomer}
@@ -437,7 +437,7 @@ export function AdminWorkspaceProvisioningForm({
         <button
           type="submit"
           disabled={isSubmitting}
-          className="rounded-xl bg-slate-950 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-60"
+          className="rounded bg-slate-950 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-60"
         >
           {isSubmitting ? "Creating..." : "Create workspace"}
         </button>
@@ -446,7 +446,7 @@ export function AdminWorkspaceProvisioningForm({
 
       {isSuccessOpen && success ? (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/40 px-4 py-8">
-          <div className="w-full max-w-lg rounded-[28px] border border-slate-200 bg-white p-6 shadow-xl">
+          <div className="w-full max-w-lg rounded-md border border-slate-200 bg-white p-6 shadow-xl">
             <div className="flex items-start justify-between gap-4">
               <div>
                 <p className="text-xs font-semibold uppercase tracking-[0.2em] text-emerald-600">Workspace created</p>
@@ -455,7 +455,7 @@ export function AdminWorkspaceProvisioningForm({
               <button
                 type="button"
                 onClick={() => setIsSuccessOpen(false)}
-                className="rounded-full border border-slate-200 px-3 py-1 text-xs font-semibold text-slate-600"
+                className="rounded border border-slate-200 px-3 py-1 text-xs font-semibold text-slate-600"
               >
                 Close
               </button>
@@ -465,7 +465,7 @@ export function AdminWorkspaceProvisioningForm({
               <button
                 type="button"
                 onClick={() => setIsSuccessOpen(false)}
-                className="rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-emerald-700"
+                className="rounded bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-emerald-700"
               >
                 Got it
               </button>

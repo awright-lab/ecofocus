@@ -78,7 +78,7 @@ export default async function TicketDetailPage({ params }: { params: Promise<{ i
   return (
     <div className="space-y-6">
       {!access.isPreviewMode ? <TicketNotificationReadMarker ticketId={ticket.id} /> : null}
-      <section className="rounded-[32px] border border-slate-200 bg-white p-6">
+      <section className="rounded-md border border-slate-200 bg-white p-6">
         <SectionHeader
           eyebrow="Ticket Detail"
           title={ticket.subject}
@@ -87,15 +87,15 @@ export default async function TicketDetailPage({ params }: { params: Promise<{ i
         <div className="mt-5 flex flex-wrap gap-3">
           <TicketStatusBadge status={ticket.status} />
           <PriorityBadge priority={ticket.priority} />
-          <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-700">{ticket.issueType}</span>
-          <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-700">
+          <span className="rounded-sm bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-700">{ticket.issueType}</span>
+          <span className="rounded-sm bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-700">
             Opened {formatDate(ticket.createdAt)}
           </span>
         </div>
       </section>
 
       <section className="space-y-6">
-        <div className="rounded-[32px] border border-slate-200 bg-white p-6">
+        <div className="rounded-md border border-slate-200 bg-white p-6">
           <h3 className="text-lg font-semibold text-slate-950">Ticket metadata</h3>
           <dl className="mt-4 space-y-3 text-sm text-slate-600">
             <div className="flex items-center justify-between gap-4">
@@ -126,11 +126,11 @@ export default async function TicketDetailPage({ params }: { params: Promise<{ i
         </div>
 
         <div className="grid gap-6 xl:grid-cols-[minmax(0,1.3fr)_minmax(320px,0.7fr)]">
-          <div className="min-w-0 rounded-[32px] border border-slate-200 bg-white p-6">
+          <div className="min-w-0 rounded-md border border-slate-200 bg-white p-6">
           <h3 className="text-lg font-semibold text-slate-950">Message thread</h3>
           <div className="mt-6 space-y-4">
             {messages.map((message) => (
-              <div key={message.id} className={`min-w-0 rounded-[24px] p-4 ${message.isInternal ? "bg-amber-50" : "bg-slate-50"}`}>
+              <div key={message.id} className={`min-w-0 rounded-md p-4 ${message.isInternal ? "bg-amber-50" : "bg-slate-50"}`}>
                 <div className="flex items-center justify-between gap-4 text-xs text-slate-500">
                   <span className="font-semibold text-slate-800">
                     {authorsById.get(message.authorId)?.name || "EcoFocus Team"}
@@ -139,7 +139,7 @@ export default async function TicketDetailPage({ params }: { params: Promise<{ i
                 </div>
                 <div className="mt-3 text-sm leading-6 text-slate-700">{renderMessageBody(message.body)}</div>
                 {message.isInternal ? (
-                  <span className="mt-3 inline-flex items-center gap-2 rounded-full bg-amber-100 px-3 py-1 text-xs font-semibold text-amber-800">
+                  <span className="mt-3 inline-flex items-center gap-2 rounded-sm bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800">
                     <ShieldCheck className="h-3.5 w-3.5" />
                     Internal note
                   </span>
@@ -149,9 +149,9 @@ export default async function TicketDetailPage({ params }: { params: Promise<{ i
           </div>
           </div>
 
-          <div className="rounded-[32px] border border-slate-200 bg-white p-6">
+          <div className="rounded-md border border-slate-200 bg-white p-6">
             <h3 className="text-lg font-semibold text-slate-950">Reply</h3>
-            <div className="mt-4 rounded-[24px] bg-slate-50 p-5">
+            <div className="mt-4 rounded-md bg-slate-50 p-5">
               <div className="mb-4 flex items-center gap-2 text-sm font-semibold text-slate-800">
                 <MessageSquarePlus className="h-4 w-4 text-emerald-700" />
                 Add a reply
@@ -163,7 +163,7 @@ export default async function TicketDetailPage({ params }: { params: Promise<{ i
               />
             </div>
             {showInternal ? (
-              <div className="mt-4 rounded-[24px] border border-slate-200 bg-slate-950 p-4 text-white">
+              <div className="mt-4 rounded-md border border-slate-200 bg-slate-950 p-4 text-white">
                 <h4 className="text-sm font-semibold">Internal notes</h4>
                 <p className="mt-2 text-sm leading-6 text-slate-300">
                   Support-only notes can be saved from the reply box above and stay hidden from client users.
@@ -174,10 +174,10 @@ export default async function TicketDetailPage({ params }: { params: Promise<{ i
         </div>
 
         <div className="space-y-6">
-          <div className="rounded-[32px] border border-slate-200 bg-white p-6">
+          <div className="rounded-md border border-slate-200 bg-white p-6">
             <h3 className="text-lg font-semibold text-slate-950">Response visibility</h3>
             <div className="mt-4 space-y-4">
-              <div className="rounded-[24px] bg-slate-50 p-4">
+              <div className="rounded-md bg-slate-50 p-4">
                 <p className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">Waiting on</p>
                 <p className="mt-2 text-lg font-semibold text-slate-950">{lifecycle.awaitingLabel}</p>
                 <p className="mt-2 text-sm text-slate-600">
@@ -194,7 +194,7 @@ export default async function TicketDetailPage({ params }: { params: Promise<{ i
                         : "Waiting for the first support action."}
                 </p>
               </div>
-              <div className="rounded-[24px] bg-slate-50 p-4">
+              <div className="rounded-md bg-slate-50 p-4">
                 <p className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">First response</p>
                 <p className="mt-2 text-lg font-semibold text-slate-950">{formatResponseTime(lifecycle.firstResponseMinutes)}</p>
                 <p className="mt-2 text-sm text-slate-600">
@@ -203,7 +203,7 @@ export default async function TicketDetailPage({ params }: { params: Promise<{ i
                     : "No support reply has been posted yet."}
                 </p>
               </div>
-              <div className="rounded-[24px] bg-slate-50 p-4">
+              <div className="rounded-md bg-slate-50 p-4">
                 <p className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">Latest visible reply</p>
                 <p className="mt-2 text-lg font-semibold text-slate-950">
                   {lifecycle.latestVisibleReplyAuthorName || "No replies yet"}
@@ -218,10 +218,10 @@ export default async function TicketDetailPage({ params }: { params: Promise<{ i
           </div>
 
           {showInternal ? (
-            <div className="rounded-[32px] border border-slate-200 bg-white p-6">
+            <div className="rounded-md border border-slate-200 bg-white p-6">
               <h3 className="text-lg font-semibold text-slate-950">SLA and escalation</h3>
               <div className="mt-4 space-y-4">
-                <div className="rounded-[24px] bg-slate-50 p-4">
+                <div className="rounded-md bg-slate-50 p-4">
                   <p className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">First response target</p>
                   <p className="mt-2 text-lg font-semibold text-slate-950">
                     {formatResponseTarget(lifecycle.firstResponseTargetMinutes)}
@@ -232,12 +232,12 @@ export default async function TicketDetailPage({ params }: { params: Promise<{ i
                       : `Due by ${formatDateTime(lifecycle.firstResponseDueAt)}`}
                   </p>
                 </div>
-                <div className="rounded-[24px] bg-slate-50 p-4">
+                <div className="rounded-md bg-slate-50 p-4">
                   <p className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">Escalation state</p>
                   <p className="mt-2 text-lg font-semibold text-slate-950">{lifecycle.escalationLabel}</p>
                   <p className="mt-2 text-sm text-slate-600">{lifecycle.escalationReason}</p>
                 </div>
-                <div className="rounded-[24px] bg-slate-50 p-4">
+                <div className="rounded-md bg-slate-50 p-4">
                   <p className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">Ticket age and follow-up</p>
                   <p className="mt-2 text-lg font-semibold text-slate-950">{formatTicketAge(lifecycle.ticketAgeMinutes)}</p>
                   <p className="mt-2 text-sm text-slate-600">
@@ -251,12 +251,12 @@ export default async function TicketDetailPage({ params }: { params: Promise<{ i
           ) : null}
 
           {showInternal ? (
-            <div className="rounded-[32px] border border-slate-200 bg-white p-6">
+            <div className="rounded-md border border-slate-200 bg-white p-6">
               <h3 className="text-lg font-semibold text-slate-950">Assignment and status</h3>
               <p className="mt-3 text-sm leading-6 text-slate-600">
                 Update ownership and workflow status directly from the ticket thread so support operations stay aligned with the latest client conversation.
               </p>
-              <div className="mt-4 rounded-[24px] bg-slate-50 p-5">
+              <div className="mt-4 rounded-md bg-slate-50 p-5">
                 <TicketAdminControls
                   ticketId={ticket.id}
                   currentStatus={ticket.status}
@@ -270,7 +270,7 @@ export default async function TicketDetailPage({ params }: { params: Promise<{ i
         </div>
 
         {showInternal ? (
-          <div className="rounded-[32px] border border-slate-200 bg-white p-6">
+          <div className="rounded-md border border-slate-200 bg-white p-6">
             <h3 className="text-lg font-semibold text-slate-950">Ticket history</h3>
             <p className="mt-3 text-sm leading-6 text-slate-600">
               A running audit trail of support-admin actions for this ticket, including assignment changes, internal notes, replies, and queue updates.
@@ -278,7 +278,7 @@ export default async function TicketDetailPage({ params }: { params: Promise<{ i
             <div className="mt-4 space-y-3">
               {historyLogs.length ? (
                 historyLogs.map((log) => (
-                  <div key={log.id} className="rounded-[24px] bg-slate-50 p-4">
+                  <div key={log.id} className="rounded-md bg-slate-50 p-4">
                     <div className="flex items-center justify-between gap-3">
                       <p className="font-semibold text-slate-900">
                         {typeof log.metadata?.action === "string"
@@ -294,7 +294,7 @@ export default async function TicketDetailPage({ params }: { params: Promise<{ i
                   </div>
                 ))
               ) : (
-                <div className="rounded-[24px] bg-slate-50 p-4 text-sm text-slate-600">
+                <div className="rounded-md bg-slate-50 p-4 text-sm text-slate-600">
                   Ticket history will appear here as support admins work the issue.
                 </div>
               )}
@@ -374,7 +374,7 @@ function renderMessageBody(body: string) {
       return (
         <blockquote
           key={`${index}-${block.text.slice(0, 12)}`}
-          className="rounded-r-[18px] border-l-4 border-emerald-300 bg-white px-4 py-3 text-slate-700"
+          className="rounded-r-md border-l-4 border-emerald-300 bg-white px-4 py-3 text-slate-700"
         >
           {block.text}
         </blockquote>
@@ -397,7 +397,7 @@ function renderMessageBody(body: string) {
       return (
         <pre
           key={`${index}-${block.text.slice(0, 12)}`}
-          className="overflow-x-auto rounded-[20px] bg-slate-950 px-4 py-3 text-sm text-slate-100"
+          className="overflow-x-auto rounded-md bg-slate-950 px-4 py-3 text-sm text-slate-100"
         >
           <code>{block.text}</code>
         </pre>
@@ -424,7 +424,7 @@ function renderMessageBody(body: string) {
                   {block.url ? "Attachment ready to open" : "Attachment name recorded"}
                 </p>
               </div>
-              <span className="rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700">
+              <span className="rounded-sm bg-emerald-50 px-2 py-0.5 text-xs font-semibold text-emerald-700">
                 {block.isImage ? "Image" : "File"}
               </span>
             </div>
@@ -449,7 +449,7 @@ function renderMessageBody(body: string) {
             href={block.url}
             target="_blank"
             rel="noreferrer"
-            className="block overflow-hidden rounded-[20px] border border-slate-200 bg-white transition hover:border-emerald-300"
+            className="block overflow-hidden rounded-md border border-slate-200 bg-white transition hover:border-emerald-300"
           >
             {cardContent}
           </a>
@@ -459,7 +459,7 @@ function renderMessageBody(body: string) {
       return (
         <div
           key={`${index}-${block.name}`}
-          className="overflow-hidden rounded-[20px] border border-slate-200 bg-white"
+          className="overflow-hidden rounded-md border border-slate-200 bg-white"
         >
           {cardContent}
         </div>

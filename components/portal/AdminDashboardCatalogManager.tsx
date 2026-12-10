@@ -121,7 +121,7 @@ export function AdminDashboardCatalogManager({
   }
 
   return (
-    <section className={compact ? "space-y-5" : "rounded-[32px] border border-slate-200 bg-white p-6"}>
+    <section className={compact ? "space-y-5" : "rounded-md border border-slate-200 bg-white p-6"}>
       <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
         <div>
           <h3 className="text-lg font-semibold text-slate-950">Dashboard catalog</h3>
@@ -133,21 +133,21 @@ export function AdminDashboardCatalogManager({
           type="button"
           onClick={() => selectDashboard(null)}
           disabled={!storageReady}
-          className="rounded-xl border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-700 transition hover:border-emerald-400 hover:text-emerald-700"
+          className="rounded border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-700 transition hover:border-emerald-400 hover:text-emerald-700"
         >
           Add dashboard
         </button>
       </div>
 
       {!storageReady ? (
-        <div className="mt-5 rounded-[24px] border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+        <div className="mt-5 rounded-md border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
           Dashboard catalog editing needs runtime storage first. Apply the `portal_dashboards.sql` migration in Supabase to add, remove, or recategorize dashboards from this page.
         </div>
       ) : null}
 
       <div className="mt-6 grid gap-6 xl:grid-cols-[0.9fr_1.1fr]">
         <div className="space-y-4">
-          <label className="flex items-center gap-3 rounded-2xl border border-slate-300 px-4 py-3 text-sm text-slate-600">
+          <label className="flex items-center gap-3 rounded border border-slate-300 px-4 py-3 text-sm text-slate-600">
             <Search className="h-4 w-4 text-slate-400" />
             <input
               value={query}
@@ -165,7 +165,7 @@ export function AdminDashboardCatalogManager({
                   key={dashboard.slug}
                   type="button"
                   onClick={() => selectDashboard(dashboard.slug)}
-                  className={`w-full rounded-[24px] border px-4 py-4 text-left transition ${
+                  className={`w-full rounded border px-4 py-4 text-left transition ${
                     isSelected
                       ? "border-emerald-500 bg-emerald-50"
                       : "border-slate-200 bg-slate-50 hover:border-emerald-300 hover:bg-emerald-50/50"
@@ -173,11 +173,11 @@ export function AdminDashboardCatalogManager({
                 >
                   <div className="flex flex-wrap items-center gap-2">
                     <p className="font-semibold text-slate-900">{dashboard.name}</p>
-                    <span className="rounded-full bg-slate-950 px-2.5 py-1 text-[10px] font-semibold uppercase tracking-[0.16em] text-white">
+                    <span className="rounded bg-slate-950 px-2.5 py-1 text-[10px] font-semibold uppercase tracking-[0.16em] text-white">
                       {dashboard.accessTag}
                     </span>
                     {dashboard.availableToAll ? (
-                      <span className="rounded-full bg-sky-100 px-2.5 py-1 text-[10px] font-semibold uppercase tracking-[0.16em] text-sky-800">
+                      <span className="rounded bg-sky-100 px-2.5 py-1 text-[10px] font-semibold uppercase tracking-[0.16em] text-sky-800">
                         All workspaces
                       </span>
                     ) : null}
@@ -189,7 +189,7 @@ export function AdminDashboardCatalogManager({
           </div>
         </div>
 
-        <div className="rounded-[24px] bg-slate-50 p-5">
+        <div className="rounded-md bg-slate-50 p-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <p className="text-sm font-semibold text-slate-900">
@@ -206,7 +206,7 @@ export function AdminDashboardCatalogManager({
                 type="button"
                 onClick={deleteDashboard}
                 disabled={isDeleting || !storageReady}
-                className="inline-flex items-center gap-2 rounded-xl border border-rose-200 px-4 py-2.5 text-sm font-semibold text-rose-600 transition hover:bg-rose-50 disabled:cursor-not-allowed disabled:opacity-50"
+                className="inline-flex items-center gap-2 rounded border border-rose-200 px-4 py-2.5 text-sm font-semibold text-rose-600 transition hover:bg-rose-50 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 <Trash2 className="h-4 w-4" />
                 {isDeleting ? "Removing..." : "Remove dashboard"}
@@ -221,7 +221,7 @@ export function AdminDashboardCatalogManager({
                 type="text"
                 value={formState.name}
                 onChange={(event) => setFormState((current) => ({ ...current, name: event.target.value }))}
-                className="w-full rounded-2xl border border-slate-300 px-4 py-3 text-sm outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
+                className="w-full rounded border border-slate-300 px-4 py-3 text-sm outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
                 placeholder="2026 Shopper Dashboard"
               />
             </label>
@@ -233,7 +233,7 @@ export function AdminDashboardCatalogManager({
                   type="text"
                   value={formState.slug}
                   onChange={(event) => setFormState((current) => ({ ...current, slug: event.target.value }))}
-                  className="w-full rounded-2xl border border-slate-300 px-4 py-3 text-sm outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
+                  className="w-full rounded border border-slate-300 px-4 py-3 text-sm outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
                   placeholder="2026-shopper-dashboard"
                 />
               </label>
@@ -243,7 +243,7 @@ export function AdminDashboardCatalogManager({
                   type="text"
                   value={formState.accessTag}
                   onChange={(event) => setFormState((current) => ({ ...current, accessTag: event.target.value }))}
-                  className="w-full rounded-2xl border border-slate-300 px-4 py-3 text-sm outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
+                  className="w-full rounded border border-slate-300 px-4 py-3 text-sm outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
                   placeholder="Licensed"
                 />
               </label>
@@ -255,7 +255,7 @@ export function AdminDashboardCatalogManager({
                 value={formState.description}
                 onChange={(event) => setFormState((current) => ({ ...current, description: event.target.value }))}
                 rows={4}
-                className="w-full rounded-2xl border border-slate-300 px-4 py-3 text-sm outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
+                className="w-full rounded border border-slate-300 px-4 py-3 text-sm outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
                 placeholder="Describe what this dashboard covers and how support teams should think about it."
               />
             </label>
@@ -273,14 +273,14 @@ export function AdminDashboardCatalogManager({
                         : "public_link",
                   }))
                 }
-                className="w-full rounded-2xl border border-slate-300 px-4 py-3 text-sm outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
+                className="w-full rounded border border-slate-300 px-4 py-3 text-sm outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
               >
                 <option value="public_link">Public link embed</option>
                 <option value="displayr_login_required">Displayr login required</option>
               </select>
             </label>
 
-            <label className="flex gap-3 rounded-2xl border border-sky-100 bg-sky-50 px-4 py-3 text-sm text-sky-900">
+            <label className="flex gap-3 rounded border border-sky-100 bg-sky-50 px-4 py-3 text-sm text-sky-900">
               <input
                 type="checkbox"
                 checked={formState.availableToAll}
@@ -307,7 +307,7 @@ export function AdminDashboardCatalogManager({
               type="button"
               onClick={saveDashboard}
               disabled={isSaving || !storageReady}
-              className="rounded-xl bg-slate-950 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-60"
+              className="rounded bg-slate-950 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-60"
             >
               {isSaving ? "Saving..." : selectedSlug ? "Save catalog changes" : "Create dashboard"}
             </button>

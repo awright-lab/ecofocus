@@ -53,7 +53,7 @@ export function AdminWorkspaceDeleteCard({
   }
 
   return (
-    <div className="rounded-[24px] border border-rose-200 bg-white p-5">
+    <div className="rounded-md border border-rose-200 bg-white p-5">
       <div className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
         <div>
           <p className="text-[11px] font-semibold uppercase tracking-[0.22em] text-rose-700">Danger zone</p>
@@ -68,7 +68,7 @@ export function AdminWorkspaceDeleteCard({
             setIsOpen(true);
             setError(null);
           }}
-          className="rounded-xl bg-rose-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-rose-700"
+          className="rounded bg-rose-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-rose-700"
         >
           Delete workspace
         </button>
@@ -80,7 +80,7 @@ export function AdminWorkspaceDeleteCard({
             role="dialog"
             aria-modal="true"
             aria-label="Confirm workspace deletion"
-            className="w-full max-w-lg rounded-[32px] bg-white p-6 shadow-[0_28px_120px_-36px_rgba(15,23,42,0.55)]"
+            className="w-full max-w-lg rounded-md bg-white p-6 shadow-lg"
           >
             <div className="flex items-start justify-between gap-4">
               <div>
@@ -100,7 +100,7 @@ export function AdminWorkspaceDeleteCard({
               </button>
             </div>
 
-            <div className="mt-6 space-y-4 rounded-[24px] border border-rose-200 bg-rose-50 p-5">
+            <div className="mt-6 space-y-4 rounded-md border border-rose-200 bg-rose-50 p-5">
               <p className="text-sm text-rose-900">
                 Type <span className="font-semibold">DELETE</span> to confirm.
               </p>
@@ -109,7 +109,7 @@ export function AdminWorkspaceDeleteCard({
                 value={confirmation}
                 onChange={(event) => setConfirmation(event.target.value)}
                 placeholder="Type DELETE"
-                className="w-full rounded-2xl border border-rose-200 bg-white px-4 py-3 text-sm outline-none transition focus:border-rose-400 focus:ring-2 focus:ring-rose-100"
+                className="w-full rounded border border-rose-200 bg-white px-4 py-3 text-sm outline-none transition focus:border-rose-400 focus:ring-2 focus:ring-rose-100"
               />
             </div>
 
@@ -120,7 +120,7 @@ export function AdminWorkspaceDeleteCard({
                 type="button"
                 onClick={deleteWorkspace}
                 disabled={confirmation !== "DELETE" || isDeleting}
-                className="rounded-xl bg-rose-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-rose-700 disabled:cursor-not-allowed disabled:opacity-50"
+                className="rounded bg-rose-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-rose-700 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {isDeleting ? "Deleting..." : "Delete workspace"}
               </button>
@@ -128,7 +128,7 @@ export function AdminWorkspaceDeleteCard({
                 type="button"
                 onClick={closeModal}
                 disabled={isDeleting}
-                className="rounded-xl border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-700 transition hover:border-slate-400 disabled:cursor-not-allowed disabled:opacity-60"
+                className="rounded border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-700 transition hover:border-slate-400 disabled:cursor-not-allowed disabled:opacity-60"
               >
                 Cancel
               </button>

@@ -21,7 +21,7 @@ export default async function PortalWorkspacesPage() {
 
   return (
     <div className="space-y-6">
-      <section className="rounded-[32px] border border-white/70 bg-white/90 p-6 shadow-[0_18px_60px_-35px_rgba(15,23,42,0.4)]">
+      <section className="rounded-md border border-slate-200 bg-white p-6">
         <SectionHeader
           eyebrow="Workspace Access"
           title="Switch workspaces"
@@ -29,7 +29,7 @@ export default async function PortalWorkspacesPage() {
         />
       </section>
 
-      <section className="rounded-[32px] border border-slate-200 bg-white p-6">
+      <section className="rounded-md border border-slate-200 bg-white p-6">
         <WorkspacesDirectory
           companies={access.accessibleCompanies}
           currentCompanyId={access.company.id}

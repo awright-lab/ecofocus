@@ -126,7 +126,7 @@ export function TicketReplyForm({
         onChange={(event) => setBody(event.target.value)}
         rows={5}
         disabled={readOnly}
-        className="w-full rounded-[24px] border border-slate-300 px-4 py-3 text-sm text-slate-900 outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
+        className="w-full rounded border border-slate-300 px-4 py-3 text-sm text-slate-900 outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
         placeholder={allowInternalNotes ? "Add a client reply or internal support note." : "Reply with any additional context, screenshots, or follow-up questions."}
       />
       <div
@@ -145,7 +145,7 @@ export function TicketReplyForm({
           const file = event.dataTransfer.files?.[0] || null;
           setSelectedAttachment(file);
         }}
-        className={`rounded-[24px] border border-dashed p-4 transition ${
+        className={`rounded-md border border-dashed p-4 transition ${
           isDraggingFile ? "border-emerald-500 bg-emerald-50" : "border-slate-300 bg-slate-50"
         }`}
       >
@@ -160,7 +160,7 @@ export function TicketReplyForm({
             type="button"
             onClick={() => fileInputRef.current?.click()}
             disabled={readOnly}
-            className="inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-700 transition hover:border-emerald-400 hover:text-emerald-700 disabled:cursor-not-allowed disabled:opacity-60"
+            className="inline-flex items-center gap-2 rounded border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-700 transition hover:border-emerald-400 hover:text-emerald-700 disabled:cursor-not-allowed disabled:opacity-60"
           >
             <Upload className="h-4 w-4" />
             Choose file
@@ -177,7 +177,7 @@ export function TicketReplyForm({
           className="hidden"
         />
         {attachmentFile ? (
-          <div className="mt-4 rounded-[20px] border border-slate-200 bg-white p-3">
+          <div className="mt-4 rounded-md border border-slate-200 bg-white p-3">
             <div className="flex items-start justify-between gap-3">
               <div className="flex min-w-0 items-start gap-3">
                 {attachmentPreviewUrl ? (
@@ -186,10 +186,10 @@ export function TicketReplyForm({
                     alt={attachmentFile.name}
                     width={64}
                     height={64}
-                    className="h-16 w-16 rounded-2xl object-cover"
+                    className="h-16 w-16 rounded-md object-cover"
                   />
                 ) : (
-                  <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-slate-100 text-slate-500">
+                  <div className="flex h-16 w-16 items-center justify-center rounded-md bg-slate-100 text-slate-500">
                     <Paperclip className="h-5 w-5" />
                   </div>
                 )}
@@ -207,7 +207,7 @@ export function TicketReplyForm({
                 type="button"
                 onClick={clearAttachment}
                 disabled={isSubmitting}
-                className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-semibold text-slate-500 transition hover:bg-slate-100 hover:text-slate-700 disabled:cursor-not-allowed disabled:opacity-60"
+                className="inline-flex items-center gap-1 rounded px-2 py-1 text-xs font-semibold text-slate-500 transition hover:bg-slate-100 hover:text-slate-700 disabled:cursor-not-allowed disabled:opacity-60"
               >
                 <X className="h-4 w-4" />
                 Remove
@@ -245,7 +245,7 @@ export function TicketReplyForm({
         <button
           type="submit"
           disabled={isSubmitting || readOnly}
-          className="rounded-xl bg-slate-950 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-60"
+          className="rounded bg-slate-950 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-60"
         >
           {readOnly ? "Reply disabled in preview" : isSubmitting ? "Sending..." : allowInternalNotes && isInternal ? "Save internal note" : "Send reply"}
         </button>

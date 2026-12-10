@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ArrowUpRight, LayoutDashboard, Mail, Plus, Users } from "lucide-react";
+import { ChevronRight, LayoutDashboard, Mail, Plus, UserPlus } from "lucide-react";
 import { AdminWorkspaceAccessCard } from "@/components/portal/AdminWorkspaceAccessCard";
 import { AdminSubscriptionRecoveryForm } from "@/components/portal/AdminSubscriptionRecoveryForm";
 import { AdminWorkspaceDeleteCard } from "@/components/portal/AdminWorkspaceDeleteCard";
@@ -154,7 +154,7 @@ export default async function AdminWorkspacesPage({
           { href: buildWorkspaceHref("overview", selectedCompanyId), label: "Overview", active: selectedView === "overview" },
           { href: buildWorkspaceHref("users", selectedCompanyId), label: "People", active: selectedView === "users" },
           { href: dashboardHref, label: "Dashboards", active: false },
-          { href: buildWorkspaceHref("access", selectedCompanyId), label: "Access emails", active: selectedView === "access" },
+          { href: buildWorkspaceHref("access", selectedCompanyId), label: "Admin setup emails", active: selectedView === "access" },
           { href: buildWorkspaceHref("billing", selectedCompanyId), label: "Billing", active: selectedView === "billing" },
           { href: buildWorkspaceHref("invoices", selectedCompanyId), label: "Invoices", active: selectedView === "invoices" },
           { href: buildWorkspaceHref("recovery", selectedCompanyId), label: "Recovery", active: selectedView === "recovery" },
@@ -162,16 +162,15 @@ export default async function AdminWorkspacesPage({
 
         return (
           <div className="space-y-5">
-            <section className="rounded-2xl border border-emerald-950/10 bg-white">
-              <div className="flex flex-wrap items-start justify-between gap-4 px-5 py-5 sm:px-7">
-                <div>
-                  <h1 className="text-3xl font-semibold tracking-tight text-emerald-950">Manage workspaces</h1>
-                  <p className="mt-2 text-sm text-slate-600">Manage client accounts, dashboard access, and subscriptions.</p>
-                </div>
+            <section className="rounded-md border border-emerald-950/10 bg-white">
+              <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4 sm:px-6">
+                <h1 className="text-2xl font-semibold tracking-tight text-slate-950">Manage workspaces</h1>
                 {selectedView !== "create" ? (
                   <Link
                     href={buildWorkspaceHref("create", selectedCompanyId)}
-                    className="inline-flex items-center gap-2 rounded-xl bg-emerald-800 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-950"
+                    className={`inline-flex min-h-10 items-center gap-2 rounded border px-3 text-sm font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-tealbrand-700 ${selectedCompany
+                      ? "border-emerald-900/25 text-emerald-900 hover:bg-emerald-50"
+                      : "border-transparent bg-emerald-800 text-white hover:bg-emerald-950"}`}
                   >
                     <Plus aria-hidden="true" className="h-4 w-4" /> New workspace
                   </Link>
@@ -182,7 +181,7 @@ export default async function AdminWorkspacesPage({
                 )}
               </div>
               {selectedView !== "create" ? (
-                <div className="border-t border-emerald-950/10 px-5 pt-4 sm:px-7">
+                <div className="border-t border-slate-200 px-5 pt-4 sm:px-6">
                   <AdminWorkspacePicker
                     compact
                     companies={clientCompanies.map((company) => ({
@@ -193,13 +192,13 @@ export default async function AdminWorkspacesPage({
                     selectedCompanyId={selectedCompanyId}
                   />
                   {selectedCompany ? (
-                    <nav aria-label="Company workspace" className="mt-4 flex flex-wrap gap-x-4 gap-y-1">
+                    <nav aria-label="Company workspace" className="mt-3 flex flex-wrap gap-x-4 gap-y-0">
                       {workspaceTabs.map((tab) => (
                         <Link
                           key={tab.href}
                           href={tab.href}
                           aria-current={tab.active ? "page" : undefined}
-                          className={`border-b-2 px-1 py-3 text-sm font-semibold ${tab.active
+                          className={`border-b-2 px-1 py-2.5 text-sm font-semibold focus-visible:outline focus-visible:-outline-offset-2 focus-visible:outline-tealbrand-700 ${tab.active
                             ? "border-emerald-700 text-emerald-950"
                             : "border-transparent text-slate-600 hover:border-emerald-300 hover:text-emerald-950"}`}
                         >
@@ -213,56 +212,67 @@ export default async function AdminWorkspacesPage({
             </section>
 
             {selectedView === "overview" && selectedCompany ? (
-              <section className="space-y-5">
-                <div className="rounded-2xl border border-emerald-950/10 bg-white p-5 sm:p-7">
-                  <h2 className="text-2xl font-semibold tracking-tight text-emerald-950">{selectedCompany.name}</h2>
-                  <p className="mt-1 text-sm text-slate-600">{selectedPlanName || "No subscription"}</p>
-                  <dl className="mt-5 grid gap-4 border-t border-slate-200 pt-5 sm:grid-cols-3">
-                    <div>
-                      <dt className="text-sm text-slate-600">Seats used</dt>
-                      <dd className="mt-1 text-lg font-semibold text-emerald-950">
-                        {selectedSubscription ? `${selectedSubscription.seatsUsed} of ${selectedSubscription.seatsPurchased}` : "No plan"}
-                      </dd>
-                      <dd className="mt-1 text-sm text-slate-600">{selectedSubscription ? renewalLabel : null}</dd>
-                    </div>
-                    <div>
-                      <dt className="text-sm text-slate-600">Dashboards assigned</dt>
-                      <dd className="mt-1 text-lg font-semibold text-emerald-950">{selectedActiveDashboardConfigs.length}</dd>
-                    </div>
-                    <div>
-                      <dt className="text-sm text-slate-600">Billing status</dt>
-                      <dd className="mt-1 text-lg font-semibold capitalize text-emerald-950">{formatStatusLabel(effectiveBillingStatus)}</dd>
-                    </div>
-                  </dl>
-                </div>
-
-                <div className="grid gap-3 md:grid-cols-3">
-                  {[
-                    { href: buildWorkspaceHref("users", selectedCompanyId), title: "Assign a user", description: "Invite someone new or add an existing portal user.", icon: Users },
-                    { href: dashboardHref, title: "Assign dashboards", description: "Choose which research dashboards this company can open.", icon: LayoutDashboard },
-                    { href: buildWorkspaceHref("access", selectedCompanyId), title: "Manage access emails", description: "Review or send the company admin’s setup email.", icon: Mail },
-                  ].map(({ href, title, description, icon: Icon }) => (
-                    <Link key={href} href={href} className="group rounded-2xl border border-emerald-950/10 bg-white p-5 hover:border-emerald-600 hover:bg-emerald-50">
-                      <div className="flex items-center justify-between gap-3 text-emerald-800">
-                        <Icon aria-hidden="true" className="h-5 w-5" />
-                        <ArrowUpRight aria-hidden="true" className="h-4 w-4" />
-                      </div>
-                      <h3 className="mt-3 font-semibold text-emerald-950">{title}</h3>
-                      <p className="mt-1 text-sm text-slate-600">{description}</p>
+              <section aria-labelledby="company-heading" className="rounded-md border border-slate-200 bg-white">
+                <div className="flex flex-wrap items-center justify-between gap-4 px-5 py-4 sm:px-6">
+                  <div>
+                    <h2 id="company-heading" className="text-xl font-semibold tracking-tight text-slate-950">{selectedCompany.name}</h2>
+                    <p className="mt-1 text-sm text-slate-600">{selectedPlanName || "No subscription"}</p>
+                  </div>
+                  {selectedSubscription ? (
+                    <Link
+                      href={buildWorkspaceHref("users", selectedCompanyId)}
+                      className="inline-flex min-h-10 items-center gap-2 rounded bg-emerald-800 px-4 text-sm font-semibold text-white hover:bg-emerald-950 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-tealbrand-700"
+                    >
+                      <UserPlus aria-hidden="true" className="h-4 w-4" />
+                      Add a user
                     </Link>
-                  ))}
+                  ) : null}
                 </div>
+                <dl className="grid divide-y divide-slate-200 border-y border-slate-200 bg-slate-50/60 sm:grid-cols-3 sm:divide-x sm:divide-y-0">
+                  <div className="px-5 py-3 sm:px-6">
+                    <dt className="text-sm text-slate-600">Seats used</dt>
+                    <dd className="mt-1 text-lg font-semibold tabular-nums text-slate-950">
+                      {selectedSubscription ? `${selectedSubscription.seatsUsed} of ${selectedSubscription.seatsPurchased}` : "No plan"}
+                    </dd>
+                    {selectedSubscription ? <dd className="mt-1 text-xs text-slate-600">{renewalLabel}</dd> : null}
+                  </div>
+                  <div className="px-5 py-3 sm:px-6">
+                    <dt className="text-sm text-slate-600">Dashboards assigned</dt>
+                    <dd className="mt-1 text-lg font-semibold tabular-nums text-slate-950">{selectedActiveDashboardConfigs.length}</dd>
+                  </div>
+                  <div className="px-5 py-3 sm:px-6">
+                    <dt className="text-sm text-slate-600">Billing status</dt>
+                    <dd className="mt-1 text-lg font-semibold capitalize text-slate-950">{formatStatusLabel(effectiveBillingStatus)}</dd>
+                  </div>
+                </dl>
+                <ul className="divide-y divide-slate-200">
+                  {[
+                    { href: dashboardHref, title: "Assign dashboards", description: "Choose which research dashboards this company can open.", icon: LayoutDashboard },
+                    { href: buildWorkspaceHref("access", selectedCompanyId), title: "Admin setup emails", description: "Review or send the company admin’s setup email.", icon: Mail },
+                  ].map(({ href, title, description, icon: Icon }) => (
+                    <li key={href}>
+                      <Link href={href} className="flex items-center gap-3 px-5 py-3 hover:bg-emerald-50/60 focus-visible:outline focus-visible:-outline-offset-2 focus-visible:outline-tealbrand-700 sm:px-6">
+                        <Icon aria-hidden="true" className="h-4 w-4 shrink-0 text-tealbrand-700" />
+                        <div className="min-w-0 flex-1">
+                          <p className="text-sm font-semibold text-slate-950">{title}</p>
+                          <p className="mt-0.5 text-sm text-slate-600">{description}</p>
+                        </div>
+                        <ChevronRight aria-hidden="true" className="h-4 w-4 shrink-0 text-tealbrand-700" />
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
               </section>
             ) : null}
 
             {selectedView === "users" ? (
-              <section className="grid items-start gap-5 xl:grid-cols-2">
-                <div className="rounded-2xl border border-emerald-950/10 bg-white p-5 sm:p-7">
+              <section className="grid items-start gap-5 xl:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+                <div className="rounded-md border border-slate-200 bg-white p-5 sm:p-6">
                   {selectedCompany && selectedSubscription ? (
                     <>
-                      <h2 className="text-xl font-semibold tracking-tight text-emerald-950">Assign a user</h2>
-                      <p className="mt-2 text-sm text-slate-600">
-                        New users receive a password setup email. Existing members can use their current login.
+                      <h2 className="text-lg font-semibold tracking-tight text-slate-950">Add a user</h2>
+                      <p className="mt-1.5 text-sm leading-relaxed text-slate-600">
+                        New users receive a setup email. Existing portal users keep their login.
                       </p>
                       <TeamInviteForm
                         key={selectedCompany.id}
@@ -273,32 +283,45 @@ export default async function AdminWorkspacesPage({
                       />
                     </>
                   ) : (
-                    <p className="text-sm text-slate-600">Select a client workspace with a subscription to assign users.</p>
+                    <p className="text-sm text-slate-600">Select a client workspace with a subscription to add users.</p>
                   )}
                 </div>
                 {selectedCompany ? (
-                  <div className="rounded-2xl border border-emerald-950/10 bg-white p-5 sm:p-7">
-                    <h2 className="text-xl font-semibold tracking-tight text-emerald-950">People at {selectedCompany.name}</h2>
+                  <section aria-labelledby="assigned-people" className="min-w-0 rounded-md border border-slate-200 bg-white">
+                    <h2 id="assigned-people" className="px-5 py-4 text-lg font-semibold tracking-tight text-slate-950 sm:px-6">
+                      People at {selectedCompany.name}
+                    </h2>
                     {assignedUsers?.length ? (
-                      <ul className="mt-3 divide-y divide-slate-200">
-                        {assignedUsers.map((user) => (
-                          <li key={user.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-3 text-sm">
-                            <div className="min-w-0 break-words">
-                              <p className="font-medium text-slate-950">{user.name}</p>
-                              <p className="text-slate-600">{user.email}</p>
-                            </div>
-                            <span className={`rounded-full px-2.5 py-1 text-xs font-medium capitalize ${user.status === "active" ? "bg-emerald-100 text-emerald-950" : "bg-slate-100 text-slate-700"}`}>
-                              {user.status}
-                            </span>
-                          </li>
-                        ))}
-                      </ul>
+                      <table aria-labelledby="assigned-people" className="w-full table-fixed border-collapse text-left text-sm">
+                        <thead className="border-y border-slate-200 bg-slate-50 text-slate-700">
+                          <tr>
+                            <th scope="col" className="px-5 py-2.5 font-medium sm:px-6">Name and email</th>
+                            <th scope="col" className="w-28 px-3 py-2.5 font-medium">Status</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-200">
+                          {assignedUsers.map((user) => (
+                            <tr key={user.id}>
+                              <td className="px-5 py-3 sm:px-6">
+                                <p className="break-words font-medium text-slate-950">{user.name}</p>
+                                <p className="break-words text-slate-600">{user.email}</p>
+                              </td>
+                              <td className="px-3 py-3">
+                                <span className={`inline-flex items-center gap-2 capitalize ${user.status === "active" ? "text-emerald-800" : "text-slate-700"}`}>
+                                  <span aria-hidden="true" className={`h-1.5 w-1.5 shrink-0 rounded-full ${user.status === "active" ? "bg-emerald-700" : "bg-slate-400"}`} />
+                                  {user.status}
+                                </span>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
                     ) : (
-                      <p className="mt-2 text-sm text-slate-600">
+                      <p className="border-t border-slate-200 px-5 py-4 text-sm text-slate-600 sm:px-6">
                         {assignedUsers ? "No users assigned yet." : "Unable to load assigned users."}
                       </p>
                     )}
-                  </div>
+                  </section>
                 ) : null}
               </section>
             ) : null}
@@ -328,10 +351,9 @@ export default async function AdminWorkspacesPage({
                     />
                   </div>
                 ) : (
-                  <div className="rounded-[32px] border border-slate-200 bg-white p-6">
+                  <div className="rounded-md border border-slate-200 bg-white p-6">
                     <SectionHeader
-                      eyebrow="Access"
-                      title="Access handoff"
+                      title="Admin setup emails"
                       description="Select a workspace with a subscription record before sending setup email."
                     />
                   </div>
@@ -340,7 +362,7 @@ export default async function AdminWorkspacesPage({
             ) : null}
 
             {selectedView === "create" ? (
-              <section className="rounded-[32px] border border-slate-200 bg-white p-6">
+              <section className="rounded-md border border-slate-200 bg-white p-6">
                 <SectionHeader
                   eyebrow="New Workspace"
                   title="Create a company workspace"
@@ -362,7 +384,7 @@ export default async function AdminWorkspacesPage({
 
             {selectedView === "billing" ? (
               <section>
-                <div className="rounded-[32px] border border-slate-200 bg-white p-6">
+                <div className="rounded-md border border-slate-200 bg-white p-6">
                   <SectionHeader
                     eyebrow="Billing"
                     title={selectedCompany ? `${selectedCompany.name} billing` : "Billing tools"}
@@ -376,12 +398,12 @@ export default async function AdminWorkspacesPage({
                   {selectedCompany ? (
                     <div className="mt-6 space-y-6">
                       <div className="grid gap-4 md:grid-cols-2">
-                        <div className="rounded-[24px] bg-slate-50 p-4 text-sm text-slate-600">
+                        <div className="rounded-md bg-slate-50 p-4 text-sm text-slate-600">
                           <p className="text-xs font-semibold uppercase tracking-[0.2em] text-slate-500">Billing contact</p>
                           <p className="mt-2 font-semibold text-slate-950">{selectedCompany.billingContactName || "Not set"}</p>
                           <p className="mt-1">{selectedCompany.billingEmail || "No billing email saved yet."}</p>
                         </div>
-                        <div className="rounded-[24px] bg-slate-50 p-4 text-sm text-slate-600">
+                        <div className="rounded-md bg-slate-50 p-4 text-sm text-slate-600">
                           <p className="text-xs font-semibold uppercase tracking-[0.2em] text-slate-500">Plan summary</p>
                           <p className="mt-2 font-semibold text-slate-950">{selectedSubscription?.planName || "No plan record"}</p>
                           <p className="mt-1">
@@ -402,7 +424,7 @@ export default async function AdminWorkspacesPage({
                       />
                     </div>
                   ) : (
-                    <div className="mt-6 rounded-[24px] bg-slate-50 p-4 text-sm text-slate-600">
+                    <div className="mt-6 rounded-md bg-slate-50 p-4 text-sm text-slate-600">
                       No workspace selected yet.
                     </div>
                   )}
@@ -412,7 +434,7 @@ export default async function AdminWorkspacesPage({
 
             {selectedView === "invoices" ? (
               <section>
-                <div className="rounded-[32px] border border-slate-200 bg-white p-6">
+                <div className="rounded-md border border-slate-200 bg-white p-6">
                   <SectionHeader
                     eyebrow="Invoices"
                     title="Recent billing activity"
@@ -421,7 +443,7 @@ export default async function AdminWorkspacesPage({
                   <div className="mt-6 space-y-3">
                     {selectedInvoices.length ? (
                       selectedInvoices.map((invoice) => (
-                        <div key={invoice.id} className="rounded-[24px] bg-slate-50 p-4">
+                        <div key={invoice.id} className="rounded-md bg-slate-50 p-4">
                           <div className="flex flex-wrap items-center justify-between gap-3">
                             <div>
                               <p className="font-semibold text-slate-950">{invoice.description || invoice.number || invoice.id}</p>
@@ -435,7 +457,7 @@ export default async function AdminWorkspacesPage({
                                   href={invoice.hostedInvoiceUrl}
                                   target="_blank"
                                   rel="noreferrer"
-                                  className="rounded-xl border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700"
+                                  className="rounded border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700"
                                 >
                                   Open invoice
                                 </a>
@@ -445,7 +467,7 @@ export default async function AdminWorkspacesPage({
                                   href={invoice.invoicePdf}
                                   target="_blank"
                                   rel="noreferrer"
-                                  className="rounded-xl border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700"
+                                  className="rounded border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700"
                                 >
                                   PDF
                                 </a>
@@ -455,7 +477,7 @@ export default async function AdminWorkspacesPage({
                         </div>
                       ))
                     ) : (
-                      <div className="rounded-[24px] bg-slate-50 p-4 text-sm text-slate-600">
+                      <div className="rounded-md bg-slate-50 p-4 text-sm text-slate-600">
                         No recent invoices are available for the selected workspace yet.
                       </div>
                     )}
@@ -466,7 +488,7 @@ export default async function AdminWorkspacesPage({
 
             {selectedView === "recovery" ? (
               <section>
-                <div className="rounded-[32px] border border-amber-200 bg-amber-50 p-6">
+                <div className="rounded-md border border-amber-200 bg-amber-50 p-6">
                   <SectionHeader
                     eyebrow="Advanced Recovery"
                     title={selectedCompany ? `${selectedCompany.name} recovery controls` : "Recovery controls"}
@@ -475,7 +497,7 @@ export default async function AdminWorkspacesPage({
 
                   {selectedCompany && selectedSubscription ? (
                     <div className="mt-6 space-y-5">
-                      <div className="rounded-[24px] border border-amber-200 bg-white p-5">
+                      <div className="rounded-md border border-amber-200 bg-white p-5">
                         <AdminSubscriptionRecoveryForm
                           companyId={selectedCompany.id}
                           planName={selectedSubscription.planName}
@@ -494,7 +516,7 @@ export default async function AdminWorkspacesPage({
                       />
                     </div>
                   ) : (
-                    <div className="mt-6 rounded-[24px] bg-white p-4 text-sm text-slate-600">
+                    <div className="mt-6 rounded-md bg-white p-4 text-sm text-slate-600">
                       Select a workspace with a subscription record before using recovery controls.
                     </div>
                   )}

@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, useTransition } from "react";
+import { useId, useMemo, useRef, useState, useTransition } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { ChevronDown, Search } from "lucide-react";
 
@@ -25,6 +25,8 @@ export function AdminWorkspacePicker({
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const [isOpen, setIsOpen] = useState(false);
+  const optionsId = useId();
+  const triggerRef = useRef<HTMLButtonElement>(null);
   const [query, setQuery] = useState("");
   const [isPending, startTransition] = useTransition();
 
@@ -55,7 +57,7 @@ export function AdminWorkspacePicker({
   }
 
   return (
-    <div className={compact ? "w-full sm:w-72" : "rounded-[32px] border border-slate-200 bg-white p-6"}>
+    <div className={compact ? "w-full sm:w-[18rem]" : "rounded-md border border-slate-200 bg-white p-6"}>
       {!compact ? <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
         <div>
           <h3 className="text-lg font-semibold text-slate-950">Workspace selection</h3>
@@ -63,18 +65,29 @@ export function AdminWorkspacePicker({
             {description}
           </p>
         </div>
-        <div className="rounded-full bg-slate-100 px-4 py-2 text-sm font-medium text-slate-700">
+        <div className="text-sm text-slate-600">
           {companies.length} workspaces
         </div>
       </div> : null}
 
-      <div className={compact ? "relative" : "relative mt-5"}>
+      <div
+        className={compact ? "relative" : "relative mt-5"}
+        onKeyDown={(event) => {
+          if (event.key === "Escape" && isOpen) {
+            event.stopPropagation();
+            setIsOpen(false);
+            triggerRef.current?.focus();
+          }
+        }}
+      >
         <button
+          ref={triggerRef}
           type="button"
           onClick={() => setIsOpen((current) => !current)}
           aria-expanded={isOpen}
+          aria-controls={isOpen ? optionsId : undefined}
           disabled={!companies.length}
-          className={`flex w-full items-center justify-between gap-3 border border-slate-300 bg-white text-left transition hover:border-emerald-600 focus-visible:outline-emerald-700 ${compact ? "rounded-xl px-3 py-2" : "rounded-2xl px-5 py-4"}`}
+          className={`flex w-full items-center justify-between gap-3 border border-slate-300 bg-white text-left transition hover:border-emerald-600 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-tealbrand-700 ${compact ? "rounded px-3 py-2" : "rounded px-4 py-3"}`}
         >
           <div>
             <p className="text-xs font-medium text-slate-600">{compact ? "Company workspace" : "Editing workspace"}</p>
@@ -85,8 +98,8 @@ export function AdminWorkspacePicker({
         </button>
 
         {isOpen ? (
-          <div className="absolute left-0 right-0 top-[calc(100%+12px)] z-20 rounded-[28px] border border-slate-200 bg-white p-4 shadow-[0_28px_80px_-36px_rgba(15,23,42,0.45)]">
-            <label className="flex items-center gap-3 rounded-2xl border border-slate-300 px-4 py-3 text-sm text-slate-600">
+          <div id={optionsId} className="absolute inset-x-0 top-[calc(100%+6px)] z-20 rounded-md border border-slate-200 bg-white p-3 shadow-lg">
+            <label className="flex items-center gap-2 rounded border border-slate-300 px-3 py-2 text-sm text-slate-600 focus-within:outline focus-within:outline-2 focus-within:outline-tealbrand-700">
               <Search className="h-4 w-4 text-slate-400" />
               <input
                 value={query}
@@ -97,7 +110,7 @@ export function AdminWorkspacePicker({
               />
             </label>
 
-            <div className="mt-4 max-h-[320px] space-y-2 overflow-y-auto">
+            <div className="mt-2 max-h-80 divide-y divide-slate-200 overflow-y-auto">
               {filteredCompanies.map((company) => {
                 const isSelected = company.id === selectedCompanyId;
                 return (
@@ -105,14 +118,15 @@ export function AdminWorkspacePicker({
                     key={company.id}
                     type="button"
                     onClick={() => openCompany(company.id)}
-                    className={`w-full rounded-[20px] border px-4 py-4 text-left transition ${
+                    aria-current={isSelected ? "true" : undefined}
+                    className={`w-full border-l-2 px-3 py-2.5 text-left text-sm focus-visible:outline focus-visible:-outline-offset-2 focus-visible:outline-tealbrand-700 ${
                       isSelected
-                        ? "border-emerald-500 bg-emerald-50"
-                        : "border-slate-200 bg-slate-50 hover:border-emerald-300 hover:bg-emerald-50/50"
+                        ? "border-tealbrand-600 bg-emerald-50"
+                        : "border-transparent hover:bg-slate-50"
                     }`}
                   >
                     <p className="font-semibold text-slate-900">{company.name}</p>
-                    <p className="mt-1 text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">{company.subtitle}</p>
+                    <p className="mt-0.5 text-xs text-slate-600">{company.subtitle}</p>
                     {!compact ? <p className="mt-1 text-sm text-slate-600">{company.id}</p> : null}
                   </button>
                 );
@@ -120,7 +134,7 @@ export function AdminWorkspacePicker({
             </div>
 
             {!filteredCompanies.length ? (
-              <div className="mt-4 rounded-[20px] bg-slate-50 p-4 text-sm text-slate-600">
+              <div className="mt-4 rounded-md bg-slate-50 p-4 text-sm text-slate-600">
                 No workspaces match this search yet.
               </div>
             ) : null}

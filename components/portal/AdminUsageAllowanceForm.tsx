@@ -73,7 +73,7 @@ export function AdminUsageAllowanceForm({
           <input
             value={form.annualHoursLimit}
             onChange={(event) => setForm((current) => ({ ...current, annualHoursLimit: event.target.value }))}
-            className="w-full rounded-2xl border border-slate-300 px-4 py-3 text-sm outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
+            className="w-full rounded border border-slate-300 px-4 py-3 text-sm outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
           />
         </label>
         <label className="block">
@@ -81,7 +81,7 @@ export function AdminUsageAllowanceForm({
           <input
             value={form.hoursUsed}
             onChange={(event) => setForm((current) => ({ ...current, hoursUsed: event.target.value }))}
-            className="w-full rounded-2xl border border-slate-300 px-4 py-3 text-sm outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
+            className="w-full rounded border border-slate-300 px-4 py-3 text-sm outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
           />
         </label>
         <label className="block">
@@ -90,7 +90,7 @@ export function AdminUsageAllowanceForm({
             type="date"
             value={form.periodStart}
             onChange={(event) => setForm((current) => ({ ...current, periodStart: event.target.value }))}
-            className="w-full rounded-2xl border border-slate-300 px-4 py-3 text-sm outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
+            className="w-full rounded border border-slate-300 px-4 py-3 text-sm outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
           />
         </label>
         <label className="block">
@@ -99,7 +99,7 @@ export function AdminUsageAllowanceForm({
             type="date"
             value={form.periodEnd}
             onChange={(event) => setForm((current) => ({ ...current, periodEnd: event.target.value }))}
-            className="w-full rounded-2xl border border-slate-300 px-4 py-3 text-sm outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
+            className="w-full rounded border border-slate-300 px-4 py-3 text-sm outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
           />
         </label>
       </div>
@@ -116,7 +116,7 @@ export function AdminUsageAllowanceForm({
         <button
           type="submit"
           disabled={isSubmitting}
-          className="rounded-xl bg-slate-950 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-60"
+          className="rounded bg-slate-950 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-60"
         >
           {isSubmitting ? "Saving..." : "Save allowance"}
         </button>

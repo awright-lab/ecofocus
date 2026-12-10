@@ -116,37 +116,37 @@ export default async function AdminSupportPage({
 
         return (
           <div className="space-y-6">
-            <section className="rounded-[32px] border border-slate-200 bg-white p-6">
+            <section className="rounded-md border border-slate-200 bg-white p-6">
               <SectionHeader
                 eyebrow="Internal Admin"
                 title="Support queue"
                 description="Protected internal view for ticket operations, assignment, prioritization, internal notes, and escalation handling."
               />
               <div className="mt-5 grid gap-4 md:grid-cols-5">
-                <div className="rounded-[24px] bg-slate-950 p-4 text-white">
+                <div className="rounded-md bg-slate-950 p-4 text-white">
                   <p className="text-xs font-semibold uppercase tracking-[0.22em] text-slate-400">Open queue</p>
                   <p className="mt-2 text-3xl font-semibold">{openCount}</p>
                 </div>
-                <div className="rounded-[24px] bg-rose-50 p-4">
+                <div className="rounded-md bg-rose-50 p-4">
                   <p className="text-xs font-semibold uppercase tracking-[0.22em] text-rose-700">Urgent tickets</p>
                   <p className="mt-2 text-3xl font-semibold text-rose-900">{urgentCount}</p>
                 </div>
-                <div className="rounded-[24px] bg-amber-50 p-4">
+                <div className="rounded-md bg-amber-50 p-4">
                   <p className="text-xs font-semibold uppercase tracking-[0.22em] text-amber-700">Unassigned</p>
                   <p className="mt-2 text-3xl font-semibold text-amber-900">{unassignedCount}</p>
                 </div>
-                <div className="rounded-[24px] bg-orange-50 p-4">
+                <div className="rounded-md bg-orange-50 p-4">
                   <p className="text-xs font-semibold uppercase tracking-[0.22em] text-orange-700">Response overdue</p>
                   <p className="mt-2 text-3xl font-semibold text-orange-900">{overdueCount}</p>
                 </div>
-                <div className="rounded-[24px] bg-sky-50 p-4">
+                <div className="rounded-md bg-sky-50 p-4">
                   <p className="text-xs font-semibold uppercase tracking-[0.22em] text-sky-700">Stale follow-up</p>
                   <p className="mt-2 text-3xl font-semibold text-sky-900">{staleQueueCount}</p>
                 </div>
               </div>
             </section>
 
-            <section className="rounded-[32px] border border-slate-200 bg-white p-6">
+            <section className="rounded-md border border-slate-200 bg-white p-6">
               <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <p className="text-sm font-medium text-slate-800">Queue filters</p>
@@ -156,7 +156,7 @@ export default async function AdminSupportPage({
                 </div>
                 <Link
                   href={selectedStatus === "archived" ? "/portal/admin/support" : "/portal/admin/support?status=archived"}
-                  className={`rounded-xl border px-4 py-2.5 text-sm font-semibold transition ${
+                  className={`rounded border px-4 py-2.5 text-sm font-semibold transition ${
                     selectedStatus === "archived"
                       ? "border-emerald-500 bg-emerald-50 text-emerald-800"
                       : "border-slate-300 text-slate-700 hover:border-emerald-400 hover:text-emerald-700"
@@ -175,7 +175,7 @@ export default async function AdminSupportPage({
                     name="search"
                     defaultValue={selectedSearchParam || ""}
                     placeholder="Search ticket, dashboard, company, or owner"
-                    className="w-full rounded-2xl border border-slate-300 px-4 py-3 text-sm outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
+                    className="w-full rounded border border-slate-300 px-4 py-3 text-sm outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
                   />
                 </label>
                 <label className="block">
@@ -183,7 +183,7 @@ export default async function AdminSupportPage({
                   <select
                     name="company"
                     defaultValue={selectedCompanyId}
-                    className="w-full rounded-2xl border border-slate-300 px-4 py-3 text-sm outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
+                    className="w-full rounded border border-slate-300 px-4 py-3 text-sm outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
                   >
                     <option value="">All workspaces</option>
                     {companies.map((company) => (
@@ -198,7 +198,7 @@ export default async function AdminSupportPage({
                   <select
                     name="status"
                     defaultValue={selectedStatus}
-                    className="w-full rounded-2xl border border-slate-300 px-4 py-3 text-sm outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
+                    className="w-full rounded border border-slate-300 px-4 py-3 text-sm outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
                   >
                     <option value="">All statuses</option>
                     <option value="open">Open</option>
@@ -212,7 +212,7 @@ export default async function AdminSupportPage({
                   <select
                     name="priority"
                     defaultValue={selectedPriority}
-                    className="w-full rounded-2xl border border-slate-300 px-4 py-3 text-sm outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
+                    className="w-full rounded border border-slate-300 px-4 py-3 text-sm outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
                   >
                     <option value="">All priorities</option>
                     <option value="low">Low</option>
@@ -226,7 +226,7 @@ export default async function AdminSupportPage({
                   <select
                     name="owner"
                     defaultValue={selectedOwner}
-                    className="w-full rounded-2xl border border-slate-300 px-4 py-3 text-sm outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
+                    className="w-full rounded border border-slate-300 px-4 py-3 text-sm outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
                   >
                     <option value="">All owners</option>
                     <option value="unassigned">Unassigned</option>
@@ -242,7 +242,7 @@ export default async function AdminSupportPage({
                   <select
                     name="attention"
                     defaultValue={selectedAttention}
-                    className="w-full rounded-2xl border border-slate-300 px-4 py-3 text-sm outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
+                    className="w-full rounded border border-slate-300 px-4 py-3 text-sm outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
                   >
                     <option value="">All attention states</option>
                     <option value="Response overdue">Response overdue</option>
@@ -257,13 +257,13 @@ export default async function AdminSupportPage({
                 <div className="flex items-end gap-3">
                   <button
                     type="submit"
-                    className="rounded-xl bg-slate-950 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-slate-800"
+                    className="rounded bg-slate-950 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-slate-800"
                   >
                     Apply
                   </button>
                   <Link
                     href="/portal/admin/support"
-                    className="rounded-xl border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-700 transition hover:border-emerald-400 hover:text-emerald-700"
+                    className="rounded border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-700 transition hover:border-emerald-400 hover:text-emerald-700"
                   >
                     Clear
                   </Link>
@@ -296,7 +296,7 @@ export default async function AdminSupportPage({
                 }))}
               />
             ) : (
-              <section className="overflow-hidden rounded-[32px] border border-slate-200 bg-white">
+              <section className="overflow-hidden rounded-md border border-slate-200 bg-white">
                 <div className="px-6 py-8 text-sm text-slate-600">
                   No tickets match the current filters.
                 </div>
@@ -304,19 +304,19 @@ export default async function AdminSupportPage({
             )}
 
             <section className="grid gap-6 md:grid-cols-3">
-              <div className="rounded-[32px] border border-slate-200 bg-white p-6">
+              <div className="rounded-md border border-slate-200 bg-white p-6">
                 <h3 className="text-lg font-semibold text-slate-950">Fast triage</h3>
                 <p className="mt-3 text-sm leading-6 text-slate-600">
                   Use the inline queue actions to grab ownership, move tickets into progress, mark finished work as completed, and archive it only after completion.
                 </p>
               </div>
-              <div className="rounded-[32px] border border-slate-200 bg-white p-6">
+              <div className="rounded-md border border-slate-200 bg-white p-6">
                 <h3 className="text-lg font-semibold text-slate-950">Internal notes</h3>
                 <p className="mt-3 text-sm leading-6 text-slate-600">
                   Internal notes are available from each ticket detail page and stay hidden from client users in the shared conversation thread.
                 </p>
               </div>
-              <div className="rounded-[32px] border border-slate-200 bg-white p-6">
+              <div className="rounded-md border border-slate-200 bg-white p-6">
                 <h3 className="text-lg font-semibold text-slate-950">Escalation path</h3>
                 <p className="mt-3 text-sm leading-6 text-slate-600">
                   Escalate delivery blockers, data integrity concerns, and vendor-side embed issues as soon as timing or client impact is confirmed.

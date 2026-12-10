@@ -37,10 +37,10 @@ async function PortalShellInner({
     : await getPortalUnreadTicketNotificationCount(access.effectiveUser, access.company.id);
 
   return (
-    <div className="min-h-screen bg-[#f4f8f7] text-slate-900">
+    <div className="flex min-h-screen flex-col bg-[#f5f7f6] text-slate-900">
       <a href="#portal-content" className="sr-only focus:not-sr-only focus:absolute focus:z-50 focus:bg-white focus:p-3">Skip to content</a>
       <header className="border-b border-emerald-950/10 bg-white">
-        <div className="mx-auto flex max-w-[1600px] flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-3 sm:px-6 lg:px-8">
+        <div className="flex min-h-16 flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-2 sm:px-6">
           <div className="flex min-w-0 items-center gap-3 sm:gap-5">
             <Link href="/portal/home" className="shrink-0 rounded-sm focus-visible:outline-emerald-700">
               <Image
@@ -89,15 +89,15 @@ async function PortalShellInner({
         </div>
       </header>
 
-      <div className="mx-auto max-w-[1600px] px-4 py-5 sm:px-6 lg:px-8">
-        <div className="flex flex-col gap-5 lg:flex-row">
-          <PortalSidebar
-            role={access.effectiveRole}
-            showWorkspaceDirectory={showWorkspaceDirectory}
-            supportNotificationCount={supportNotificationCount}
-          />
-          <main id="portal-content" className="min-w-0 flex-1">{children}</main>
-        </div>
+      <div className="flex flex-1 flex-col lg:flex-row">
+        <PortalSidebar
+          role={access.effectiveRole}
+          showWorkspaceDirectory={showWorkspaceDirectory}
+          supportNotificationCount={supportNotificationCount}
+        />
+        <main id="portal-content" className="min-w-0 flex-1 px-4 py-6 sm:px-6 lg:px-8">
+          <div className="mx-auto max-w-[1360px]">{children}</div>
+        </main>
       </div>
       <PreviewModeControls
         workspaceName={access.company.name}

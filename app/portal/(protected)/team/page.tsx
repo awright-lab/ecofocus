@@ -48,7 +48,7 @@ export default async function TeamPage() {
 
   return (
     <div className="space-y-6">
-      <section className="rounded-[32px] border border-slate-200 bg-white p-6">
+      <section className="rounded-md border border-slate-200 bg-white p-6">
         <SectionHeader
           eyebrow="Team"
           title="Team access"
@@ -60,29 +60,29 @@ export default async function TeamPage() {
         />
       </section>
 
-      <section className="rounded-[32px] border border-slate-200 bg-white p-6">
+      <section className="rounded-md border border-slate-200 bg-white p-6">
         <h3 className="text-lg font-semibold text-slate-950">Seat summary</h3>
         <div className="mt-5 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-          <div className="rounded-[24px] bg-slate-50 p-4">
+          <div className="rounded-md bg-slate-50 p-4">
             <p className="text-xs font-semibold uppercase tracking-[0.22em] text-slate-500">Purchased</p>
             <p className="mt-2 text-3xl font-semibold text-slate-900">{access.subscription.seatsPurchased}</p>
           </div>
-          <div className="rounded-[24px] bg-slate-950 p-4 text-white">
+          <div className="rounded-md bg-slate-950 p-4 text-white">
             <p className="text-xs font-semibold uppercase tracking-[0.22em] text-slate-400">Available</p>
             <p className="mt-2 text-3xl font-semibold">{seatsAvailable}</p>
           </div>
-          <div className="rounded-[24px] bg-slate-50 p-4">
+          <div className="rounded-md bg-slate-50 p-4">
             <p className="text-xs font-semibold uppercase tracking-[0.22em] text-slate-500">Active</p>
             <p className="mt-2 text-3xl font-semibold text-slate-900">{activeCount}</p>
           </div>
-          <div className="rounded-[24px] bg-slate-50 p-4">
+          <div className="rounded-md bg-slate-50 p-4">
             <p className="text-xs font-semibold uppercase tracking-[0.22em] text-slate-500">Invited</p>
             <p className="mt-2 text-3xl font-semibold text-slate-900">{invitedCount}</p>
           </div>
         </div>
       </section>
 
-      <section className="rounded-[32px] border border-slate-200 bg-white p-6">
+      <section className="rounded-md border border-slate-200 bg-white p-6">
         <div className="flex flex-col gap-2 lg:flex-row lg:items-start lg:justify-between">
           <div>
             <h3 className="text-lg font-semibold text-slate-950">Hours allocation</h3>
@@ -90,25 +90,25 @@ export default async function TeamPage() {
               Track how many dashboard hours are assigned to teammates and how many are still available to allocate.
             </p>
           </div>
-          <div className="rounded-full bg-emerald-50 px-4 py-2 text-sm font-semibold text-emerald-800 ring-1 ring-emerald-100">
+          <div className="rounded bg-emerald-50 px-4 py-2 text-sm font-semibold text-emerald-800 ring-1 ring-emerald-100">
             {annualHoursLimit ? `${unallocatedHours} hours left to assign` : "No hour limit set"}
           </div>
         </div>
         <div className="mt-5 grid gap-4 sm:grid-cols-3">
-          <div className="rounded-[24px] bg-slate-50 p-4">
+          <div className="rounded-md bg-slate-50 p-4">
             <p className="text-xs font-semibold uppercase tracking-[0.22em] text-slate-500">Plan hours</p>
             <p className="mt-2 text-3xl font-semibold text-slate-900">{annualHoursLimit || "Included"}</p>
           </div>
-          <div className="rounded-[24px] bg-sky-50 p-4">
+          <div className="rounded-md bg-sky-50 p-4">
             <p className="text-xs font-semibold uppercase tracking-[0.22em] text-sky-700">Allocated</p>
             <p className="mt-2 text-3xl font-semibold text-sky-950">{allocatedHoursTotal}</p>
           </div>
-          <div className="rounded-[24px] bg-emerald-50 p-4">
+          <div className="rounded-md bg-emerald-50 p-4">
             <p className="text-xs font-semibold uppercase tracking-[0.22em] text-emerald-700">Unassigned</p>
             <p className="mt-2 text-3xl font-semibold text-emerald-950">{annualHoursLimit ? unallocatedHours : "Open"}</p>
           </div>
         </div>
-        <div className="mt-5 rounded-[24px] border border-slate-200 bg-slate-50 p-4">
+        <div className="mt-5 rounded-md border border-slate-200 bg-slate-50 p-4">
           <p className="text-xs font-semibold uppercase tracking-[0.2em] text-slate-500">Assigned by teammate</p>
           {allocatedMembers.length ? (
             <div className="mt-3 divide-y divide-slate-200">
@@ -118,7 +118,7 @@ export default async function TeamPage() {
                     <p className="text-sm font-semibold text-slate-900">{member?.name || allocation.userId}</p>
                     <p className="text-xs text-slate-500">{member?.email || "Workspace teammate"}</p>
                   </div>
-                  <span className="rounded-full bg-white px-3 py-1 text-sm font-semibold text-slate-700 ring-1 ring-slate-200">
+                  <span className="rounded bg-white px-3 py-1 text-sm font-semibold text-slate-700 ring-1 ring-slate-200">
                     {allocation.allocatedHours} hours
                   </span>
                 </div>
@@ -130,9 +130,9 @@ export default async function TeamPage() {
         </div>
       </section>
 
-      <section className="rounded-[32px] border border-slate-200 bg-white p-6">
+      <section className="rounded-md border border-slate-200 bg-white p-6">
           <h3 className="text-lg font-semibold text-slate-950">Team members</h3>
-          <div className="mt-5 overflow-x-auto rounded-[26px] border border-slate-200 bg-white">
+          <div className="mt-5 overflow-x-auto rounded-md border border-slate-200 bg-white">
             <div className="hidden grid-cols-[minmax(220px,1.3fr)_minmax(120px,0.75fr)_minmax(110px,0.65fr)_minmax(130px,0.7fr)_minmax(190px,0.95fr)_minmax(130px,0.7fr)] border-b border-slate-200 bg-slate-50/80 px-5 py-3 text-[11px] font-semibold uppercase tracking-[0.18em] text-slate-500 lg:grid">
               <span>Teammate</span>
               <span>Role</span>
@@ -160,7 +160,7 @@ export default async function TeamPage() {
                   <p className="mb-1 text-[11px] font-semibold uppercase tracking-[0.16em] text-slate-400 lg:hidden">
                     Status
                   </p>
-                  <span className="inline-flex rounded-full bg-slate-50 px-3 py-1 text-xs font-semibold text-slate-700 ring-1 ring-slate-200">
+                  <span className="inline-flex rounded-sm bg-slate-50 px-2 py-0.5 text-xs font-semibold text-slate-700 ring-1 ring-slate-200">
                     {member.status}
                   </span>
                 </div>
@@ -202,7 +202,7 @@ export default async function TeamPage() {
           </div>
       </section>
 
-      <section className="rounded-[32px] border border-slate-200 bg-white p-6">
+      <section className="rounded-md border border-slate-200 bg-white p-6">
         <div className="max-w-xl">
           <h3 className="text-lg font-semibold text-slate-950">Invite teammate</h3>
           <p className="mt-3 text-sm leading-6 text-slate-600">
@@ -219,7 +219,7 @@ export default async function TeamPage() {
       </section>
 
       {canManageTeam ? (
-        <section className="rounded-[32px] border border-slate-200 bg-white p-6">
+        <section className="rounded-md border border-slate-200 bg-white p-6">
           <h3 className="text-lg font-semibold text-slate-950">Invite activity</h3>
           <p className="mt-3 text-sm leading-6 text-slate-600">
             Review recent invite activity and resend setup links when a teammate needs another copy.
@@ -242,7 +242,7 @@ export default async function TeamPage() {
                 }))}
               />
             ) : (
-              <div className="rounded-[24px] bg-slate-50 p-5 text-sm text-slate-600">
+              <div className="rounded-md bg-slate-50 p-5 text-sm text-slate-600">
                 No invite activity has been recorded for this account yet.
               </div>
             )}

@@ -78,21 +78,21 @@ export function AdminAuditFilters({
         <button
           type="button"
           onClick={() => applyPreset("today")}
-          className="rounded-full border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 transition hover:border-emerald-400 hover:text-emerald-700"
+          className="rounded border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 transition hover:border-emerald-400 hover:text-emerald-700"
         >
           Today
         </button>
         <button
           type="button"
           onClick={() => applyPreset("last_7_days")}
-          className="rounded-full border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 transition hover:border-emerald-400 hover:text-emerald-700"
+          className="rounded border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 transition hover:border-emerald-400 hover:text-emerald-700"
         >
           Last 7 days
         </button>
         <button
           type="button"
           onClick={() => applyPreset("this_month")}
-          className="rounded-full border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 transition hover:border-emerald-400 hover:text-emerald-700"
+          className="rounded border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 transition hover:border-emerald-400 hover:text-emerald-700"
         >
           This month
         </button>
@@ -104,7 +104,7 @@ export function AdminAuditFilters({
           name="company"
           value={selectedCompanyId}
           onChange={(event) => handleWorkspaceChange(event.target.value)}
-          className="w-full rounded-2xl border border-slate-300 px-4 py-3 text-sm outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
+          className="w-full rounded border border-slate-300 px-4 py-3 text-sm outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
         >
           {companies.map((company) => (
             <option key={company.id} value={company.id}>
@@ -118,7 +118,7 @@ export function AdminAuditFilters({
         <select
           name="user"
           defaultValue={selectedUserId}
-          className="w-full rounded-2xl border border-slate-300 px-4 py-3 text-sm outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
+          className="w-full rounded border border-slate-300 px-4 py-3 text-sm outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
         >
           <option value="">All users</option>
           {users.map((member) => (
@@ -134,7 +134,7 @@ export function AdminAuditFilters({
           type="date"
           name="start"
           defaultValue={selectedStart}
-          className="w-full rounded-2xl border border-slate-300 px-4 py-3 text-sm outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
+          className="w-full rounded border border-slate-300 px-4 py-3 text-sm outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
         />
       </label>
       <label className="block">
@@ -143,19 +143,19 @@ export function AdminAuditFilters({
           type="date"
           name="end"
           defaultValue={selectedEnd}
-          className="w-full rounded-2xl border border-slate-300 px-4 py-3 text-sm outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
+          className="w-full rounded border border-slate-300 px-4 py-3 text-sm outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
         />
       </label>
       <div className="flex items-end gap-3">
         <button
           type="submit"
-          className="rounded-xl bg-slate-950 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-slate-800"
+          className="rounded bg-slate-950 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-slate-800"
         >
           Apply filters
         </button>
         <a
           href="/portal/admin/audit"
-          className="rounded-xl border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-700 transition hover:border-emerald-400 hover:text-emerald-700"
+          className="rounded border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-700 transition hover:border-emerald-400 hover:text-emerald-700"
         >
           Clear
         </a>

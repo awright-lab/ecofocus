@@ -55,13 +55,13 @@ export function AdminAuditActivity({
   );
 
   const pagerButtonClass =
-    "rounded-xl border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 transition hover:border-emerald-400 hover:text-emerald-700";
+    "rounded border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 transition hover:border-emerald-400 hover:text-emerald-700";
   const disabledPagerButtonClass =
-    "pointer-events-none rounded-xl border border-slate-200 px-4 py-2 text-sm font-semibold text-slate-400";
+    "pointer-events-none rounded border border-slate-200 px-4 py-2 text-sm font-semibold text-slate-400";
 
   return (
     <section className="grid gap-6 xl:grid-cols-3">
-      <div className="rounded-[32px] border border-slate-200 bg-white p-6">
+      <div className="rounded-md border border-slate-200 bg-white p-6">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
             <h3 className="text-lg font-semibold text-slate-950">Support operations</h3>
@@ -71,7 +71,7 @@ export function AdminAuditActivity({
           </div>
           <a
             href={adminActionExportHref}
-            className="rounded-xl border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-700 transition hover:border-emerald-400 hover:text-emerald-700"
+            className="rounded border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-700 transition hover:border-emerald-400 hover:text-emerald-700"
           >
             Export actions CSV
           </a>
@@ -80,7 +80,7 @@ export function AdminAuditActivity({
         <div className="mt-5 space-y-3">
           {adminOperations.length ? (
             paginatedAdminOperations.map((event) => (
-              <div key={event.id} className="rounded-[24px] bg-slate-50 p-4">
+              <div key={event.id} className="rounded-md bg-slate-50 p-4">
                 <div className="flex items-center justify-between gap-3">
                   <p className="font-semibold text-slate-900">{event.title}</p>
                   {event.badge ? <p className="text-sm font-medium text-slate-700">{event.badge}</p> : null}
@@ -91,7 +91,7 @@ export function AdminAuditActivity({
               </div>
             ))
           ) : (
-            <div className="rounded-[24px] bg-slate-50 p-5 text-sm text-slate-600">
+            <div className="rounded-md bg-slate-50 p-5 text-sm text-slate-600">
               No recent support operations match this workspace and date range yet.
             </div>
           )}
@@ -124,7 +124,7 @@ export function AdminAuditActivity({
         ) : null}
       </div>
 
-      <div className="rounded-[32px] border border-slate-200 bg-white p-6">
+      <div className="rounded-md border border-slate-200 bg-white p-6">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
             <h3 className="text-lg font-semibold text-slate-950">Embed audit</h3>
@@ -134,7 +134,7 @@ export function AdminAuditActivity({
           </div>
           <a
             href={embedExportHref}
-            className="rounded-xl border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-700 transition hover:border-emerald-400 hover:text-emerald-700"
+            className="rounded border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-700 transition hover:border-emerald-400 hover:text-emerald-700"
           >
             Export embed CSV
           </a>
@@ -143,7 +143,7 @@ export function AdminAuditActivity({
         <div className="mt-5 space-y-3">
           {embedLogs.length ? (
             paginatedEmbedLogs.map((log) => (
-              <div key={log.id} className="rounded-[24px] bg-slate-50 p-4">
+              <div key={log.id} className="rounded-md bg-slate-50 p-4">
                 <div className="flex items-center justify-between gap-3">
                   <p className="font-semibold text-slate-900">{log.title}</p>
                   {log.badge ? <p className="text-sm font-medium text-slate-700">{log.badge}</p> : null}
@@ -154,7 +154,7 @@ export function AdminAuditActivity({
               </div>
             ))
           ) : (
-            <div className="rounded-[24px] bg-slate-50 p-5 text-sm text-slate-600">
+            <div className="rounded-md bg-slate-50 p-5 text-sm text-slate-600">
               No embed audit events are available for this filter yet.
             </div>
           )}
@@ -187,7 +187,7 @@ export function AdminAuditActivity({
         ) : null}
       </div>
 
-      <div className="rounded-[32px] border border-slate-200 bg-white p-6">
+      <div className="rounded-md border border-slate-200 bg-white p-6">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
             <h3 className="text-lg font-semibold text-slate-950">Usage audit</h3>
@@ -198,13 +198,13 @@ export function AdminAuditActivity({
           <div className="flex flex-wrap gap-3">
             <a
               href={rawUsageExportHref}
-              className="rounded-xl border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-700 transition hover:border-emerald-400 hover:text-emerald-700"
+              className="rounded border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-700 transition hover:border-emerald-400 hover:text-emerald-700"
             >
               Raw usage CSV
             </a>
             <a
               href={sessionExportHref}
-              className="rounded-xl border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-700 transition hover:border-emerald-400 hover:text-emerald-700"
+              className="rounded border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-700 transition hover:border-emerald-400 hover:text-emerald-700"
             >
               Session summary CSV
             </a>
@@ -214,7 +214,7 @@ export function AdminAuditActivity({
         <div className="mt-5 space-y-3">
           {usageSessions.length ? (
             paginatedUsageSessions.map((session) => (
-              <div key={session.id} className="rounded-[24px] bg-slate-50 p-4">
+              <div key={session.id} className="rounded-md bg-slate-50 p-4">
                 <div className="flex items-center justify-between gap-3">
                   <p className="font-semibold text-slate-900">{session.title}</p>
                   {session.value ? <p className="text-sm font-medium text-slate-700">{session.value}</p> : null}
@@ -225,7 +225,7 @@ export function AdminAuditActivity({
               </div>
             ))
           ) : (
-            <div className="rounded-[24px] bg-slate-50 p-5 text-sm text-slate-600">
+            <div className="rounded-md bg-slate-50 p-5 text-sm text-slate-600">
               No tracked usage sessions are available for this filter yet.
             </div>
           )}

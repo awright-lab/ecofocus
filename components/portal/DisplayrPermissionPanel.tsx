@@ -140,7 +140,7 @@ export function DisplayrPermissionPanel({
   }
   return (
     <section
-      className="space-y-4 rounded-2xl border border-slate-200 bg-white p-4"
+      className="space-y-4 rounded-md border border-slate-200 bg-white p-4"
       aria-label="Displayr permissions"
     >
       <div>
@@ -153,7 +153,7 @@ export function DisplayrPermissionPanel({
       <label className="block text-sm font-medium">
         Displayr project ID
         <input
-          className="mt-1 w-full rounded-lg border border-slate-300 p-2"
+          className="mt-1 w-full rounded border border-slate-300 p-2"
           value={projectId}
           onChange={(e) => {
             setProjectId(e.target.value);
@@ -166,7 +166,7 @@ export function DisplayrPermissionPanel({
       <label className="block text-sm font-medium">
         Viewing group IDs, separated by commas
         <input
-          className="mt-1 w-full rounded-lg border border-slate-300 p-2"
+          className="mt-1 w-full rounded border border-slate-300 p-2"
           value={groups}
           onChange={(e) => {
             setGroups(e.target.value);
@@ -192,7 +192,7 @@ export function DisplayrPermissionPanel({
           disabled={
             loading || saving || !confirmed || assignedUrl !== sourceUrl
           }
-          className="rounded-lg bg-emerald-700 px-3 py-2 text-sm text-white disabled:opacity-50"
+          className="rounded bg-emerald-700 px-3 py-2 text-sm text-white disabled:opacity-50"
         >
           {saving ? "Saving…" : "Save Displayr mapping"}
         </button>
@@ -200,7 +200,7 @@ export function DisplayrPermissionPanel({
           type="button"
           onClick={() => setRefresh((v) => v + 1)}
           disabled={loading || saving}
-          className="rounded-lg border px-3 py-2 text-sm"
+          className="rounded border px-3 py-2 text-sm"
         >
           Refresh status
         </button>
@@ -227,7 +227,7 @@ export function DisplayrPermissionPanel({
           {viewers.map((viewer) => (
             <li
               key={viewer.userId}
-              className="rounded-lg bg-slate-50 p-3 text-sm"
+              className="rounded-md bg-slate-50 p-3 text-sm"
             >
               <strong>{viewer.name}</strong>
               <span className="ml-2">

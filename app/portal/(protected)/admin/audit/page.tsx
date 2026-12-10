@@ -201,7 +201,7 @@ export default async function AdminAuditPage({
 
         return (
           <div className="space-y-6">
-            <section className="rounded-[32px] border border-slate-200 bg-white p-6">
+            <section className="rounded-md border border-slate-200 bg-white p-6">
               <SectionHeader
                 eyebrow="Internal Audit"
                 title="Embed and usage audit"
@@ -209,48 +209,48 @@ export default async function AdminAuditPage({
                 actions={
                   <Link
                     href={`/portal/admin/usage${selectedCompanyId ? `?company=${encodeURIComponent(selectedCompanyId)}` : ""}`}
-                    className="rounded-xl border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700"
+                    className="rounded border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700"
                   >
                     Open usage controls
                   </Link>
                 }
               />
               <div className="mt-5 grid gap-3 md:grid-cols-3 xl:grid-cols-7">
-                <div className="rounded-[22px] bg-slate-950 p-3.5 text-white">
+                <div className="rounded-md bg-slate-950 p-3.5 text-white">
                   <p className="text-xs font-semibold uppercase tracking-[0.22em] text-slate-400">Tracked usage</p>
                   <p className="mt-2 text-2xl font-semibold">{totalTrackedDuration}</p>
                   <p className="mt-1.5 text-xs leading-5 text-slate-300">Tracked time in the filtered window</p>
                 </div>
-                <div className="rounded-[22px] bg-emerald-50 p-3.5">
+                <div className="rounded-md bg-emerald-50 p-3.5">
                   <p className="text-xs font-semibold uppercase tracking-[0.22em] text-emerald-700">Embed events</p>
                   <p className="mt-2 text-2xl font-semibold text-emerald-900">{embedAuditLogs.length}</p>
                   <p className="mt-1.5 text-xs leading-5 text-emerald-800">Token or redirect events recorded</p>
                 </div>
-                <div className="rounded-[22px] bg-sky-50 p-3.5">
+                <div className="rounded-md bg-sky-50 p-3.5">
                   <p className="text-xs font-semibold uppercase tracking-[0.22em] text-sky-700">Active users</p>
                   <p className="mt-2 text-2xl font-semibold text-sky-900">{uniqueUsageActors}</p>
                   <p className="mt-1.5 text-xs leading-5 text-sky-800">Unique users in tracked sessions</p>
                 </div>
-                <div className="rounded-[22px] bg-violet-50 p-3.5">
+                <div className="rounded-md bg-violet-50 p-3.5">
                   <p className="text-xs font-semibold uppercase tracking-[0.22em] text-violet-700">Avg. session</p>
                   <p className="mt-2 text-2xl font-semibold text-violet-950">{formatTrackedDuration(averageSessionMinutes)}</p>
                   <p className="mt-1.5 text-xs leading-5 text-violet-900/80">Average grouped session length</p>
                 </div>
-                <div className="rounded-[22px] bg-amber-50 p-3.5">
+                <div className="rounded-md bg-amber-50 p-3.5">
                   <p className="text-xs font-semibold uppercase tracking-[0.22em] text-amber-700">Top dashboard</p>
                   <p className="mt-2 text-base font-semibold leading-6 text-amber-950">{topDashboard?.[0] || "No usage yet"}</p>
                   <p className="mt-1.5 text-xs leading-5 text-amber-900/80">
                     {topDashboard ? formatTrackedDuration(topDashboard[1]) : "Waiting for tracked sessions"}
                   </p>
                 </div>
-                <div className="rounded-[22px] bg-rose-50 p-3.5">
+                <div className="rounded-md bg-rose-50 p-3.5">
                   <p className="text-xs font-semibold uppercase tracking-[0.22em] text-rose-700">Top user</p>
                   <p className="mt-2 text-base font-semibold leading-6 text-rose-950">{topUser?.name || "No usage yet"}</p>
                   <p className="mt-1.5 text-xs leading-5 text-rose-900/80">
                     {topUser ? formatTrackedDuration(topUser.minutes) : "Waiting for tracked sessions"}
                   </p>
                 </div>
-                <div className="rounded-[22px] bg-slate-100 p-3.5">
+                <div className="rounded-md bg-slate-100 p-3.5">
                   <p className="text-xs font-semibold uppercase tracking-[0.22em] text-slate-600">Admin actions</p>
                   <p className="mt-2 text-2xl font-semibold text-slate-950">{adminActionLogs.length}</p>
                   <p className="mt-1.5 text-xs leading-5 text-slate-700">Catalog, access, ticket, and billing changes</p>
@@ -258,7 +258,7 @@ export default async function AdminAuditPage({
               </div>
             </section>
 
-            <section className="rounded-[32px] border border-slate-200 bg-white p-6">
+            <section className="rounded-md border border-slate-200 bg-white p-6">
               <AdminAuditFilters
                 companies={companies.map((company) => ({ id: company.id, name: company.name }))}
                 selectedCompanyId={selectedCompanyId}
@@ -269,7 +269,7 @@ export default async function AdminAuditPage({
               />
             </section>
 
-            <section className="rounded-[32px] border border-slate-200 bg-white p-6">
+            <section className="rounded-md border border-slate-200 bg-white p-6">
               <div className="flex flex-wrap items-start justify-between gap-4">
                 <div>
                   <h3 className="text-lg font-semibold text-slate-950">Usage trend</h3>
@@ -277,7 +277,7 @@ export default async function AdminAuditPage({
                     A quick visual of tracked dashboard session hours across the filtered time window.
                   </p>
                 </div>
-                <p className="rounded-full bg-slate-100 px-4 py-2 text-sm font-medium text-slate-700">
+                <p className="rounded bg-slate-100 px-4 py-2 text-sm font-medium text-slate-700">
                   {selectedCompany?.name || "All workspaces"}
                 </p>
               </div>
@@ -285,10 +285,10 @@ export default async function AdminAuditPage({
               <div className="mt-6 grid gap-3 md:grid-cols-7">
                 {usageByDate.length ? (
                   usageByDate.map((point) => (
-                    <div key={point.date} className="flex flex-col gap-3 rounded-[24px] bg-slate-50 p-4">
+                    <div key={point.date} className="flex flex-col gap-3 rounded-md bg-slate-50 p-4">
                       <div className="flex h-40 items-end">
                         <div
-                          className="w-full rounded-t-[18px] bg-emerald-500"
+                          className="w-full rounded-t-md bg-emerald-500"
                           style={{ height: `${Math.max((point.hours / maxUsageHours) * 100, 8)}%` }}
                         />
                       </div>
@@ -299,7 +299,7 @@ export default async function AdminAuditPage({
                     </div>
                   ))
                 ) : (
-                  <div className="rounded-[24px] bg-slate-50 p-5 text-sm text-slate-600 md:col-span-7">
+                  <div className="rounded-md bg-slate-50 p-5 text-sm text-slate-600 md:col-span-7">
                     No tracked usage sessions match this filter yet.
                   </div>
                 )}

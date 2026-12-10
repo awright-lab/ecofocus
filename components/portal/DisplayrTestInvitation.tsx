@@ -24,7 +24,7 @@ export function DisplayrTestInvitation({ disabled }: { disabled: boolean }) {
     finally { setBusy(false); }
   }
   return <div className="space-y-3">
-    <button type="button" disabled={disabled || busy} onClick={check} className="rounded-xl border border-emerald-700 px-5 py-3 font-semibold text-emerald-800 disabled:opacity-50">{busy ? 'Searching…' : 'Find test invitation'}</button>
+    <button type="button" disabled={disabled || busy} onClick={check} className="rounded border border-emerald-700 px-5 py-3 font-semibold text-emerald-800 disabled:opacity-50">{busy ? 'Searching…' : 'Find test invitation'}</button>
     {message ? <p role="status">{message}</p> : null}
   </div>;
 }

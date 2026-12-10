@@ -67,7 +67,7 @@ export function TeamMemberActions({
         type="button"
         onClick={() => onClick(primaryAction)}
         disabled={isSubmitting}
-        className="rounded-xl border border-slate-300 px-3 py-2 text-sm font-semibold text-slate-700 transition hover:border-emerald-400 hover:text-emerald-700 disabled:cursor-not-allowed disabled:opacity-60"
+        className="rounded border border-slate-300 px-3 py-2 text-sm font-semibold text-slate-700 transition hover:border-emerald-400 hover:text-emerald-700 disabled:cursor-not-allowed disabled:opacity-60"
       >
         {isSubmitting ? "Saving..." : primaryLabel}
       </button>
@@ -76,7 +76,7 @@ export function TeamMemberActions({
           type="button"
           onClick={() => setIsRemoveModalOpen(true)}
           disabled={isSubmitting}
-          className="rounded-xl border border-rose-200 px-3 py-2 text-sm font-semibold text-rose-600 transition hover:border-rose-300 hover:text-rose-700 disabled:cursor-not-allowed disabled:opacity-60"
+          className="rounded border border-rose-200 px-3 py-2 text-sm font-semibold text-rose-600 transition hover:border-rose-300 hover:text-rose-700 disabled:cursor-not-allowed disabled:opacity-60"
         >
           Remove
         </button>
@@ -89,7 +89,7 @@ export function TeamMemberActions({
             role="dialog"
             aria-modal="true"
             aria-label="Remove teammate"
-            className="w-full max-w-lg rounded-[28px] bg-white p-6 shadow-[0_28px_120px_-36px_rgba(15,23,42,0.55)]"
+            className="w-full max-w-lg rounded-md bg-white p-6 shadow-lg"
           >
             <div className="flex items-start justify-between gap-4">
               <div>
@@ -117,14 +117,14 @@ export function TeamMemberActions({
                   setIsRemoveModalOpen(false);
                 }}
                 disabled={isSubmitting}
-                className="rounded-xl bg-rose-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-rose-700 disabled:cursor-not-allowed disabled:opacity-60"
+                className="rounded bg-rose-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-rose-700 disabled:cursor-not-allowed disabled:opacity-60"
               >
                 {isSubmitting ? "Removing..." : "Remove teammate"}
               </button>
               <button
                 type="button"
                 onClick={() => setIsRemoveModalOpen(false)}
-                className="rounded-xl border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-700 transition hover:border-slate-400"
+                className="rounded border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-700 transition hover:border-slate-400"
               >
                 Cancel
               </button>

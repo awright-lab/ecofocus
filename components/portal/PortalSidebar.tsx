@@ -87,23 +87,23 @@ export function PortalSidebar({
   }));
 
   return (
-    <aside className="w-full shrink-0 lg:w-56">
-      <div className="rounded-2xl bg-[#102d2a] p-3 text-white lg:sticky lg:top-5">
+    <aside className="w-full shrink-0 bg-[#102d2a] text-white lg:w-56">
+      <div className="py-2 lg:sticky lg:top-0 lg:py-5">
         <button
           type="button"
           aria-expanded={menuOpen}
           aria-controls="portal-navigation"
           onClick={() => setMenuOpen((open) => !open)}
-          className="flex w-full items-center justify-between rounded-lg px-2 py-1 text-sm font-semibold focus-visible:outline-white lg:hidden"
+          className="flex min-h-10 w-full items-center justify-between px-4 text-sm font-semibold focus-visible:outline focus-visible:-outline-offset-2 focus-visible:outline-white lg:hidden"
         >
           Portal menu
           <ChevronDown aria-hidden="true" className={`h-4 w-4 ${menuOpen ? "rotate-180" : ""}`} />
         </button>
-        <div id="portal-navigation" className={`gap-3 sm:grid-cols-2 lg:mt-0 lg:grid lg:grid-cols-1 ${menuOpen ? "mt-3 grid" : "hidden"}`}>
+        <div id="portal-navigation" className={`gap-y-4 sm:grid-cols-2 lg:mt-0 lg:grid lg:grid-cols-1 ${menuOpen ? "mt-3 grid" : "hidden"}`}>
           {visibleSections.map((section) => (
             <div key={section.title}>
-              {role === "support_admin" ? <p className="px-2 text-xs font-semibold text-emerald-100">{section.title}</p> : null}
-              <nav aria-label={section.title} className="mt-1 flex flex-wrap gap-1 lg:block lg:space-y-1">
+              {role === "support_admin" ? <p className="px-4 text-xs font-medium text-emerald-100/80">{section.title}</p> : null}
+              <nav aria-label={section.title} className="mt-1 grid">
                 {section.items.map(({ href, label, icon: Icon }) => {
                   const isActive = normalizedPathname === href || normalizedPathname.startsWith(`${href}/`);
                   return (
@@ -113,14 +113,16 @@ export function PortalSidebar({
                       aria-current={isActive ? "page" : undefined}
                       onClick={() => setMenuOpen(false)}
                       className={cx(
-                        "flex items-center gap-3 rounded-lg px-2.5 py-2 text-sm font-medium transition focus-visible:outline-white",
-                        isActive ? "bg-[#d8f3e5] text-[#102d2a]" : "text-white/90 hover:bg-white/10 hover:text-white",
+                        "flex min-h-10 items-center gap-3 border-l-[3px] py-2 pl-[13px] pr-4 text-sm font-medium transition focus-visible:outline focus-visible:-outline-offset-2 focus-visible:outline-white",
+                        isActive
+                          ? "border-teal-300 bg-white/[.14] font-semibold text-white"
+                          : "border-transparent text-white/90 hover:bg-white/10 hover:text-white",
                       )}
                     >
                       <Icon aria-hidden="true" className="h-4 w-4 shrink-0" />
                       <span>{label}</span>
                       {href === "/portal/support" && supportNotificationCount > 0 ? (
-                        <span className="ml-auto inline-flex min-w-5 items-center justify-center rounded-full bg-rose-600 px-1.5 py-0.5 text-[11px] font-semibold leading-none text-white">
+                        <span className="ml-auto inline-flex min-w-5 items-center justify-center rounded-sm bg-rose-600 px-1.5 py-0.5 text-[11px] font-semibold leading-none text-white">
                           <Bell aria-hidden="true" className="mr-1 h-3 w-3" />
                           <span aria-label={`${supportNotificationCount} unread updates`}>{supportNotificationCount > 9 ? "9+" : supportNotificationCount}</span>
                         </span>

@@ -18,7 +18,7 @@ export default async function NewSupportTicketPage({
   if (access.isPreviewMode) {
     return (
       <div className="space-y-6">
-        <section className="rounded-[32px] border border-slate-200 bg-white p-6">
+        <section className="rounded-md border border-slate-200 bg-white p-6">
           <SectionHeader
             eyebrow="Support"
             title="Request submission is disabled in preview"
@@ -37,7 +37,7 @@ export default async function NewSupportTicketPage({
 
   return (
     <div className="space-y-6">
-      <section className="rounded-[32px] border border-slate-200 bg-white p-6">
+      <section className="rounded-md border border-slate-200 bg-white p-6">
         <SectionHeader
           eyebrow="Support"
           title="Start a support request"

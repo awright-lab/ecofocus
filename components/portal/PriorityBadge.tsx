@@ -10,7 +10,7 @@ const toneMap: Record<PortalTicket["priority"], string> = {
 
 export function PriorityBadge({ priority }: { priority: PortalTicket["priority"] }) {
   return (
-    <span className={cx("inline-flex rounded-full border px-3 py-1 text-xs font-semibold", toneMap[priority])}>
+    <span className={cx("inline-flex rounded-sm border px-2 py-0.5 text-xs font-semibold", toneMap[priority])}>
       {priority}
     </span>
   );

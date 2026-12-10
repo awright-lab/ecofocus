@@ -85,7 +85,7 @@ export function TicketAdminControls({
         <select
           value={status}
           onChange={(event) => setStatus(event.target.value)}
-          className={`w-full rounded-2xl border border-slate-300 text-sm outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100 ${
+          className={`w-full rounded border border-slate-300 text-sm outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100 ${
             compact ? "px-3 py-2.5" : "px-4 py-3"
           }`}
         >
@@ -105,7 +105,7 @@ export function TicketAdminControls({
         <select
           value={ownerId}
           onChange={(event) => setOwnerId(event.target.value)}
-          className={`w-full rounded-2xl border border-slate-300 text-sm outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100 ${
+          className={`w-full rounded border border-slate-300 text-sm outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100 ${
             compact ? "px-3 py-2.5" : "px-4 py-3"
           }`}
         >
@@ -122,7 +122,7 @@ export function TicketAdminControls({
         <button
           type="submit"
           disabled={isSubmitting}
-          className="rounded-xl bg-slate-950 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-60"
+          className="rounded bg-slate-950 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-60"
         >
           {isSubmitting ? "Saving..." : compact ? "Save" : "Save ticket updates"}
         </button>

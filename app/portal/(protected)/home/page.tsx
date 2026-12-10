@@ -1,8 +1,7 @@
 import Link from "next/link";
-import { CircleHelp, Clock3, LayoutDashboard, LifeBuoy } from "lucide-react";
+import { ArrowRight } from "lucide-react";
 import { DashboardCard } from "@/components/portal/DashboardCard";
 import { PriorityBadge } from "@/components/portal/PriorityBadge";
-import { SectionHeader } from "@/components/portal/SectionHeader";
 import { TicketStatusBadge } from "@/components/portal/TicketStatusBadge";
 import { requirePortalAccess } from "@/lib/portal/auth";
 import {
@@ -72,300 +71,214 @@ export default async function PortalHomePage() {
     )
       .filter((log) => log.eventType !== "viewer_session")
       .slice(0, 3);
-    const openTickets = tickets.filter((ticket) => ticket.status === "open");
-    const urgentTickets = tickets.filter((ticket) => ticket.priority === "urgent");
-    const unassignedTickets = tickets.filter((ticket) => !ticket.ownerId);
+    const queueMetrics = [
+      { label: "Open tickets", value: tickets.filter((ticket) => ticket.status === "open").length },
+      { label: "Urgent tickets", value: tickets.filter((ticket) => ticket.priority === "urgent").length },
+      { label: "Unassigned tickets", value: tickets.filter((ticket) => !ticket.ownerId).length },
+    ];
 
     return (
-      <div className="space-y-6">
-        <section className="rounded-[32px] border border-white/70 bg-white/90 p-6 shadow-[0_18px_60px_-35px_rgba(15,23,42,0.4)]">
-          <SectionHeader
-            eyebrow="Overview"
-            title={`Welcome back, ${access.user.name.split(" ")[0]}`}
-            description="Manage support, dashboard access, and internal operations from one admin view."
-          />
-          <div className="mt-6 grid gap-4 md:grid-cols-3">
-            <div className="rounded-[28px] border border-amber-200 bg-amber-50 p-5">
-              <p className="text-[11px] font-semibold uppercase tracking-[0.22em] text-amber-700">Open queue</p>
-              <p className="mt-2 text-3xl font-semibold text-amber-900">{openTickets.length}</p>
-              <p className="mt-2 text-sm text-amber-800">Live client issues across the portal</p>
+      <div className="space-y-5">
+        <section className="rounded-md border border-slate-200 bg-white">
+          <div className="flex flex-wrap items-end justify-between gap-4 px-5 py-5 sm:px-6">
+            <div>
+              <h1 className="text-3xl font-semibold tracking-tight text-emerald-950">Admin overview</h1>
+              <p className="mt-1.5 text-sm text-slate-600">Welcome back, {access.user.name.split(" ")[0]}.</p>
             </div>
-            <div className="rounded-[28px] border border-rose-200 bg-rose-50 p-5">
-              <p className="text-[11px] font-semibold uppercase tracking-[0.22em] text-rose-700">Urgent tickets</p>
-              <p className="mt-2 text-3xl font-semibold text-rose-900">{urgentTickets.length}</p>
-              <p className="mt-2 text-sm text-rose-800">Needs escalation or same-day follow-up</p>
-            </div>
-            <div className="rounded-[28px] bg-slate-950 p-5 text-white">
-              <p className="text-[11px] font-semibold uppercase tracking-[0.22em] text-slate-400">Unassigned</p>
-              <p className="mt-2 text-3xl font-semibold">{unassignedTickets.length}</p>
-              <p className="mt-2 text-sm text-slate-300">Tickets still waiting for an owner</p>
+            <div className="flex flex-wrap gap-2">
+              <Link href="/portal/admin/support" className="rounded border border-slate-300 px-3 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-50 focus-visible:outline-emerald-700">
+                View support queue
+              </Link>
+              <Link href="/portal/admin/workspaces" className="rounded bg-emerald-800 px-3 py-2 text-sm font-semibold text-white hover:bg-emerald-950 focus-visible:outline-emerald-700">
+                Manage workspaces
+              </Link>
             </div>
           </div>
+          <dl className="grid divide-y divide-slate-200 border-t border-slate-200 sm:grid-cols-3 sm:divide-x sm:divide-y-0">
+            {queueMetrics.map(({ label, value }) => (
+              <div key={label} className="flex items-baseline justify-between gap-3 px-5 py-4 sm:block sm:px-6">
+                <dt className="text-sm font-medium text-slate-600">{label}</dt>
+                <dd className="text-2xl font-semibold tabular-nums text-emerald-950 sm:mt-1">{value}</dd>
+              </div>
+            ))}
+          </dl>
         </section>
 
-        <section className="grid gap-6 xl:grid-cols-[1.15fr_0.85fr]">
-          <div className="space-y-6">
-            <div className="rounded-[32px] border border-slate-200 bg-white p-6">
-              <SectionHeader
-                eyebrow="Queue Snapshot"
-                title="Recent ticket movement"
-                description="A quick view of recent support activity."
-                actions={
-                  <Link
-                    href="/portal/admin/support"
-                    className="rounded-xl border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 transition hover:border-emerald-300 hover:text-emerald-700"
-                  >
-                    View full queue
-                  </Link>
-                }
-              />
-              <div className="mt-6 space-y-3">
-                {limitedTickets.length ? (
-                  limitedTickets.map((ticket) => (
-                    <Link key={ticket.id} href={`/portal/support/tickets/${ticket.id}`} className="block rounded-[24px] bg-slate-50 p-4 transition hover:bg-slate-100">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <TicketStatusBadge status={ticket.status} />
-                        <PriorityBadge priority={ticket.priority} />
+        <div className="grid items-start gap-5 xl:grid-cols-[1.15fr_0.85fr]">
+          <section className="rounded-md border border-slate-200 bg-white">
+            <h2 className="border-b border-slate-200 px-5 py-4 text-lg font-semibold text-emerald-950 sm:px-6">Recent support activity</h2>
+            {limitedTickets.length ? (
+              <ul className="divide-y divide-slate-200">
+                {limitedTickets.map((ticket) => (
+                  <li key={ticket.id}>
+                    <Link href={`/portal/support/tickets/${ticket.id}`} className="block px-5 py-4 hover:bg-emerald-50/50 focus-visible:outline-emerald-700 sm:px-6">
+                      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+                        <h3 className="text-sm font-semibold text-emerald-950">{ticket.subject}</h3>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <TicketStatusBadge status={ticket.status} />
+                          <PriorityBadge priority={ticket.priority} />
+                        </div>
                       </div>
-                      <h3 className="mt-2 text-base font-semibold text-slate-900">{ticket.subject}</h3>
-                      <div className="mt-1 flex items-center justify-between gap-3 text-sm text-slate-600">
+                      <div className="mt-1.5 flex flex-wrap justify-between gap-x-3 gap-y-1 text-sm text-slate-600">
                         <span>{ticket.dashboardName}</span>
                         <span>Updated {formatDate(ticket.updatedAt)}</span>
                       </div>
                     </Link>
-                  ))
-                ) : (
-                  <div className="rounded-[24px] bg-slate-50 p-4 text-sm text-slate-600">
-                    No support tickets are active right now.
-                  </div>
-                )}
-              </div>
-            </div>
-          </div>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="px-5 py-5 text-sm text-slate-600 sm:px-6">No support tickets are active right now.</p>
+            )}
+          </section>
 
-          <div className="space-y-6">
-            <div className="rounded-[32px] border border-slate-200 bg-white p-6">
-              <SectionHeader
-                eyebrow="Operational Audit"
-                title="Recent audit events"
-                description="Recent non-session usage and embed events across the admin workspace."
-                actions={
-                  <Link
-                    href="/portal/admin/library"
-                    className="rounded-xl border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 transition hover:border-emerald-300 hover:text-emerald-700"
-                  >
-                    Open dashboard library
-                  </Link>
-                }
-              />
-              <div className="mt-6 space-y-3">
-                {recentOperationalEvents.length ? (
-                  recentOperationalEvents.map((event) => (
-                    <div key={event.id} className="rounded-[24px] bg-slate-50 p-4">
-                      <p className="text-sm font-semibold text-slate-900">{event.dashboardName}</p>
-                      <p className="mt-2 text-sm text-slate-600">
-                        {event.notes || event.eventType.replaceAll("_", " ")}
-                      </p>
-                      <p className="mt-2 text-xs text-slate-500">{formatDateTime(event.eventAt)}</p>
-                    </div>
-                  ))
-                ) : (
-                  <div className="rounded-[24px] bg-slate-50 p-4 text-sm text-slate-600">
-                    No recent operational events were recorded yet.
-                  </div>
-                )}
-              </div>
+          <section className="rounded-md border border-slate-200 bg-white">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-5 py-4 sm:px-6">
+              <h2 className="text-lg font-semibold text-emerald-950">Recent audit events</h2>
+              <Link href="/portal/admin/library" className="rounded text-sm font-semibold text-emerald-800 hover:underline focus-visible:outline-emerald-700">
+                Dashboard library
+              </Link>
             </div>
-          </div>
-        </section>
+            {recentOperationalEvents.length ? (
+              <ul className="divide-y divide-slate-200">
+                {recentOperationalEvents.map((event) => (
+                  <li key={event.id} className="px-5 py-4 sm:px-6">
+                    <p className="text-sm font-semibold text-emerald-950">{event.dashboardName}</p>
+                    <p className="mt-1 text-sm text-slate-600">{event.notes || event.eventType.replaceAll("_", " ")}</p>
+                    <p className="mt-1 text-xs text-slate-600">{formatDateTime(event.eventAt)}</p>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="px-5 py-5 text-sm text-slate-600 sm:px-6">No recent operational events were recorded yet.</p>
+            )}
+          </section>
+        </div>
       </div>
     );
   }
 
+  const clientMetrics = [
+    { label: "Dashboards ready to open", value: availableDashboardCount, detail: `${assignedDashboardCount} assigned, pending access` },
+    { label: "Open requests", value: openTicketCount, detail: openTicketSummary },
+    {
+      label: "Hours remaining",
+      value: usageLimitValue ? usage.hoursRemainingDisplay || "0 hours" : isClientUser ? "Not assigned" : "Included",
+      detail: usageLimitValue ? "This period" : isClientUser ? "Ask your admin" : "Plan access",
+      warning: isUsageNearLimit,
+    },
+  ];
+
   return (
-    <div className="space-y-6">
-      <section className="rounded-[32px] border border-white/70 bg-white/90 p-5 shadow-[0_18px_60px_-35px_rgba(15,23,42,0.4)]">
-        <SectionHeader
-          eyebrow="Workspace Overview"
-          title={`Welcome back, ${access.user.name.split(" ")[0]}`}
-          description={
-            access.isPreviewMode
-              ? "This read-only preview shows the client workspace from the selected member role."
-              : `Everything for ${access.company.name} is gathered here so your team can open dashboards, follow requests, and find help quickly.`
-          }
-        />
-        <div className="mt-5 space-y-3">
-          <div className="grid gap-3 sm:grid-cols-3">
-            <div className="rounded-[20px] border border-emerald-100 bg-[linear-gradient(135deg,#f0fdf4_0%,#ecfeff_100%)] px-4 py-3.5">
-              <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.22em] text-emerald-700">
-                <LayoutDashboard className="h-3.5 w-3.5" />
-                <span>Dashboards</span>
-              </div>
-              <div className="mt-2.5 flex items-end justify-between gap-3">
-                <p className="text-[1.75rem] font-semibold leading-none text-slate-950">{availableDashboardCount}</p>
-                <p className="text-right text-xs text-slate-600">Ready to open</p>
-              </div>
-              <p className="mt-2 text-xs text-emerald-800">
-                {assignedDashboardCount} assigned, pending access
-              </p>
-            </div>
-            <div className="rounded-[20px] border border-sky-100 bg-[linear-gradient(135deg,#eff6ff_0%,#f8fafc_100%)] px-4 py-3.5">
-              <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.22em] text-sky-700">
-                <LifeBuoy className="h-3.5 w-3.5" />
-                <span>Open requests</span>
-              </div>
-              <div className="mt-2.5 flex items-end justify-between gap-3">
-                <p className="text-[1.75rem] font-semibold leading-none text-slate-950">{openTicketCount}</p>
-                <p className="text-right text-xs text-slate-600">{openTicketSummary}</p>
-              </div>
-            </div>
-            <div
-              className={`rounded-[20px] border px-4 py-3.5 ${
-                isUsageNearLimit ? "border-rose-200 bg-rose-50" : "border-slate-200 bg-slate-50"
-              }`}
-            >
-              <div
-                className={`flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.22em] ${
-                  isUsageNearLimit ? "text-rose-700" : "text-slate-500"
-                }`}
-              >
-                <Clock3 className="h-3.5 w-3.5" />
-                <span>Hours remaining</span>
-              </div>
-              <div className="mt-2.5 flex items-end justify-between gap-3">
-                <p
-                  className={`text-[1.75rem] font-semibold leading-none ${
-                    isUsageNearLimit ? "text-rose-900" : "text-slate-950"
-                  }`}
-                >
-                  {isClientUser
-                    ? hasUserAllocation
-                      ? usage.hoursRemainingDisplay || "0 hours"
-                      : "Not assigned"
-                    : usage.annualHoursLimit
-                      ? usage.hoursRemainingDisplay || "0 hours"
-                      : "Included"}
-                </p>
-                <p className={`text-right text-xs ${isUsageNearLimit ? "text-rose-700" : "text-slate-600"}`}>
-                  {isClientUser
-                    ? hasUserAllocation
-                      ? "This period"
-                      : "Ask your admin"
-                    : usage.annualHoursLimit
-                      ? "This period"
-                      : "Plan access"}
-                </p>
-              </div>
-            </div>
+    <div className="space-y-5">
+      <section className="rounded-md border border-slate-200 bg-white">
+        <div className="flex flex-wrap items-end justify-between gap-4 px-5 py-5 sm:px-6">
+          <div>
+            <h1 className="text-3xl font-semibold tracking-tight text-emerald-950">{access.company.name} overview</h1>
+            <p className="mt-1.5 text-sm text-slate-600">
+              {access.isPreviewMode ? "Read-only workspace preview." : `Welcome back, ${access.user.name.split(" ")[0]}.`}
+            </p>
           </div>
-          <div className="rounded-[20px] border border-slate-200 bg-slate-50 px-4 py-3.5">
-            <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-              <div className="min-w-0">
-                <p className="text-[11px] font-semibold uppercase tracking-[0.22em] text-slate-500">Quick actions</p>
-                <p className="mt-1.5 text-sm text-slate-600">Open a dashboard or jump into support.</p>
-              </div>
-              <div className="flex flex-wrap gap-3">
-                <Link
-                  href="/portal/dashboards"
-                  className="rounded-xl border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 transition hover:border-slate-950 hover:bg-slate-950 hover:text-white"
-                >
-                  Open dashboards
-                </Link>
-                {access.isPreviewMode ? (
-                  <span className="rounded-xl bg-slate-200 px-4 py-2 text-sm font-semibold text-slate-500">
-                    Request submission disabled
-                  </span>
-                ) : (
-                  <Link
-                    href="/portal/support/new"
-                    className="rounded-xl border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 transition hover:border-slate-950 hover:bg-slate-950 hover:text-white"
-                  >
-                    Start support request
-                  </Link>
-                )}
-                <Link
-                  href="/portal/support/tickets"
-                  className="rounded-xl border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 transition hover:border-slate-950 hover:bg-slate-950 hover:text-white"
-                >
-                  View requests
-                </Link>
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <section className="grid gap-6 xl:grid-cols-[1.25fr_0.75fr]">
-        <div className="space-y-6">
-          <div className="rounded-[32px] border border-slate-200 bg-white p-6">
-            <SectionHeader
-              eyebrow="Dashboards"
-              title="Your dashboards"
-              description="Open the dashboards assigned to your workspace and keep an eye on anything that is still being configured."
-              actions={
-                <Link href="/portal/dashboards" className="rounded-xl bg-slate-950 px-4 py-2 text-sm font-semibold text-white">
-                  View all dashboards
-                </Link>
-              }
-            />
-            <div className="mt-6 grid gap-4 xl:grid-cols-2">
-              {dashboards.map((dashboard) => (
-                <DashboardCard key={dashboard.id} dashboard={dashboard} />
-              ))}
-            </div>
-          </div>
-
-          <div className="rounded-[32px] border border-slate-200 bg-white p-6">
-            <SectionHeader
-              eyebrow="Help"
-              title="Popular help articles"
-              description="Quick answers for login, exports, filtering, EcoReputation™ interpretation, and table downloads."
-            />
-            <div className="mt-6 grid gap-4 md:grid-cols-3">
-              {articles.map((article) => (
-                <Link key={article.id} href={`/portal/help/${article.slug}`} className="rounded-[24px] bg-slate-50 p-4 transition hover:bg-slate-100">
-                  <p className="text-[11px] font-semibold uppercase tracking-[0.22em] text-slate-500">{article.category}</p>
-                  <h3 className="mt-2 text-base font-semibold text-slate-900">{article.title}</h3>
-                  <p className="mt-2 text-sm leading-6 text-slate-600">{article.summary}</p>
-                </Link>
-              ))}
-            </div>
-          </div>
-        </div>
-
-        <div className="rounded-[32px] border border-slate-200 bg-white p-6">
-          <SectionHeader
-            eyebrow="Support"
-            title="Recent request updates"
-            description="Keep active issues, training requests, and follow-up items visible without leaving your workspace."
-          />
-          <div className="mt-6 space-y-4">
-            {limitedTickets.map((ticket) => (
-              <Link key={ticket.id} href={`/portal/support/tickets/${ticket.id}`} className="block rounded-[24px] bg-slate-50 p-4">
-                <div className="flex flex-wrap items-center gap-2">
-                  <TicketStatusBadge status={ticket.status} />
-                  <PriorityBadge priority={ticket.priority} />
-                  {unreadTicketIds.has(ticket.id) ? (
-                    <span className="rounded-full bg-rose-50 px-3 py-1 text-xs font-semibold text-rose-700">
-                      New update
-                    </span>
-                  ) : null}
-                </div>
-                <h3 className="mt-3 text-base font-semibold text-slate-900">{ticket.subject}</h3>
-                <p className="mt-2 text-sm text-slate-600">{ticket.dashboardName}</p>
-                <div className="mt-3 flex items-center justify-between text-xs text-slate-500">
-                  <span>{ticket.issueType}</span>
-                  <span>Updated {formatDate(ticket.updatedAt)}</span>
-                </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {access.isPreviewMode ? (
+              <span className="text-sm text-slate-600">Request submission disabled in preview.</span>
+            ) : (
+              <Link href="/portal/support/new" className="rounded border border-slate-300 px-3 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-50 focus-visible:outline-emerald-700">
+                Start support request
               </Link>
-            ))}
-            <div className="rounded-[24px] border border-dashed border-slate-300 bg-slate-50 p-4 text-sm text-slate-600">
-              Need more help? Start in <Link href="/portal/support" className="font-semibold text-emerald-700">Support</Link>.
-              <CircleHelp className="ml-2 inline h-4 w-4" />
-            </div>
+            )}
+            <Link href="/portal/dashboards" className="rounded bg-emerald-800 px-3 py-2 text-sm font-semibold text-white hover:bg-emerald-950 focus-visible:outline-emerald-700">
+              Open dashboards
+            </Link>
           </div>
         </div>
+        <dl className="grid divide-y divide-slate-200 border-t border-slate-200 sm:grid-cols-3 sm:divide-x sm:divide-y-0">
+          {clientMetrics.map(({ label, value, detail, warning }) => (
+            <div key={label} className="px-5 py-4 sm:px-6">
+              <dt className="text-sm font-medium text-slate-600">{label}</dt>
+              <dd className={`mt-1 text-2xl font-semibold tabular-nums ${warning ? "text-rose-800" : "text-emerald-950"}`}>{value}</dd>
+              <dd className="mt-1 text-xs text-slate-600">{detail}</dd>
+            </div>
+          ))}
+        </dl>
       </section>
+
+      <div className="grid items-start gap-5 xl:grid-cols-[1.25fr_0.75fr]">
+        <div className="space-y-5">
+          <section className="rounded-md border border-slate-200 bg-white">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-5 py-4 sm:px-6">
+              <h2 className="text-lg font-semibold text-emerald-950">Your dashboards</h2>
+              <Link href="/portal/dashboards" className="rounded text-sm font-semibold text-emerald-800 hover:underline focus-visible:outline-emerald-700">
+                View all dashboards
+              </Link>
+            </div>
+            {dashboards.length ? (
+              <div className="grid gap-4 p-5 sm:px-6 xl:grid-cols-2">
+                {dashboards.map((dashboard) => (
+                  <DashboardCard key={dashboard.id} dashboard={dashboard} />
+                ))}
+              </div>
+            ) : (
+              <p className="px-5 py-5 text-sm text-slate-600 sm:px-6">No dashboards are ready to open.</p>
+            )}
+          </section>
+
+          <section className="rounded-md border border-slate-200 bg-white">
+            <h2 className="border-b border-slate-200 px-5 py-4 text-lg font-semibold text-emerald-950 sm:px-6">Popular help articles</h2>
+            <ul className="divide-y divide-slate-200">
+              {articles.map((article) => (
+                <li key={article.id}>
+                  <Link href={`/portal/help/${article.slug}`} className="flex items-center justify-between gap-4 px-5 py-4 hover:bg-emerald-50/50 focus-visible:outline-emerald-700 sm:px-6">
+                    <div>
+                      <p className="text-xs font-medium text-slate-600">{article.category}</p>
+                      <h3 className="mt-1 text-sm font-semibold text-emerald-950">{article.title}</h3>
+                      <p className="mt-1 text-sm leading-5 text-slate-600">{article.summary}</p>
+                    </div>
+                    <ArrowRight aria-hidden="true" className="h-4 w-4 shrink-0 text-emerald-800" />
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </section>
+        </div>
+
+        <section className="rounded-md border border-slate-200 bg-white">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-5 py-4 sm:px-6">
+            <h2 className="text-lg font-semibold text-emerald-950">Recent request updates</h2>
+            <Link href="/portal/support/tickets" className="rounded text-sm font-semibold text-emerald-800 hover:underline focus-visible:outline-emerald-700">
+              View requests
+            </Link>
+          </div>
+          {limitedTickets.length ? (
+            <ul className="divide-y divide-slate-200">
+              {limitedTickets.map((ticket) => (
+                <li key={ticket.id}>
+                  <Link href={`/portal/support/tickets/${ticket.id}`} className="block px-5 py-4 hover:bg-emerald-50/50 focus-visible:outline-emerald-700 sm:px-6">
+                    <h3 className="text-sm font-semibold text-emerald-950">{ticket.subject}</h3>
+                    <div className="mt-2 flex flex-wrap items-center gap-2">
+                      <TicketStatusBadge status={ticket.status} />
+                      <PriorityBadge priority={ticket.priority} />
+                      {unreadTicketIds.has(ticket.id) ? (
+                        <span className="rounded bg-rose-50 px-2 py-1 text-xs font-semibold text-rose-800">New update</span>
+                      ) : null}
+                    </div>
+                    <p className="mt-2 text-sm text-slate-600">{ticket.dashboardName}</p>
+                    <div className="mt-1 flex flex-wrap justify-between gap-x-3 gap-y-1 text-xs text-slate-600">
+                      <span>{ticket.issueType}</span>
+                      <span>Updated {formatDate(ticket.updatedAt)}</span>
+                    </div>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="px-5 py-4 text-sm text-slate-600 sm:px-6">No recent support requests.</p>
+          )}
+          <p className="border-t border-slate-200 px-5 py-4 text-sm text-slate-600 sm:px-6">
+            Find help in the <Link href="/portal/support" className="rounded font-semibold text-emerald-800 hover:underline focus-visible:outline-emerald-700">support center</Link>.
+          </p>
+        </section>
+      </div>
     </div>
   );
 }

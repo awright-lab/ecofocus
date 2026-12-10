@@ -110,13 +110,13 @@ export function WorkspacesDirectory({
                 setPage(1);
               }}
               placeholder="Search by company name, id, or type"
-              className="w-full rounded-2xl border border-slate-200 bg-white py-3 pl-11 pr-4 text-sm text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-emerald-400 focus:ring-4 focus:ring-emerald-100"
+              className="w-full rounded border border-slate-200 bg-white py-3 pl-11 pr-4 text-sm text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-emerald-400 focus:ring-4 focus:ring-emerald-100"
             />
           </div>
         </div>
       </div>
 
-      <div className="flex flex-col gap-3 rounded-[28px] border border-slate-200 bg-slate-50/70 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex flex-col gap-3 rounded-md border border-slate-200 bg-slate-50/70 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <p className="text-[11px] font-semibold uppercase tracking-[0.22em] text-emerald-700">
             Workspace Directory
@@ -131,19 +131,19 @@ export function WorkspacesDirectory({
             type="button"
             onClick={() => setPage((current) => Math.max(1, current - 1))}
             disabled={safePage === 1}
-            className="inline-flex items-center gap-2 rounded-full border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-700 transition hover:border-emerald-300 hover:text-emerald-700 disabled:cursor-not-allowed disabled:opacity-45"
+            className="inline-flex items-center gap-2 rounded border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-700 transition hover:border-emerald-300 hover:text-emerald-700 disabled:cursor-not-allowed disabled:opacity-45"
           >
             <ChevronLeft className="h-4 w-4" />
             <span>Prev</span>
           </button>
-          <div className="rounded-full border border-slate-200 bg-white px-3 py-2 text-sm text-slate-600">
+          <div className="rounded border border-slate-200 bg-white px-3 py-2 text-sm text-slate-600">
             Page {safePage} of {totalPages}
           </div>
           <button
             type="button"
             onClick={() => setPage((current) => Math.min(totalPages, current + 1))}
             disabled={safePage === totalPages}
-            className="inline-flex items-center gap-2 rounded-full border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-700 transition hover:border-emerald-300 hover:text-emerald-700 disabled:cursor-not-allowed disabled:opacity-45"
+            className="inline-flex items-center gap-2 rounded border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-700 transition hover:border-emerald-300 hover:text-emerald-700 disabled:cursor-not-allowed disabled:opacity-45"
           >
             <span>Next</span>
             <ChevronRight className="h-4 w-4" />
@@ -164,12 +164,12 @@ export function WorkspacesDirectory({
               <article
                 key={company.id}
                 className={cx(
-                  "rounded-[30px] border bg-white p-5 shadow-[0_18px_60px_-35px_rgba(15,23,42,0.28)] transition",
+                  "rounded-md border bg-white p-5 transition",
                   isCurrent ? "border-emerald-300" : "border-slate-200",
                 )}
               >
                 <div className="flex items-start gap-4">
-                  <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-[22px] bg-[linear-gradient(135deg,#dcfce7_0%,#dbeafe_100%)] text-lg font-semibold text-emerald-900">
+                  <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-md bg-emerald-100 text-lg font-semibold text-emerald-900">
                     <span className="sr-only">{company.name} logo placeholder</span>
                     <span>{getCompanyInitials(company.name)}</span>
                   </div>
@@ -179,7 +179,7 @@ export function WorkspacesDirectory({
                         {subscriberTypeLabel}
                       </p>
                       {isCurrent ? (
-                        <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-700">
+                        <span className="rounded border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-700">
                           Current workspace
                         </span>
                       ) : null}
@@ -193,7 +193,7 @@ export function WorkspacesDirectory({
                   {isCurrent ? (
                     <Link
                       href="/portal/home"
-                      className="inline-flex items-center justify-center rounded-xl bg-slate-950 px-4 py-2 text-sm font-semibold text-white"
+                      className="inline-flex items-center justify-center rounded bg-slate-950 px-4 py-2 text-sm font-semibold text-white"
                     >
                       Open workspace
                     </Link>
@@ -202,7 +202,7 @@ export function WorkspacesDirectory({
                       type="button"
                       onClick={() => handleWorkspaceSwitch(company.id)}
                       disabled={isSwitching}
-                      className="inline-flex items-center justify-center rounded-xl bg-slate-950 px-4 py-2 text-sm font-semibold text-white transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-60"
+                      className="inline-flex items-center justify-center rounded bg-slate-950 px-4 py-2 text-sm font-semibold text-white transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-60"
                     >
                       {isSwitching ? "Switching..." : "Switch workspace"}
                     </button>
@@ -211,7 +211,7 @@ export function WorkspacesDirectory({
                   {isSupportAdmin ? (
                     <Link
                       href={`/portal/admin/dashboards?company=${encodeURIComponent(company.id)}`}
-                      className="inline-flex items-center justify-center rounded-xl border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 transition hover:border-emerald-300 hover:text-emerald-700"
+                      className="inline-flex items-center justify-center rounded border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 transition hover:border-emerald-300 hover:text-emerald-700"
                     >
                       Manage access
                     </Link>

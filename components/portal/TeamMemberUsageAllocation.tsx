@@ -54,14 +54,14 @@ export function TeamMemberUsageAllocation({
         min="0"
         value={value}
         onChange={(event) => setValue(event.target.value)}
-        className="h-9 w-24 rounded-xl border border-slate-300 px-3 text-sm text-slate-900 outline-none focus:border-emerald-500"
+        className="h-9 w-24 rounded border border-slate-300 px-3 text-sm text-slate-900 outline-none focus:border-emerald-500"
         placeholder="Hours"
       />
       <button
         type="button"
         onClick={() => void saveAllocation()}
         disabled={isSaving}
-        className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:border-emerald-400 hover:text-emerald-700 disabled:cursor-not-allowed disabled:opacity-60"
+        className="rounded border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:border-emerald-400 hover:text-emerald-700 disabled:cursor-not-allowed disabled:opacity-60"
       >
         {isSaving ? "Saving" : "Save"}
       </button>

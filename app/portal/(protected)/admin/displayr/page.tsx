@@ -29,10 +29,10 @@ export default async function DisplayrMailboxPage({ searchParams }: { searchPara
     'code-missing': 'Google did not return an authorization code. Start again and approve mailbox access.',
   };
   const denialMessage = result === 'denied' && reason && Object.hasOwn(denialMessages, reason) ? denialMessages[reason] : null;
-  return <section className="mx-auto max-w-3xl space-y-5 rounded-2xl border border-slate-200 bg-white p-6">
+  return <section className="mx-auto max-w-3xl space-y-5 rounded-md border border-slate-200 bg-white p-6">
     <h1 className="text-2xl font-semibold">Displayr provisioning mailbox</h1>
     <p>Connect {MAILBOX_EMAIL} so the provisioning service can read Displayr invitations. This grants read-only access to that mailbox; it cannot send or delete email.</p>
-    {result && messages[result] ? <p role="status" className="rounded-xl bg-slate-100 p-4">{denialMessage || messages[result]}{denialMessage ? ` Reference: ${reason}.` : null}</p> : null}
+    {result && messages[result] ? <p role="status" className="rounded-md bg-slate-100 p-4">{denialMessage || messages[result]}{denialMessage ? ` Reference: ${reason}.` : null}</p> : null}
     <p>{status.connectedAt ? 'A mailbox connection is saved.' : 'No mailbox connection is saved yet.'}</p>
     {!status.configured ? <p>The Google client ID, client secret, and mailbox encryption key must be configured on the portal server.</p> : null}
     {!status.storageReady ? <p>Mailbox connection storage needs to be initialized.</p> : null}

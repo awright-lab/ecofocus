@@ -67,7 +67,7 @@ export function AdminWorkspaceInvoiceForm({
 
   return (
     <form onSubmit={onSubmit} className="space-y-4">
-      <div className="rounded-[24px] bg-slate-50 p-4 text-sm text-slate-600">
+      <div className="rounded-md bg-slate-50 p-4 text-sm text-slate-600">
         {billingEmail ? (
           <>
             Invoices will be sent to <span className="font-semibold text-slate-900">{billingEmail}</span>. For ACH and
@@ -84,7 +84,7 @@ export function AdminWorkspaceInvoiceForm({
           <input
             value={form.amountUsd}
             onChange={(event) => setForm((current) => ({ ...current, amountUsd: event.target.value }))}
-            className="w-full rounded-2xl border border-slate-300 px-4 py-3 text-sm outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
+            className="w-full rounded border border-slate-300 px-4 py-3 text-sm outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
             placeholder="25000"
           />
         </label>
@@ -94,7 +94,7 @@ export function AdminWorkspaceInvoiceForm({
           <input
             value={form.daysUntilDue}
             onChange={(event) => setForm((current) => ({ ...current, daysUntilDue: event.target.value }))}
-            className="w-full rounded-2xl border border-slate-300 px-4 py-3 text-sm outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
+            className="w-full rounded border border-slate-300 px-4 py-3 text-sm outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
           />
         </label>
       </div>
@@ -104,7 +104,7 @@ export function AdminWorkspaceInvoiceForm({
         <input
           value={form.description}
           onChange={(event) => setForm((current) => ({ ...current, description: event.target.value }))}
-          className="w-full rounded-2xl border border-slate-300 px-4 py-3 text-sm outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
+          className="w-full rounded border border-slate-300 px-4 py-3 text-sm outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
           placeholder="EcoFocus workspace licensing and annual dashboard hours"
         />
       </label>
@@ -115,7 +115,7 @@ export function AdminWorkspaceInvoiceForm({
           value={form.memo}
           onChange={(event) => setForm((current) => ({ ...current, memo: event.target.value }))}
           rows={3}
-          className="w-full rounded-2xl border border-slate-300 px-4 py-3 text-sm outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
+          className="w-full rounded border border-slate-300 px-4 py-3 text-sm outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
           placeholder="Optional payment instructions or agreement note"
         />
       </label>
@@ -124,7 +124,7 @@ export function AdminWorkspaceInvoiceForm({
         <button
           type="submit"
           disabled={isSubmitting || !billingEmail}
-          className="rounded-xl bg-slate-950 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-60"
+          className="rounded bg-slate-950 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-60"
         >
           {isSubmitting ? "Sending..." : "Create and send invoice"}
         </button>
@@ -133,7 +133,7 @@ export function AdminWorkspaceInvoiceForm({
             href={invoiceUrl}
             target="_blank"
             rel="noreferrer"
-            className="rounded-xl border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-700"
+            className="rounded border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-700"
           >
             Open invoice
           </a>

@@ -68,7 +68,7 @@ export function ResetPasswordForm({ token = "", recoveryReady = false }: { token
           minLength={8}
           value={password}
           onChange={(event) => setPassword(event.target.value)}
-          className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+          className="mt-1 w-full rounded border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500"
           autoComplete="new-password"
           placeholder="At least 8 characters"
         />
@@ -85,7 +85,7 @@ export function ResetPasswordForm({ token = "", recoveryReady = false }: { token
           minLength={8}
           value={confirmPassword}
           onChange={(event) => setConfirmPassword(event.target.value)}
-          className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+          className="mt-1 w-full rounded border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500"
           autoComplete="new-password"
           placeholder="Re-enter your new password"
         />
@@ -94,7 +94,7 @@ export function ResetPasswordForm({ token = "", recoveryReady = false }: { token
       <button
         type="submit"
         disabled={!password || !confirmPassword || isSubmitting || !hasValidToken}
-        className="inline-flex items-center rounded-full bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-60"
+        className="inline-flex items-center rounded bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-60"
       >
         {isSubmitting ? "Saving new password…" : "Reset password"}
       </button>

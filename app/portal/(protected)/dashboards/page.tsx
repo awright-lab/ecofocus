@@ -38,7 +38,7 @@ export default async function PortalDashboardsPage() {
   }));
   return (
     <div className="space-y-6">
-      <section className="rounded-[32px] border border-slate-200 bg-white p-6">
+      <section className="rounded-md border border-slate-200 bg-white p-6">
         <SectionHeader
           eyebrow="Dashboards"
           title="Your dashboard access"
@@ -49,7 +49,7 @@ export default async function PortalDashboardsPage() {
           }
         />
         {usage.annualHoursLimit ? (
-          <div className="mt-6 rounded-[24px] bg-slate-50 p-5">
+          <div className="mt-6 rounded-md bg-slate-50 p-5">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <p className="text-sm font-semibold text-slate-900">Dashboard usage allowance</p>
@@ -57,7 +57,7 @@ export default async function PortalDashboardsPage() {
                   {usage.hoursUsedDisplay} of {usage.annualHoursLimit} hours used. {usage.hoursRemainingDisplay} remaining this period.
                 </p>
               </div>
-              <span className={`rounded-full px-3 py-1 text-xs font-semibold ${usage.isLocked ? "bg-amber-100 text-amber-800" : "bg-emerald-100 text-emerald-800"}`}>
+              <span className={`rounded-sm px-2 py-0.5 text-xs font-semibold ${usage.isLocked ? "bg-amber-100 text-amber-800" : "bg-emerald-100 text-emerald-800"}`}>
                 {usage.isLocked ? "Access paused" : `${usage.utilizationPct}% used`}
               </span>
             </div>

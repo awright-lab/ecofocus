@@ -11,7 +11,7 @@ const toneMap: Record<PortalTicket["status"], string> = {
 
 export function TicketStatusBadge({ status }: { status: PortalTicket["status"] }) {
   return (
-    <span className={cx("inline-flex rounded-full border px-3 py-1 text-xs font-semibold", toneMap[status])}>
+    <span className={cx("inline-flex rounded-sm border px-2 py-0.5 text-xs font-semibold", toneMap[status])}>
       {status.replaceAll("_", " ")}
     </span>
   );

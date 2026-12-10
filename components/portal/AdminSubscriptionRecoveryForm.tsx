@@ -89,7 +89,7 @@ export function AdminSubscriptionRecoveryForm({
           <input
             value={form.planName}
             onChange={(event) => setForm((current) => ({ ...current, planName: event.target.value }))}
-            className="w-full rounded-2xl border border-slate-300 px-4 py-3 text-sm outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
+            className="w-full rounded border border-slate-300 px-4 py-3 text-sm outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
           />
         </label>
         <label className="block">
@@ -98,7 +98,7 @@ export function AdminSubscriptionRecoveryForm({
             type="date"
             value={form.renewalDate}
             onChange={(event) => setForm((current) => ({ ...current, renewalDate: event.target.value }))}
-            className="w-full rounded-2xl border border-slate-300 px-4 py-3 text-sm outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
+            className="w-full rounded border border-slate-300 px-4 py-3 text-sm outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
           />
         </label>
         <label className="block">
@@ -111,7 +111,7 @@ export function AdminSubscriptionRecoveryForm({
                 subscriptionStatus: event.target.value as PortalSubscription["status"],
               }))
             }
-            className="w-full rounded-2xl border border-slate-300 px-4 py-3 text-sm outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
+            className="w-full rounded border border-slate-300 px-4 py-3 text-sm outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
           >
             {subscriptionStatuses.map((status) => (
               <option key={status} value={status}>
@@ -130,7 +130,7 @@ export function AdminSubscriptionRecoveryForm({
                 billingStatus: event.target.value as NonNullable<PortalSubscription["billingStatus"]>,
               }))
             }
-            className="w-full rounded-2xl border border-slate-300 px-4 py-3 text-sm outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
+            className="w-full rounded border border-slate-300 px-4 py-3 text-sm outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
           >
             {billingStatuses.map((status) => (
               <option key={status} value={status}>
@@ -145,7 +145,7 @@ export function AdminSubscriptionRecoveryForm({
             value={form.stripeCustomerId}
             onChange={(event) => setForm((current) => ({ ...current, stripeCustomerId: event.target.value }))}
             placeholder="cus_..."
-            className="w-full rounded-2xl border border-slate-300 px-4 py-3 text-sm outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
+            className="w-full rounded border border-slate-300 px-4 py-3 text-sm outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
           />
         </label>
         <label className="block">
@@ -154,7 +154,7 @@ export function AdminSubscriptionRecoveryForm({
             value={form.stripeSubscriptionId}
             onChange={(event) => setForm((current) => ({ ...current, stripeSubscriptionId: event.target.value }))}
             placeholder="sub_..."
-            className="w-full rounded-2xl border border-slate-300 px-4 py-3 text-sm outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
+            className="w-full rounded border border-slate-300 px-4 py-3 text-sm outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
           />
         </label>
         <label className="block">
@@ -162,7 +162,7 @@ export function AdminSubscriptionRecoveryForm({
           <input
             value={form.billingContactName}
             onChange={(event) => setForm((current) => ({ ...current, billingContactName: event.target.value }))}
-            className="w-full rounded-2xl border border-slate-300 px-4 py-3 text-sm outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
+            className="w-full rounded border border-slate-300 px-4 py-3 text-sm outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
           />
         </label>
         <label className="block">
@@ -171,12 +171,12 @@ export function AdminSubscriptionRecoveryForm({
             type="email"
             value={form.billingEmail}
             onChange={(event) => setForm((current) => ({ ...current, billingEmail: event.target.value }))}
-            className="w-full rounded-2xl border border-slate-300 px-4 py-3 text-sm outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
+            className="w-full rounded border border-slate-300 px-4 py-3 text-sm outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
           />
         </label>
       </div>
 
-      <div className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs leading-5 text-amber-900">
+      <div className="rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-xs leading-5 text-amber-900">
         Use this only for operational recovery after a failed webhook, billing correction, or manual Stripe cleanup.
       </div>
 
@@ -184,7 +184,7 @@ export function AdminSubscriptionRecoveryForm({
         <button
           type="submit"
           disabled={isSubmitting}
-          className="rounded-xl bg-slate-950 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-60"
+          className="rounded bg-slate-950 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-60"
         >
           {isSubmitting ? "Saving..." : "Save recovery fields"}
         </button>

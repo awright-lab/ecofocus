@@ -20,9 +20,9 @@ export default async function PortalLoginPage({
   const invite = Array.isArray(inviteParam) ? inviteParam[0] : inviteParam;
 
   return (
-    <div className="min-h-screen bg-[linear-gradient(180deg,#effcf6_0%,#eef5ff_100%)] px-4 py-10 sm:px-6">
+    <div className="min-h-screen bg-[#f4f8f7] px-4 py-10 sm:px-6">
       <div className="mx-auto grid max-w-6xl gap-8 lg:grid-cols-[1.05fr_0.95fr]">
-        <section className="rounded-[32px] bg-[radial-gradient(circle_at_top_left,#0f766e_0%,#064e3b_42%,#0f172a_100%)] p-8 text-white shadow-[0_24px_80px_-40px_rgba(2,44,34,0.7)] sm:p-10">
+        <section className="rounded-md bg-[#102d2a] p-8 text-white sm:p-10">
           <p className="text-[11px] font-semibold uppercase tracking-[0.26em] text-emerald-200">EcoFocus client portal</p>
           <h1 className="mt-4 max-w-xl text-4xl font-semibold leading-tight">
             Your dashboards and support, all in one place.
@@ -38,14 +38,14 @@ export default async function PortalLoginPage({
               "Support requests and updates",
               "Account and billing insights",
             ].map((item) => (
-              <div key={item} className="rounded-2xl border border-white/15 bg-white/10 px-4 py-4 text-sm text-white/90">
+              <div key={item} className="rounded-md border border-white/15 bg-white/10 px-4 py-4 text-sm text-white/90">
                 {item}
               </div>
             ))}
           </div>
         </section>
 
-        <section className="rounded-[32px] border border-white/70 bg-white/95 p-4 shadow-[0_18px_60px_-35px_rgba(15,23,42,0.45)] backdrop-blur sm:p-6">
+        <section className="rounded-md border border-slate-200 bg-white p-4 sm:p-6">
           <LoginForm redirect={redirect} initialEmail={email} />
           {invite === "1" ? (
             <div className="px-4 pb-4 text-sm text-emerald-700 sm:px-0">

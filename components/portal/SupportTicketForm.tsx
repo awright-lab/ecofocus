@@ -127,7 +127,7 @@ export function SupportTicketForm({
 
   if (submittedId) {
     return (
-      <div className="rounded-[28px] border border-emerald-200 bg-emerald-50 p-6">
+      <div className="rounded-md border border-emerald-200 bg-emerald-50 p-6">
         <p className="text-[11px] font-semibold uppercase tracking-[0.24em] text-emerald-700">Request received</p>
         <h3 className="mt-2 text-xl font-semibold text-emerald-950">Support ticket submitted</h3>
         <p className="mt-2 text-sm text-emerald-900/80">
@@ -143,7 +143,7 @@ export function SupportTicketForm({
       data-form-name="EcoFocus Support Ticket Form"
       data-hs-ignore="true"
       onSubmit={onSubmit}
-      className="space-y-6 rounded-[28px] border border-slate-200 bg-white p-6"
+      className="space-y-6 rounded-md border border-slate-200 bg-white p-6"
     >
       <label htmlFor="amex" style={{ display: "none" }}>
         AMEX
@@ -204,7 +204,7 @@ export function SupportTicketForm({
       </Field>
 
       <Field label="Screenshot / File upload">
-        <div className="rounded-2xl border border-dashed border-slate-300 bg-slate-50 p-4">
+        <div className="rounded-md border border-dashed border-slate-300 bg-slate-50 p-4">
           <input
             type="file"
             onChange={(event) => {
@@ -234,7 +234,7 @@ export function SupportTicketForm({
         <button
           type="submit"
           disabled={isSubmitting}
-          className="rounded-xl bg-slate-950 px-5 py-3 text-sm font-semibold text-white transition hover:bg-slate-800"
+          className="rounded bg-slate-950 px-5 py-3 text-sm font-semibold text-white transition hover:bg-slate-800"
         >
           {isSubmitting ? "Submitting..." : "Submit support ticket"}
         </button>
@@ -263,4 +263,4 @@ function Field({
 }
 
 const inputClass =
-  "w-full rounded-2xl border border-slate-300 bg-white px-4 py-3 text-sm text-slate-900 outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100";
+  "w-full rounded border border-slate-300 bg-white px-4 py-3 text-sm text-slate-900 outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100";

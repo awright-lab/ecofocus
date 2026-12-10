@@ -44,7 +44,7 @@ export default async function TicketsPage() {
   return (
     <div className="space-y-6">
       {!access.isPreviewMode ? <TicketNotificationReadMarker /> : null}
-      <section className="rounded-[32px] border border-slate-200 bg-white p-6">
+      <section className="rounded-md border border-slate-200 bg-white p-6">
         <SectionHeader
           eyebrow="Support"
           title="Your support requests"
@@ -56,7 +56,7 @@ export default async function TicketsPage() {
         />
       </section>
 
-      <section className="overflow-hidden rounded-[32px] border border-slate-200 bg-white">
+      <section className="overflow-hidden rounded-md border border-slate-200 bg-white">
         <div className="hidden grid-cols-[1.35fr_0.85fr_0.7fr_0.95fr_1.1fr_0.8fr] gap-4 border-b border-slate-200 px-6 py-4 text-xs font-semibold uppercase tracking-[0.2em] text-slate-500 md:grid">
           <span>Ticket</span>
           <span>Status</span>
@@ -81,7 +81,7 @@ export default async function TicketsPage() {
                 <div>
                   <p className="font-semibold text-slate-900">{ticket.subject}</p>
                   {unreadTicketIds.has(ticket.id) ? (
-                    <span className="mt-2 inline-flex rounded-full bg-rose-50 px-3 py-1 text-xs font-semibold text-rose-700">
+                    <span className="mt-2 inline-flex rounded-sm bg-rose-50 px-2 py-0.5 text-xs font-semibold text-rose-700">
                       New update
                     </span>
                   ) : null}
@@ -104,7 +104,7 @@ export default async function TicketsPage() {
                   <p className="mb-2 text-[11px] font-semibold uppercase tracking-[0.18em] text-slate-500 md:hidden">
                     Waiting on
                   </p>
-                  <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-700">
+                  <span className="rounded-sm bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-700">
                     {lifecycle.awaitingLabel}
                   </span>
                   {access.effectiveRole === "support_admin" ? (
