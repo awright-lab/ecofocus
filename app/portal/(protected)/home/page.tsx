@@ -48,7 +48,7 @@ export default async function PortalHomePage() {
   const limitedTickets = tickets.slice(0, 3);
   const articles = getPortalArticles().slice(0, 3);
   const availableDashboardCount = allDashboards.filter((dashboard) => Boolean(dashboard.embedUrl)).length;
-  const assignedDashboardCount = allDashboards.length - availableDashboardCount;
+  const unavailableDashboardCount = allDashboards.length - availableDashboardCount;
   const openTickets = tickets.filter((ticket) => ticket.status !== "completed" && ticket.status !== "archived");
   const openTicketCount = openTickets.length;
   const openTicketSummary = openTickets.some((ticket) => ticket.status === "waiting_on_client")
@@ -159,7 +159,13 @@ export default async function PortalHomePage() {
   }
 
   const clientMetrics = [
-    { label: "Dashboards ready to open", value: availableDashboardCount, detail: `${assignedDashboardCount} assigned, pending access` },
+    {
+      label: "Dashboards ready to open",
+      value: availableDashboardCount,
+      detail: unavailableDashboardCount
+        ? `${unavailableDashboardCount}${availableDashboardCount ? " other" : ""} ${unavailableDashboardCount === 1 ? "dashboard unavailable" : "dashboards unavailable"}`
+        : null,
+    },
     { label: "Open requests", value: openTicketCount, detail: openTicketSummary },
     {
       label: "Hours remaining",
@@ -197,7 +203,7 @@ export default async function PortalHomePage() {
             <div key={label} className="px-5 py-4 sm:px-6">
               <dt className="text-sm font-medium text-slate-600">{label}</dt>
               <dd className={`mt-1 text-2xl font-semibold tabular-nums ${warning ? "text-rose-800" : "text-emerald-950"}`}>{value}</dd>
-              <dd className="mt-1 text-xs text-slate-600">{detail}</dd>
+              {detail ? <dd className="mt-1 text-xs text-slate-600">{detail}</dd> : null}
             </div>
           ))}
         </dl>

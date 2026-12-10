@@ -8,6 +8,12 @@ Use this checklist before moving from friendly/internal portal testing to paid s
 - `npm run build` completes successfully locally.
 - Portal authentication, support, dashboard access, admin workspace management, and billing routes are present in the app.
 
+## Pilot evidence
+
+On December 10, 2026, a pilot tester accepted a client-user invite, created a password, signed in to the live Dummy 2 Corp workspace, and opened a 2024 Displayr report.
+
+The portal card identifies Dummy 2 Corp. The embedded report is titled “2024 Dashboard - Dummy Corp.” Confirm that it is the intended report before expanding access. Automatic viewer provisioning, company isolation, removal, usage attribution, and support replies still need live verification.
+
 ## Friendly Testing Checklist
 
 - Create a new client workspace from the EcoFocus admin workspace.

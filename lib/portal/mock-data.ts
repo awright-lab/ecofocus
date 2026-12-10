@@ -363,9 +363,9 @@ export const portalHelpArticles: PortalHelpArticle[] = [
     slug: "logging-in-to-the-portal",
     title: "Logging in to the EcoFocus portal",
     category: "Access",
-    summary: "Use your work email to receive a secure sign-in link and return to your assigned portal workspace.",
+    summary: "Sign in with your invited work email and password.",
     content:
-      "Use your approved work email to sign in to the EcoFocus portal. Access is tied to your company account, seat assignment, and dashboard entitlements.\n\nIf you are a returning user, start from the portal login page and use the same work email your organization registered for portal access. After authentication, you will be returned to your private workspace and will only see dashboards, support tools, and account features available to your role.\n\nIf you do not see the dashboards you expected, first confirm that you are using the correct work email and company account. If access still looks incomplete, contact your internal portal administrator or EcoFocus Support so we can review your account configuration, seat assignment, and dashboard mapping.",
+      "If this is your first visit, open your EcoFocus invitation and create a password. Then sign in with the work email that received the invitation and the password you just created.\n\nReturning users can sign in directly. If you forgot your password, choose Forgot password? on the sign-in screen and follow the reset email.\n\nIf you do not see the dashboards you expected, check the work email and workspace you are using. Contact your company administrator or EcoFocus Support if you still need access.",
   },
   {
     id: "article-exporting",
