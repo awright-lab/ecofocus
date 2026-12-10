@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { getBrowserSupabase, setPortalRememberPreference } from "@/lib/supabase/client";
@@ -8,9 +8,13 @@ import { getBrowserSupabase, setPortalRememberPreference } from "@/lib/supabase/
 export default function LoginForm({
   redirect,
   initialEmail = "",
+  forgotPasswordHref = redirect.startsWith("/portal") ? "/portal/forgot-password" : "/forgot-password",
+  notice,
 }: {
   redirect: string;
   initialEmail?: string;
+  forgotPasswordHref?: string;
+  notice?: ReactNode;
 }) {
   const router = useRouter();
   const [email, setEmail] = useState(initialEmail);
@@ -18,7 +22,7 @@ export default function LoginForm({
   const [remember, setRemember] = useState(true);
   const [status, setStatus] = useState<"idle" | "sending" | "error">("idle");
   const [error, setError] = useState<string | null>(null);
-  const forgotPasswordHref = redirect.startsWith("/portal") ? "/portal/forgot-password" : "/forgot-password";
+  const fieldClassName = "mt-1.5 w-full rounded border border-slate-400 bg-white px-3 py-2.5 text-base text-slate-950 placeholder:text-slate-500 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-tealbrand-700 sm:text-sm";
 
   const onSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -56,19 +60,20 @@ export default function LoginForm({
   };
 
   return (
-    <div className="mx-auto max-w-xl space-y-6 px-4 py-12 sm:px-6">
+    <div className="mx-auto w-full max-w-md space-y-6 px-5 py-8 sm:px-8">
       <div>
-        <p className="text-xs font-semibold uppercase tracking-wide text-emerald-600">Secure access</p>
-        <h1 className="text-2xl font-semibold text-gray-900">Sign in</h1>
-        <p className="text-sm text-gray-600">
-          Use your work email and password to access your EcoFocus workspace.
+        <h1 id="sign-in-heading" className="text-3xl font-semibold tracking-tight text-slate-950">Sign in</h1>
+        <p className="mt-2 text-sm leading-relaxed text-slate-600">
+          Access your EcoFocus workspace with your work email.
         </p>
       </div>
 
-      <form onSubmit={onSubmit} className="space-y-3">
+      {notice}
+
+      <form onSubmit={onSubmit} className="space-y-5">
         <div>
-          <label className="block text-sm font-medium text-gray-800" htmlFor="email">
-            Username
+          <label className="block text-sm font-medium text-slate-800" htmlFor="email">
+            Work email
           </label>
           <input
             id="email"
@@ -76,58 +81,54 @@ export default function LoginForm({
             required
             value={email}
             onChange={(e) => setEmail(e.target.value)}
-            className="mt-1 w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 shadow-sm focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+            className={fieldClassName}
             autoComplete="email"
             placeholder="you@company.com"
           />
         </div>
 
         <div>
-          <label className="block text-sm font-medium text-gray-800" htmlFor="password">
-            Password
-          </label>
+          <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+            <label className="text-sm font-medium text-slate-800" htmlFor="password">
+              Password
+            </label>
+            <Link href={forgotPasswordHref} className="rounded-sm text-sm font-semibold text-emerald-800 underline-offset-2 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-tealbrand-700">
+              Forgot password?
+            </Link>
+          </div>
           <input
             id="password"
             type="password"
             required
             value={password}
             onChange={(e) => setPassword(e.target.value)}
-            className="mt-1 w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 shadow-sm focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+            className={fieldClassName}
             autoComplete="current-password"
-            placeholder="Enter your password"
           />
         </div>
 
-        <label className="flex items-start gap-3 rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3">
+        <label className="flex items-start gap-3 text-sm text-slate-800">
           <input
             type="checkbox"
             checked={remember}
             onChange={(event) => setRemember(event.target.checked)}
-            className="mt-0.5 h-4 w-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
+            className="mt-0.5 h-4 w-4 rounded-sm accent-emerald-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-tealbrand-700"
           />
-          <span className="text-sm text-slate-700">
-            <span className="block font-medium text-slate-900">Remember this browser</span>
-            Keep me signed in on this device for up to 30 days unless I log out.
+          <span>
+            <span className="block font-medium">Remember this browser</span>
+            <span className="mt-0.5 block text-xs text-slate-600">Keep me signed in for up to 30 days.</span>
           </span>
         </label>
 
         <button
           type="submit"
           disabled={!email || status === "sending" || !password}
-          className="inline-flex items-center rounded-full bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-60"
+          className="flex min-h-11 w-full items-center justify-center rounded bg-emerald-800 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-950 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-tealbrand-700 disabled:cursor-not-allowed disabled:bg-emerald-800/80"
         >
           {status === "sending" ? "Signing in…" : "Sign in"}
         </button>
 
-        <div className="space-y-2">
-          <p className="text-sm text-slate-500">
-            Password sign-in works for portal accounts that already have a password set.
-          </p>
-          <Link href={forgotPasswordHref} className="text-sm font-semibold text-emerald-700 transition hover:text-emerald-800">
-            Forgot your password?
-          </Link>
-        </div>
-        {error && <p className="text-sm text-red-600">{error}</p>}
+        {error ? <p role="alert" className="rounded border border-rose-200 bg-rose-50 px-3 py-2.5 text-sm text-rose-800">{error}</p> : null}
       </form>
     </div>
   );
