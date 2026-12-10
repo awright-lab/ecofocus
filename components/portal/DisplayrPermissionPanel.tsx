@@ -91,6 +91,7 @@ export function DisplayrPermissionPanel({
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [refresh, setRefresh] = useState(0);
+  const [copyFeedback, setCopyFeedback] = useState<{ userId: string; message: string } | null>(null);
   const savedProjectId = projectIdFromDisplayrUrl(assignedUrl);
   const enteredProjectId = projectId.trim();
   const groupIds = groups.split(",").map((id) => id.trim()).filter(Boolean);
@@ -104,6 +105,7 @@ export function DisplayrPermissionPanel({
     setLoading(true);
     setMessage("");
     setConfirmed(false);
+    setCopyFeedback(null);
     fetch(
       `/api/portal/admin/displayr/permissions?companyId=${encodeURIComponent(companyId)}&dashboardSlug=${encodeURIComponent(dashboardSlug)}`,
       { cache: "no-store", signal: abort.signal },
@@ -134,6 +136,16 @@ export function DisplayrPermissionPanel({
       });
     return () => abort.abort();
   }, [companyId, dashboardSlug, refresh]);
+
+  async function copyPortalUserId(userId: string) {
+    try {
+      await navigator.clipboard.writeText(userId);
+      setCopyFeedback({ userId, message: "Copied" });
+    } catch {
+      setCopyFeedback({ userId, message: "Select the ID to copy it manually." });
+    }
+  }
+
   async function save() {
     if (!canSave) return;
     setSaving(true);
@@ -293,6 +305,26 @@ export function DisplayrPermissionPanel({
                   {reasonLabels[viewer.reason] ||
                     "Synchronization needs attention."}
                 </p>
+              )}
+              {viewer.reason === "viewer_not_enrolled" && (
+                <div className="mt-2 space-y-2 text-xs">
+                  <p className="text-slate-600">
+                    Portal user ID <code className="select-all break-all text-slate-900">{viewer.userId}</code>
+                  </p>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => copyPortalUserId(viewer.userId)}
+                      aria-label={`Copy portal user ID for ${viewer.name}`}
+                      className="rounded border border-slate-300 bg-white px-2.5 py-1.5 font-medium text-slate-800 hover:border-emerald-400 hover:text-emerald-700"
+                    >
+                      Copy portal user ID
+                    </button>
+                    <span role="status" className="text-slate-600">
+                      {copyFeedback?.userId === viewer.userId ? copyFeedback.message : ""}
+                    </span>
+                  </div>
+                </div>
               )}
               {viewer.checkedAt && (
                 <p className="text-xs text-slate-500">
