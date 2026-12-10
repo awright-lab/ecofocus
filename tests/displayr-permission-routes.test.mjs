@@ -105,6 +105,7 @@ test("admin mapping changes require an actual admin session, same origin and res
   const fixture = (globalThis.__permissionAdmin = {
     access: null,
     saved: [],
+    sourceUrl: "https://app.displayr.com/Dashboard?project_id=123",
     db: {
       from() {
         const q = {
@@ -117,8 +118,7 @@ test("admin mapping changes require an actual admin session, same origin and res
           async maybeSingle() {
             return {
               data: {
-                displayr_embed_url:
-                  "https://app.displayr.com/Dashboard?project_id=123",
+                displayr_embed_url: fixture.sourceUrl,
               },
             };
           },
@@ -206,6 +206,10 @@ test("admin mapping changes require an actual admin session, same origin and res
     );
     assert.equal((await call({ ...body, groupIds: ["2886364"] })).status, 400);
     assert.equal((await call({ ...body, projectId: "456" })).status, 400);
+    fixture.sourceUrl = "";
+    assert.equal((await call()).status, 409);
+    fixture.sourceUrl = "https://app.displayr.com/Dashboard?project_id=123";
+    assert.equal((await call({ ...body, projectId: fixture.sourceUrl })).status, 400);
     assert.equal(fixture.saved.length, 0);
     assert.equal((await call()).status, 200);
     assert.equal(fixture.saved.length, 1);

@@ -22,7 +22,6 @@ type DashboardEditorItem = {
 };
 
 type FormState = {
-  slug: string;
   name: string;
   description: string;
   accessTag: string;
@@ -41,7 +40,6 @@ type CompanyOption = {
 
 function buildFormState(dashboard?: DashboardEditorItem): FormState {
   return {
-    slug: dashboard?.slug || "",
     name: dashboard?.name || "",
     description: dashboard?.description || "",
     accessTag: dashboard?.accessTag || "",
@@ -74,6 +72,7 @@ export function AdminDashboardManagementCard({
   const [page, setPage] = useState(1);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [selectedSlug, setSelectedSlug] = useState<string | null>(null);
+  const [savedSlugForRetry, setSavedSlugForRetry] = useState<string | null>(null);
   const [formState, setFormState] = useState<FormState>(buildFormState());
   const [assignedCompanyId, setAssignedCompanyId] = useState(companyId);
   const [isSavingCatalog, setIsSavingCatalog] = useState(false);
@@ -178,6 +177,7 @@ export function AdminDashboardManagementCard({
   function openDashboard(slug: string | null) {
     const dashboard = dashboards.find((item) => item.slug === slug);
     setSelectedSlug(slug);
+    setSavedSlugForRetry(null);
     setFormState(buildFormState(dashboard));
     setAssignedCompanyId(companyId);
     setFeedback({});
@@ -187,6 +187,7 @@ export function AdminDashboardManagementCard({
   function closeModal() {
     setIsModalOpen(false);
     setSelectedSlug(null);
+    setSavedSlugForRetry(null);
     setFormState(buildFormState());
     setAssignedCompanyId(companyId);
     setIsDeleteModalOpen(false);
@@ -195,15 +196,18 @@ export function AdminDashboardManagementCard({
   }
 
   async function saveDashboard() {
+    if (isSavingCatalog || isSavingAccess) return;
+    const existingSlug = selectedSlug || savedSlugForRetry;
+    let catalogSaved = false;
     setIsSavingCatalog(true);
-    setIsSavingAccess(true);
     setFeedback({});
     try {
       const response = await fetch("/api/portal/dashboard-catalog", {
-        method: "POST",
+        method: existingSlug ? "PATCH" : "POST",
+        referrerPolicy: "same-origin",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          slug: formState.slug,
+          ...(existingSlug ? { slug: existingSlug } : {}),
           name: formState.name,
           description: formState.description,
           accessTag: formState.accessTag,
@@ -211,21 +215,24 @@ export function AdminDashboardManagementCard({
           availableToAll: formState.availableToAll,
         }),
       });
-      const data = (await response.json()) as { error?: string; slug?: string };
-      if (!response.ok) {
-        setFeedback({ error: data.error || "We couldn't save this dashboard right now." });
-        setIsSavingCatalog(false);
-        setIsSavingAccess(false);
-        return;
+      const data = (await response.json().catch(() => null)) as { error?: string; slug?: string } | null;
+      if (!response.ok || !data?.slug) {
+        throw new Error(data?.error || (response.redirected
+          ? "Sign in again to save this dashboard."
+          : "We couldn't save this dashboard right now."));
       }
 
-      const persistedSlug = data.slug || formState.slug;
+      const persistedSlug = data.slug;
+      catalogSaved = true;
+      if (!selectedSlug) setSavedSlugForRetry(persistedSlug);
       const shouldAssignWorkspace =
         formState.isActive || Boolean(formState.displayrEmbedUrl.trim()) || Boolean(formState.notes.trim());
 
       if (shouldAssignWorkspace || selectedSlug) {
+        setIsSavingAccess(true);
         const configResponse = await fetch("/api/portal/dashboard-configs", {
           method: "POST",
+          referrerPolicy: "same-origin",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             companyId: assignedCompanyId,
@@ -236,33 +243,28 @@ export function AdminDashboardManagementCard({
             notes: formState.notes,
           }),
         });
-        const configData = (await configResponse.json()) as { error?: string };
-
-        if (!configResponse.ok) {
-          setFeedback({
-            error:
-              configData.error ||
-              "The dashboard was saved, but workspace access could not be assigned.",
-          });
-          setIsSavingCatalog(false);
-          setIsSavingAccess(false);
-          return;
+        const configData = (await configResponse.json().catch(() => null)) as { ok?: boolean; error?: string } | null;
+        if (!configResponse.ok || !configData?.ok) {
+          throw new Error(configData?.error || (configResponse.redirected
+            ? "Sign in again to retry the assignment."
+            : "Try saving workspace access again."));
         }
       }
 
-      setIsSavingCatalog(false);
-      setIsSavingAccess(false);
-      setIsModalOpen(false);
+      closeModal();
       if (assignedCompanyId !== companyId) {
         const nextParams = new URLSearchParams(searchParams.toString());
         nextParams.set("company", assignedCompanyId);
         router.push(`${pathname}?${nextParams.toString()}`);
-        return;
+      } else {
+        router.refresh();
       }
-
-      router.refresh();
-    } catch {
-      setFeedback({ error: "We couldn't save this dashboard right now." });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Try saving again.";
+      setFeedback({
+        error: catalogSaved ? `Catalog details saved. Workspace access could not be confirmed. ${message}` : message,
+      });
+    } finally {
       setIsSavingCatalog(false);
       setIsSavingAccess(false);
     }
@@ -277,6 +279,7 @@ export function AdminDashboardManagementCard({
     try {
       const response = await fetch(`/api/portal/dashboard-catalog?slug=${encodeURIComponent(selectedSlug)}`, {
         method: "DELETE",
+        referrerPolicy: "same-origin",
       });
       const data = (await response.json()) as { error?: string };
       if (!response.ok) {
@@ -412,7 +415,9 @@ export function AdminDashboardManagementCard({
               <button
                 type="button"
                 onClick={closeModal}
-                className="absolute right-6 top-6 rounded-full border border-slate-200 bg-white p-2 text-slate-500 shadow-sm transition hover:border-slate-300 hover:text-slate-700"
+                disabled={isSavingCatalog || isSavingAccess}
+                aria-label="Close dashboard editor"
+                className="absolute right-6 top-6 rounded-full border border-slate-200 bg-white p-2 text-slate-500 shadow-sm transition hover:border-slate-300 hover:text-slate-700 disabled:opacity-50"
               >
                 <X className="h-5 w-5" />
               </button>
@@ -420,11 +425,11 @@ export function AdminDashboardManagementCard({
                 <div>
                   <p className="text-[11px] font-semibold uppercase tracking-[0.22em] text-emerald-700">Dashboard editor</p>
                   <h4 className="mt-2 text-2xl font-semibold text-slate-950">
-                    {selectedSlug ? formState.name || "Edit dashboard" : "Create dashboard"}
+                    {selectedSlug || savedSlugForRetry ? formState.name || "Edit dashboard" : "Create dashboard"}
                   </h4>
                 <p className="mt-2 text-sm text-slate-600">
                   Update catalog details and workspace access without leaving the dashboard grid.
-                  {!selectedSlug ? " New dashboards can be assigned to a workspace as part of creation." : ""}
+                  {!selectedSlug && !savedSlugForRetry ? " New dashboards can be assigned to a workspace as part of creation." : ""}
                 </p>
               </div>
             </div>
@@ -443,7 +448,7 @@ export function AdminDashboardManagementCard({
                         setDeleteConfirmation("");
                         setIsDeleteModalOpen(true);
                       }}
-                      disabled={isDeleting || !storageReady}
+                      disabled={isDeleting || isSavingCatalog || !storageReady}
                       className="inline-flex items-center gap-2 rounded border border-rose-200 px-4 py-2.5 text-sm font-semibold text-rose-600 transition hover:bg-rose-50 disabled:cursor-not-allowed disabled:opacity-50"
                     >
                       <Trash2 className="h-4 w-4" />
@@ -464,28 +469,16 @@ export function AdminDashboardManagementCard({
                     />
                   </label>
 
-                  <div className="grid gap-4 md:grid-cols-2">
-                    <label className="block">
-                      <span className="mb-2 block text-sm font-medium text-slate-800">Slug</span>
-                      <input
-                        type="text"
-                        value={formState.slug}
-                        onChange={(event) => setFormState((current) => ({ ...current, slug: event.target.value }))}
-                        className="w-full rounded border border-slate-300 px-4 py-3 text-sm outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
-                        placeholder="2026-shopper-dashboard"
-                      />
-                    </label>
-                    <label className="block">
-                      <span className="mb-2 block text-sm font-medium text-slate-800">Category</span>
-                      <input
-                        type="text"
-                        value={formState.accessTag}
-                        onChange={(event) => setFormState((current) => ({ ...current, accessTag: event.target.value }))}
-                        className="w-full rounded border border-slate-300 px-4 py-3 text-sm outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
-                        placeholder="Licensed"
-                      />
-                    </label>
-                  </div>
+                  <label className="block">
+                    <span className="mb-2 block text-sm font-medium text-slate-800">Category</span>
+                    <input
+                      type="text"
+                      value={formState.accessTag}
+                      onChange={(event) => setFormState((current) => ({ ...current, accessTag: event.target.value }))}
+                      className="w-full rounded border border-slate-300 px-4 py-3 text-sm outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
+                      placeholder="Licensed"
+                    />
+                  </label>
 
                   <label className="block">
                     <span className="mb-2 block text-sm font-medium text-slate-800">Description</span>
@@ -650,12 +643,12 @@ export function AdminDashboardManagementCard({
               >
                 {isSavingCatalog || isSavingAccess
                   ? "Saving..."
-                  : selectedSlug
+                  : selectedSlug || savedSlugForRetry
                     ? "Save dashboard and workspace access"
                     : "Create dashboard and assign"}
               </button>
               {feedback.success ? <p className="text-xs font-medium text-emerald-700">{feedback.success}</p> : null}
-              {feedback.error ? <p className="text-xs font-medium text-rose-600">{feedback.error}</p> : null}
+              {feedback.error ? <p role="alert" className="text-xs font-medium text-rose-600">{feedback.error}</p> : null}
             </div>
             </div>
           </div>

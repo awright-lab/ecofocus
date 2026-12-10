@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getPortalAccessContext } from "@/lib/portal/auth";
 import { logPortalAdminAuditEvent } from "@/lib/portal/admin-audit";
+import { hasPortalWriteOrigin } from "@/lib/portal/host";
 import { getPortalDashboardCatalog } from "@/lib/portal/data";
 import { getServiceSupabase } from "@/lib/supabase/server";
 
@@ -29,13 +30,15 @@ function normalizeCatalogStorageError(error: unknown) {
   return message;
 }
 
-function slugify(input: string) {
-  return input
+function dashboardSlugFromName(name: string) {
+  return name
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
     .toLowerCase()
-    .trim()
     .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 80);
+    .replace(/^-+/, "")
+    .slice(0, 80)
+    .replace(/-+$/, "") || "dashboard";
 }
 
 async function requireSupportAdmin() {
@@ -55,85 +58,110 @@ async function requireSupportAdmin() {
   return { access };
 }
 
-export async function POST(req: NextRequest) {
+async function saveCatalogEntry(req: NextRequest, editing: boolean) {
+  if (!hasPortalWriteOrigin(req)) {
+    return asJson({ error: "Open Dashboard Access on an EcoFocus site and try saving again." }, 403);
+  }
+
   const auth = await requireSupportAdmin();
   if (auth.error) return auth.error;
 
   let body: DashboardCatalogBody;
   try {
     body = (await req.json()) as DashboardCatalogBody;
+    if (!body || typeof body !== "object" || Array.isArray(body)) throw new Error();
   } catch {
     return asJson({ error: "Invalid body" }, 400);
   }
 
-  const name = String(body.name || "").trim();
-  const description = String(body.description || "").trim();
-  const accessTag = String(body.accessTag || "").trim();
+  const name = typeof body.name === "string" ? body.name.trim() : "";
+  const description = typeof body.description === "string" ? body.description.trim() : "";
+  const accessTag = typeof body.accessTag === "string" ? body.accessTag.trim() : "";
   const embedAccess =
     body.embedAccess === "displayr_login_required" ? "displayr_login_required" : "public_link";
   const availableToAll = Boolean(body.availableToAll);
+  const existingSlug = typeof body.slug === "string" ? body.slug.trim() : "";
 
   if (!name || !description || !accessTag) {
     return asJson({ error: "Name, description, and category are required." }, 400);
   }
-
-  const slug = slugify(body.slug || name);
-  if (!slug) {
-    return asJson({ error: "A valid dashboard slug could not be generated." }, 400);
+  if (editing && !existingSlug) {
+    return asJson({ error: "An existing dashboard is required." }, 400);
   }
-
-  const existingCatalog = await getPortalDashboardCatalog();
-  const existing = existingCatalog.find((dashboard) => dashboard.slug === slug);
-  const id = existing?.id || `dashboard-${slug}`;
+  if (!editing && existingSlug) {
+    return asJson({ error: "Refresh the page to use the automatic dashboard URL." }, 400);
+  }
 
   try {
     const admin = getServiceSupabase();
-    const { error } = await admin.from("portal_dashboards").upsert(
-      {
-        id,
-        slug,
-        name,
-        description,
-        access_tag: accessTag,
-        embed_access: embedAccess,
-        available_to_all: availableToAll,
-        updated_at: new Date().toISOString(),
-      },
-      { onConflict: "slug" },
-    );
-
-    if (error) {
-      return asJson({ error: normalizeCatalogStorageError(error.message) }, 500);
+    const values = {
+      name,
+      description,
+      access_tag: accessTag,
+      embed_access: embedAccess,
+      available_to_all: availableToAll,
+      updated_at: new Date().toISOString(),
+    };
+    let slug = existingSlug;
+    if (editing) {
+      const { data, error } = await admin.from("portal_dashboards")
+        .update(values).eq("slug", slug).select("slug").maybeSingle();
+      if (error) return asJson({ error: normalizeCatalogStorageError(error.message) }, 500);
+      if (!data) return asJson({ error: "Dashboard not found." }, 404);
+    } else {
+      const base = dashboardSlugFromName(name);
+      // Reserve the URL by inserting against the unique constraints so two
+      // simultaneous saves cannot overwrite one another.
+      for (let attempt = 1; attempt <= 20; attempt += 1) {
+        const suffix = attempt === 1 ? "" : `-${attempt}`;
+        const candidate = base.slice(0, 80 - suffix.length).replace(/-+$/, "") + suffix;
+        const { error } = await admin.from("portal_dashboards").insert({
+          ...values,
+          id: `dashboard-${candidate}`,
+          slug: candidate,
+        });
+        if (!error) {
+          slug = candidate;
+          break;
+        }
+        if (error.code !== "23505") {
+          return asJson({ error: normalizeCatalogStorageError(error.message) }, 500);
+        }
+      }
+      if (!slug) {
+        return asJson({ error: "Too many dashboards use this name. Try a more specific name." }, 409);
+      }
     }
 
     await logPortalAdminAuditEvent({
       access: auth.access,
-      action: existing ? "dashboard_catalog_updated" : "dashboard_catalog_created",
+      action: editing ? "dashboard_catalog_updated" : "dashboard_catalog_created",
       title: name,
       entityId: slug,
-      notes: existing
+      notes: editing
         ? `Dashboard catalog details updated for ${slug}.`
         : `Dashboard added to the shared catalog as ${slug}.`,
-      metadata: {
-        slug,
-        accessTag,
-        availableToAll,
-        embedAccess,
-      },
+      metadata: { slug, accessTag, availableToAll, embedAccess },
     });
 
-    return asJson({ ok: true, slug });
+    return asJson({ ok: true, slug }, editing ? 200 : 201);
   } catch (error) {
-    return asJson(
-      {
-        error: normalizeCatalogStorageError(error),
-      },
-      503,
-    );
+    return asJson({ error: normalizeCatalogStorageError(error) }, 503);
   }
 }
 
+export async function POST(req: NextRequest) {
+  return saveCatalogEntry(req, false);
+}
+
+export async function PATCH(req: NextRequest) {
+  return saveCatalogEntry(req, true);
+}
+
 export async function DELETE(req: NextRequest) {
+  if (!hasPortalWriteOrigin(req)) {
+    return asJson({ error: "Open Dashboard Access on an EcoFocus site and try again." }, 403);
+  }
   const auth = await requireSupportAdmin();
   if (auth.error) return auth.error;
 

@@ -23,6 +23,26 @@ export function getPortalOrigin(requestUrl?: string | null) {
   return `${fallbackProtocol}://${getPortalHostname()}`;
 }
 
+export function hasPortalWriteOrigin(req: Pick<Request, "headers" | "url">) {
+  const origin = req.headers.get("origin");
+  const portalOrigin = getPortalOrigin();
+  const allowedOrigins = [portalOrigin, "https://ecofocusresearch.com", "https://www.ecofocusresearch.com"];
+  if (!origin || !allowedOrigins.includes(origin)) return false;
+
+  const originHost = new URL(origin).host;
+  const allowedHosts = new Set(allowedOrigins.map((value) => new URL(value).host));
+  // Netlify can expose an internal request URL. Use the first recognized
+  // public host and never grant access based on an unlisted forwarded host.
+  const publicHost = [
+    req.headers.get("x-forwarded-host"),
+    req.headers.get("host"),
+    new URL(req.url).host,
+  ].map((host) => (host || "").split(",")[0].trim().toLowerCase())
+    .find((host) => allowedHosts.has(host));
+
+  return publicHost ? publicHost === originHost : origin === portalOrigin;
+}
+
 export function isPortalHost(host?: string | null) {
   const normalized = normalizeHost(host);
   if (!normalized) return false;

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getPortalAccessContext } from "@/lib/portal/auth";
 import { getServiceSupabase } from "@/lib/supabase/server";
-import { getPortalOrigin } from "@/lib/portal/host";
+import { hasPortalWriteOrigin } from "@/lib/portal/host";
 import {
   validateDisplayrBinding,
   permissionStatus,
@@ -119,15 +119,16 @@ export async function GET(req: NextRequest) {
 }
 export async function POST(req: NextRequest) {
   if (
-    req.headers.get("origin") !== getPortalOrigin() ||
+    !hasPortalWriteOrigin(req) ||
     !/^application\/json(?:;|$)/i.test(req.headers.get("content-type") || "")
   )
-    return json({ error: "Request denied." }, 403);
+    return json({ error: "Open Dashboard Access on an EcoFocus site and try saving the mapping again." }, 403);
   const access = await administrator();
   if (!access) return json({ error: "Administrator session required." }, 403);
   let body;
   try {
     body = await req.json();
+    if (!body || typeof body !== "object" || Array.isArray(body)) throw new Error();
   } catch {
     return json({ error: "Invalid request." }, 400);
   }
@@ -150,7 +151,7 @@ export async function POST(req: NextRequest) {
     .maybeSingle();
   if (config.error)
     return json({ error: "Workspace assignment is unavailable." }, 503);
-  if (!config.data)
+  if (!config.data?.displayr_embed_url?.trim())
     return json(
       {
         error:

@@ -57,6 +57,22 @@ const reasonLabels: Record<string, string> = {
   assignments_changed:
     "Workspace assignments changed; synchronization is pending.",
 };
+const numericId = /^[1-9][0-9]{0,15}$/;
+
+function projectIdFromDisplayrUrl(value: string) {
+  try {
+    const url = new URL(value);
+    const projectId = url.searchParams.get("project_id");
+    return url.origin === "https://app.displayr.com" &&
+      url.pathname === "/Dashboard" &&
+      projectId && numericId.test(projectId)
+      ? projectId
+      : "";
+  } catch {
+    return "";
+  }
+}
+
 export function DisplayrPermissionPanel({
   companyId,
   dashboardSlug,
@@ -75,6 +91,14 @@ export function DisplayrPermissionPanel({
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [refresh, setRefresh] = useState(0);
+  const savedProjectId = projectIdFromDisplayrUrl(assignedUrl);
+  const enteredProjectId = projectId.trim();
+  const groupIds = groups.split(",").map((id) => id.trim()).filter(Boolean);
+  const assignmentSaved = Boolean(assignedUrl.trim()) && assignedUrl === sourceUrl.trim();
+  const validProject = numericId.test(enteredProjectId) &&
+    (!savedProjectId || enteredProjectId === savedProjectId);
+  const validGroups = groupIds.length > 0 && groupIds.length <= 20 && groupIds.every((id) => numericId.test(id));
+  const canSave = !loading && !saving && assignmentSaved && validProject && validGroups && confirmed;
   useEffect(() => {
     const abort = new AbortController();
     setLoading(true);
@@ -91,9 +115,11 @@ export function DisplayrPermissionPanel({
         return data;
       })
       .then((data) => {
-        setAssignedUrl(data.sourceUrl);
-        setProjectId(data.binding?.project_id || "");
-        setGroups(data.binding?.group_ids?.join(", ") || "");
+        const savedUrl = typeof data.sourceUrl === "string" ? data.sourceUrl : "";
+        const currentBinding = data.binding?.source_url === savedUrl ? data.binding : null;
+        setAssignedUrl(savedUrl);
+        setProjectId(String(currentBinding?.project_id || projectIdFromDisplayrUrl(savedUrl)));
+        setGroups(currentBinding?.group_ids?.join(", ") || "");
         setViewers(data.viewers || []);
         if (data.binding && data.binding.source_url !== data.sourceUrl)
           setMessage(
@@ -109,20 +135,19 @@ export function DisplayrPermissionPanel({
     return () => abort.abort();
   }, [companyId, dashboardSlug, refresh]);
   async function save() {
+    if (!canSave) return;
     setSaving(true);
     setMessage("");
     try {
       const response = await fetch("/api/portal/admin/displayr/permissions", {
         method: "POST",
+        referrerPolicy: "same-origin",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           companyId,
           dashboardSlug,
-          projectId,
-          groupIds: groups
-            .split(",")
-            .map((id) => id.trim())
-            .filter(Boolean),
+          projectId: enteredProjectId,
+          groupIds,
           viewOnlyConfirmed: confirmed,
         }),
       });
@@ -156,12 +181,24 @@ export function DisplayrPermissionPanel({
           className="mt-1 w-full rounded border border-slate-300 p-2"
           value={projectId}
           onChange={(e) => {
-            setProjectId(e.target.value);
+            const value = e.target.value;
+            setProjectId(projectIdFromDisplayrUrl(value) || value);
             setConfirmed(false);
           }}
           inputMode="numeric"
+          aria-invalid={Boolean(enteredProjectId) && !validProject}
           disabled={loading || saving}
         />
+        <span className="mt-1 block text-xs font-normal text-slate-600">
+          Use the number after project_id in the published URL. The portal fills it in when available.
+        </span>
+        {enteredProjectId && !validProject ? (
+          <span className="mt-1 block text-xs font-normal text-rose-700">
+            {savedProjectId
+              ? "Use the project ID from the saved dashboard URL."
+              : "Enter the numeric project ID."}
+          </span>
+        ) : null}
       </label>
       <label className="block text-sm font-medium">
         Viewing group IDs, separated by commas
@@ -172,8 +209,14 @@ export function DisplayrPermissionPanel({
             setGroups(e.target.value);
             setConfirmed(false);
           }}
+          aria-invalid={Boolean(groups.trim()) && !validGroups}
           disabled={loading || saving}
         />
+        {groups.trim() && !validGroups ? (
+          <span className="mt-1 block text-xs font-normal text-rose-700">
+            Enter up to 20 numeric viewing group IDs separated by commas.
+          </span>
+        ) : null}
       </label>
       <label className="flex items-start gap-2 text-sm">
         <input
@@ -189,9 +232,7 @@ export function DisplayrPermissionPanel({
         <button
           type="button"
           onClick={save}
-          disabled={
-            loading || saving || !confirmed || assignedUrl !== sourceUrl
-          }
+          disabled={!canSave}
           className="rounded bg-emerald-700 px-3 py-2 text-sm text-white disabled:opacity-50"
         >
           {saving ? "Saving…" : "Save Displayr mapping"}
@@ -205,9 +246,9 @@ export function DisplayrPermissionPanel({
           Refresh status
         </button>
       </div>
-      {!loading && assignedUrl !== sourceUrl && (
+      {!loading && !assignmentSaved && (
         <p className="text-sm text-amber-800">
-          Save the changed dashboard URL before saving its permission mapping.
+          Enter the published link in Displayr dashboard URL and save workspace access first.
         </p>
       )}
       {message && (

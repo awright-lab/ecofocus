@@ -6,7 +6,6 @@ import { Search, Trash2 } from "lucide-react";
 import type { PortalDashboard } from "@/lib/portal/types";
 
 type DashboardCatalogFormState = {
-  slug: string;
   name: string;
   description: string;
   accessTag: string;
@@ -16,7 +15,6 @@ type DashboardCatalogFormState = {
 
 function buildState(dashboard?: PortalDashboard): DashboardCatalogFormState {
   return {
-    slug: dashboard?.slug || "",
     name: dashboard?.name || "",
     description: dashboard?.description || "",
     accessTag: dashboard?.accessTag || "",
@@ -68,9 +66,10 @@ export function AdminDashboardCatalogManager({
 
     try {
       const response = await fetch("/api/portal/dashboard-catalog", {
-        method: "POST",
+        method: selectedSlug ? "PATCH" : "POST",
+        referrerPolicy: "same-origin",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(formState),
+        body: JSON.stringify({ ...formState, ...(selectedSlug ? { slug: selectedSlug } : {}) }),
       });
       const data = (await response.json()) as { error?: string; slug?: string };
       if (!response.ok) {
@@ -79,10 +78,7 @@ export function AdminDashboardCatalogManager({
         return;
       }
 
-      if (data.slug) {
-        setSelectedSlug(data.slug);
-        setFormState((current) => ({ ...current, slug: data.slug || current.slug }));
-      }
+      if (data.slug) setSelectedSlug(data.slug);
       setFeedback({ success: selectedSlug ? "Dashboard details updated." : "Dashboard added to the catalog." });
       setIsSaving(false);
       router.refresh();
@@ -102,6 +98,7 @@ export function AdminDashboardCatalogManager({
     try {
       const response = await fetch(`/api/portal/dashboard-catalog?slug=${encodeURIComponent(selectedSlug)}`, {
         method: "DELETE",
+        referrerPolicy: "same-origin",
       });
       const data = (await response.json()) as { error?: string };
       if (!response.ok) {
@@ -226,28 +223,16 @@ export function AdminDashboardCatalogManager({
               />
             </label>
 
-            <div className="grid gap-4 md:grid-cols-2">
-              <label className="block">
-                <span className="mb-2 block text-sm font-medium text-slate-800">Slug</span>
-                <input
-                  type="text"
-                  value={formState.slug}
-                  onChange={(event) => setFormState((current) => ({ ...current, slug: event.target.value }))}
-                  className="w-full rounded border border-slate-300 px-4 py-3 text-sm outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
-                  placeholder="2026-shopper-dashboard"
-                />
-              </label>
-              <label className="block">
-                <span className="mb-2 block text-sm font-medium text-slate-800">Category</span>
-                <input
-                  type="text"
-                  value={formState.accessTag}
-                  onChange={(event) => setFormState((current) => ({ ...current, accessTag: event.target.value }))}
-                  className="w-full rounded border border-slate-300 px-4 py-3 text-sm outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
-                  placeholder="Licensed"
-                />
-              </label>
-            </div>
+            <label className="block">
+              <span className="mb-2 block text-sm font-medium text-slate-800">Category</span>
+              <input
+                type="text"
+                value={formState.accessTag}
+                onChange={(event) => setFormState((current) => ({ ...current, accessTag: event.target.value }))}
+                className="w-full rounded border border-slate-300 px-4 py-3 text-sm outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
+                placeholder="Licensed"
+              />
+            </label>
 
             <label className="block">
               <span className="mb-2 block text-sm font-medium text-slate-800">Description</span>

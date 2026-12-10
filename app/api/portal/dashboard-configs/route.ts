@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getPortalAccessContext } from "@/lib/portal/auth";
-import { getPortalOrigin } from "@/lib/portal/host";
+import { hasPortalWriteOrigin } from "@/lib/portal/host";
 import { logPortalAdminAuditEvent } from "@/lib/portal/admin-audit";
 import {
   getPortalCompanies,
@@ -40,7 +40,9 @@ function normalizeUrl(rawUrl?: string | null) {
 }
 
 export async function POST(req: NextRequest) {
-  if (req.headers.get("origin") !== getPortalOrigin()) return asJson({ error: "Request denied." }, 403);
+  if (!hasPortalWriteOrigin(req)) {
+    return asJson({ error: "Open Dashboard Access on an EcoFocus site and try assigning access again." }, 403);
+  }
   const access = await getPortalAccessContext();
   if (!access || access.user.role !== "support_admin") {
     return asJson({ error: "Unauthorized" }, 401);
@@ -52,6 +54,7 @@ export async function POST(req: NextRequest) {
   let body: DashboardConfigBody;
   try {
     body = (await req.json()) as DashboardConfigBody;
+    if (!body || typeof body !== "object" || Array.isArray(body)) throw new Error();
   } catch {
     return asJson({ error: "Invalid body" }, 400);
   }

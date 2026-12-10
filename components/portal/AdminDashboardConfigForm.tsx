@@ -78,6 +78,7 @@ export function AdminDashboardConfigForm({
     try {
       const response = await fetch("/api/portal/dashboard-configs", {
         method: "POST",
+        referrerPolicy: "same-origin",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           companyId,
