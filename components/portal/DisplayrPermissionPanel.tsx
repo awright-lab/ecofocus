@@ -6,7 +6,7 @@ type Viewer = {
   status: string;
   reason: string | null;
   checkedAt: string | null;
-  provisioning?: { stage: string; reason: string | null } | null;
+  provisioning?: { stage: string; reason: string | null; invitationAttempted?: boolean } | null;
 };
 const onboardingLabels: Record<string, string> = {
   queued: "Viewer setup queued",
@@ -298,6 +298,14 @@ export function DisplayrPermissionPanel({
                     "Viewer setup pending"}
                   {viewer.provisioning.reason &&
                     ` — ${onboardingReasons[viewer.provisioning.reason] || onboardingReasons[viewer.provisioning.reason.split(":")[0]] || "Review the provisioning service."}`}
+                </p>
+              )}
+              {viewer.provisioning?.stage === "invitation_pending" &&
+                typeof viewer.provisioning.invitationAttempted === "boolean" && (
+                <p className="mt-1 text-slate-600">
+                  {viewer.provisioning.invitationAttempted
+                    ? "An invitation attempt was recorded. Check for the invite in Displayr."
+                    : "The worker is still preparing the invitation."}
                 </p>
               )}
               {viewer.reason && (

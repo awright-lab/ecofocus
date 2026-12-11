@@ -69,13 +69,13 @@ export async function GET(req: NextRequest) {
     ] as string[];
     const onboarding = new Map<
       string,
-      { stage: string; reason: string | null }
+      { stage: string; reason: string | null; invite_attempted_at: string | null }
     >();
     if (process.env.DISPLAYR_PROVISIONING_ENABLED === "true" && ids.length) {
       for (let offset = 0; offset < ids.length; offset += 100) {
         const result = await db
           .from("portal_displayr_provisioning")
-          .select("user_id,stage,reason")
+          .select("user_id,stage,reason,invite_attempted_at")
           .in("user_id", ids.slice(offset, offset + 100));
         if (result.error) throw new Error();
         for (const row of result.data || []) onboarding.set(row.user_id, row);
@@ -90,6 +90,7 @@ export async function GET(req: NextRequest) {
               getDisplayrPermissionPlan(userId),
               getDisplayrPermissionState(userId),
             ]);
+            const provisioning = onboarding.get(userId);
             return {
               userId,
               name: users.data.find((u) => u.id === userId)?.name || userId,
@@ -97,10 +98,11 @@ export async function GET(req: NextRequest) {
                 ? permissionStatus(plan, state)
                 : { status: "needs_attention", reason: "viewer_not_enrolled" }),
               checkedAt: state?.checked_at || null,
-              provisioning: onboarding.get(userId)
+              provisioning: provisioning
                 ? {
-                    stage: onboarding.get(userId)!.stage,
-                    reason: onboarding.get(userId)!.reason,
+                    stage: provisioning.stage,
+                    reason: provisioning.reason,
+                    invitationAttempted: provisioning.invite_attempted_at !== null,
                   }
                 : null,
             };

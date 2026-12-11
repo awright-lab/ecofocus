@@ -103,6 +103,7 @@ export async function POST(req: NextRequest) {
               leaseId: claim.data,
               stage: row.stage,
               createdAt: row.created_at,
+              invitationAttempted: row.invite_attempted_at !== null,
               credential: openProvisioningCredential(row),
             },
           });
