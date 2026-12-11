@@ -30,7 +30,7 @@ export async function advanceProvisioning(job, effects) {
     await transition("needs_attention", reason);
     return { status: "needs_attention", reason };
   };
-  const sendInvitation = async (credential) => {
+  const sendInvitation = async (credential, permit = "invite") => {
     let allowed = false;
     let paused = false;
     try {
@@ -41,7 +41,7 @@ export async function advanceProvisioning(job, effects) {
         }
         if (job.stage === "queued") await transition("invitation_pending");
         // The browser calls this only when the first exact invitation POST is intercepted.
-        allowed = await store.consumePermit(job, "invite");
+        allowed = await store.consumePermit(job, permit);
         return allowed;
       });
     } catch {
@@ -89,9 +89,12 @@ export async function advanceProvisioning(job, effects) {
       since: job.createdAt,
     });
     if (invitation.status === "none") {
-      if (job.invitationAttempted === false) {
+      const retryRequested = job.invitationAttempted === true && job.invitationRetryRequested === true;
+      if (job.invitationAttempted === false || retryRequested) {
         const account = await inspectAccount(credential.email);
-        if (account.status === "absent") return sendInvitation(credential);
+        if (account.status === "absent") {
+          return sendInvitation(credential, retryRequested ? "invite_retry" : "invite");
+        }
       }
       return { status: "waiting" };
     }

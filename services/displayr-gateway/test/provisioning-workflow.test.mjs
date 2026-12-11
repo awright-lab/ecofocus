@@ -13,6 +13,7 @@ function fixture(stage='queued') {
     if(!f.lease||permits.has(operation))return false;
     permits.add(operation);
     if(operation==='invite')job.invitationAttempted=true;
+    if(operation==='invite_retry')job.invitationRetryRequested=false;
     events.push('permit-'+operation);
     return true;
    }},
@@ -46,8 +47,10 @@ test('lost creation response never causes another invitation on retry',async()=>
   throw Error('private data');
  };
  assert.deepEqual(await advanceProvisioning(f.job,f.effects),{status:'waiting',reason:'invitation_outcome_unknown'});
+ assert.equal(f.job.invitationAttempted,true);
  f.invitation='none';await advanceProvisioning(f.job,f.effects);
  assert.equal(f.events.filter(x=>x==='invite').length,1);
+ assert.deepEqual(f.reads,['directory','mailbox']);
  assert.equal(f.job.stage,'invitation_pending');
 });
 test('an invitation preflight failure leaves the job queued and can retry without spending a permit',async()=>{
@@ -87,6 +90,65 @@ test('pending jobs can recover an explicitly unused invitation permit after mail
  assert.equal((await advanceProvisioning(unknown.job,unknown.effects)).status,'waiting');
  assert.deepEqual(unknown.reads,['mailbox']);
  assert.deepEqual(unknown.events,[]);
+});
+test('an explicit retry consumes its own permit at submission after checking mailbox and directory', async () => {
+ const f = fixture('invitation_pending');
+ f.job.invitationAttempted = true;
+ f.job.invitationRetryRequested = true;
+ f.invitation = 'none';
+ const submit = f.effects.invite;
+ f.effects.invite = async () => { throw Error('form failed before submission'); };
+
+ assert.deepEqual(await advanceProvisioning(f.job, f.effects), {
+  status: 'waiting',
+  reason: 'invitation_preflight_failed',
+ });
+ assert.deepEqual(f.reads, ['mailbox', 'directory']);
+ assert.deepEqual(f.events, []);
+ assert.equal(f.job.invitationRetryRequested, true);
+
+ f.reads.length = 0;
+ f.effects.invite = submit;
+ assert.equal((await advanceProvisioning(f.job, f.effects)).status, 'waiting');
+ assert.deepEqual(f.reads, ['mailbox', 'directory']);
+ assert.deepEqual(f.events, ['permit-invite_retry', 'invite']);
+ assert.equal(f.job.invitationRetryRequested, false);
+
+ f.reads.length = 0;
+ assert.equal((await advanceProvisioning(f.job, f.effects)).status, 'waiting');
+ assert.deepEqual(f.reads, ['mailbox']);
+ assert.deepEqual(f.events, ['permit-invite_retry', 'invite']);
+});
+test('an explicit retry does not submit if the directory cannot confirm the account is absent', async () => {
+ for (const account of ['active', 'invited', 'ambiguous']) {
+  const f = fixture('invitation_pending');
+  f.job.invitationAttempted = true;
+  f.job.invitationRetryRequested = true;
+  f.account = account;
+  f.invitation = 'none';
+
+  await advanceProvisioning(f.job, f.effects);
+  assert.deepEqual(f.reads, ['mailbox', 'directory']);
+  assert(f.events.every((event) => !event.startsWith('permit-') && event !== 'invite'));
+ }
+});
+test('an explicit retry never sends if an invitation is found or unverified in the mailbox', async () => {
+ const matched = fixture('invitation_pending');
+ matched.job.invitationAttempted = true;
+ matched.job.invitationRetryRequested = true;
+ assert.deepEqual(await advanceProvisioning(matched.job, matched.effects), { status: 'ready' });
+ assert.deepEqual(matched.reads, ['mailbox']);
+ assert.deepEqual(matched.events, [
+  'activation_pending', 'permit-activate', 'activate', 'credentials_verified', 'sync-current-assignments', 'ready',
+ ]);
+
+ const unverified = fixture('invitation_pending');
+ unverified.job.invitationAttempted = true;
+ unverified.job.invitationRetryRequested = true;
+ unverified.invitation = 'ambiguous';
+ assert.equal((await advanceProvisioning(unverified.job, unverified.effects)).reason, 'invitation_not_verified');
+ assert.deepEqual(unverified.reads, ['mailbox']);
+ assert.deepEqual(unverified.events, ['needs_attention']);
 });
 test('uncertain activation is resolved by login, never repeated',async()=>{
  const f=fixture('invitation_pending');
