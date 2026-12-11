@@ -4,6 +4,67 @@ import { createBrowserAuthenticator, classifyLoginPage } from '../login.mjs';
 
 const viewers = new Map([['test-viewer', { email: 'viewer@example.com', password: 'test-password-never-log' }]]);
 
+function loginDestinationFixture(destination, finalDestination = destination) {
+  const events = [];
+  let location = 'https://app.displayr.com/Login';
+  const cookie = { name: 'fixture-login', value: 'fixture-cookie', domain: 'app.displayr.com', path: '/', secure: true };
+  const page = {
+    on() {},
+    setDefaultTimeout() {},
+    url() { return location; },
+    async goto(url) { location = url; },
+    getByRole(role) {
+      if (role === 'textbox') return { async fill() {} };
+      assert.equal(role, 'button');
+      return { async click() { location = destination; } };
+    },
+    async waitForURL(matches) {
+      assert.equal(matches(new URL(location)), true);
+      location = finalDestination;
+    },
+  };
+  const context = {
+    async newPage() { return page; },
+    async cookies(url) {
+      events.push(['cookies', url]);
+      return [cookie];
+    },
+  };
+  const chromium = {
+    async launch() {
+      return {
+        async newContext() { return context; },
+        async close() { events.push(['closed']); },
+      };
+    },
+  };
+  return { authenticate: createBrowserAuthenticator({ viewers, chromium }), cookie, events };
+}
+
+test('authenticated Files landing returns Displayr session cookies and closes the browser', async () => {
+  const { authenticate, cookie, events } = loginDestinationFixture('https://app.displayr.com/Files');
+  assert.deepEqual(await authenticate('test-viewer'), [cookie]);
+  assert.deepEqual(events, [['cookies', 'https://app.displayr.com/'], ['closed']]);
+});
+
+test('an unexpected same-origin login landing closes the browser without reading cookies', async t => {
+  const log = t.mock.method(console, 'error', () => {});
+  const { authenticate, events } = loginDestinationFixture('https://app.displayr.com/MyAccount');
+  await assert.rejects(authenticate('test-viewer'), { message: 'Displayr viewer sign-in could not be completed' });
+  assert.deepEqual(events, [['closed']]);
+  assert.deepEqual(log.mock.calls[0].arguments, ['[displayr-gateway] viewer sign-in failed', { stage: 'login_destination', timeout: false }]);
+});
+
+test('a post-login redirect away from Displayr does not allow a cookie read', async t => {
+  t.mock.method(console, 'error', () => {});
+  const { authenticate, events } = loginDestinationFixture(
+    'https://app.displayr.com/Files',
+    'https://identity.example.test/Files',
+  );
+  await assert.rejects(authenticate('test-viewer'), { message: 'Displayr viewer sign-in could not be completed' });
+  assert.deepEqual(events, [['closed']]);
+});
+
 test('browser startup errors are redacted and identify the failed stage', async t => {
   const log = t.mock.method(console, 'error', () => {});
   const authenticate = createBrowserAuthenticator({ viewers, chromium: {

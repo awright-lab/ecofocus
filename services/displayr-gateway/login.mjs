@@ -69,10 +69,12 @@ export function createBrowserAuthenticator({ chromium, viewers, executablePath }
       await page.getByRole('button', { name: 'Log in', exact: true }).click();
       stage = 'login_completion';
       await page.waitForURL(url => url.origin === 'https://app.displayr.com' && !/^\/Login\/?$/i.test(url.pathname), { timeout: 20_000 });
-      // Login must finish at the ordinary report library, not a challenge,
-      // invitation, password-reset or account-management screen.
+      // Displayr can finish sign-in in the Files library or a report view.
       stage = 'login_destination';
-      if (!/^\/(?:MyReports|Dashboard)\/?$/i.test(new URL(page.url()).pathname)) throw new Error('Interactive authentication required');
+      const destination = new URL(page.url());
+      if (destination.origin !== 'https://app.displayr.com' || !/^\/(?:Files|MyReports|Dashboard)\/?$/i.test(destination.pathname)) {
+        throw new Error('Interactive authentication required');
+      }
       stage = 'session_cookies';
       return (await context.cookies('https://app.displayr.com/')).map(cookie => ({
         name: cookie.name, value: cookie.value, domain: cookie.domain, path: cookie.path, secure: cookie.secure,
