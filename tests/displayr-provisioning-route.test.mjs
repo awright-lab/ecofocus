@@ -7,14 +7,20 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { build } from "esbuild";
 import { NextRequest } from "next/server.js";
-test("provisioning requires a private worker, current lease, eligibility and permissions bound to this viewer", async () => {
+test("provisioning requires a private worker, current lease, eligibility and permissions bound to this viewer", async (t) => {
   const dir = await mkdtemp(join(tmpdir(), "provision-route-")),
     previous = process.env.DISPLAYR_PERMISSION_SYNC_SECRET;
   process.env.DISPLAYR_PERMISSION_SYNC_SECRET = "x".repeat(32);
   const f = (globalThis.__provisionRoute = {
     enabled: true,
     eligible: true,
-    row: { email: "viewer@example.org", stage: "credentials_verified" },
+    row: {
+      email: "viewer@example.org",
+      stage: "credentials_verified",
+      user_id: "u",
+      lease_id: "12345678-1234-1234-1234-123456789012",
+      lease_until: "2099-01-01T00:00:00.000Z",
+    },
     state: {
       revision: "r",
       status: "verified",
@@ -22,13 +28,38 @@ test("provisioning requires a private worker, current lease, eligibility and per
       viewer_key: "wrong",
     },
     calls: [],
+    updates: [],
+    beforeUpdate: null,
     db: {
-      from() {
+      from(table) {
+        assert.equal(table, "portal_displayr_provisioning");
+        const filters = [];
+        let changes;
+        const where = (predicate) => {
+          filters.push(predicate);
+          return q;
+        };
         const q = {
+          update(values) {
+            changes = values;
+            return q;
+          },
           select: () => q,
-          eq: () => q,
-          gt: () => q,
-          maybeSingle: async () => ({ data: f.row }),
+          eq: (key, value) => where((row) => row[key] === value),
+          is: (key, value) => where((row) => row[key] === value),
+          not: (key, operator, value) =>
+            where((row) => operator === "is" && row[key] !== value),
+          gt: (key, value) => where((row) => row[key] > value),
+          async maybeSingle() {
+            if (changes) f.beforeUpdate?.();
+            if (!f.row || !filters.every((match) => match(f.row)))
+              return { data: null };
+            if (changes) {
+              Object.assign(f.row, changes);
+              f.updates.push(changes);
+            }
+            return { data: { ...f.row } };
+          },
         };
         return q;
       },
@@ -148,6 +179,58 @@ test("provisioning requires a private worker, current lease, eligibility and per
     );
     f.eligible = false;
     assert.equal((await call({ ...body, operation: "release" })).status, 200);
+
+    await t.test(
+      "an invitation retry permit checks eligibility and leases and cannot be reused",
+      async () => {
+        const retry = {
+          operation: "permit",
+          kind: "invite_retry",
+          userId: body.userId,
+          leaseId: body.leaseId,
+        };
+        Object.assign(f.row, {
+          stage: "invitation_pending",
+          reason: "invitation_retry_requested",
+          created_at: new Date().toISOString(),
+          invite_attempted_at: new Date().toISOString(),
+          activation_attempted_at: null,
+          displayr_user_id: null,
+        });
+        assert.equal((await call(retry, {})).status, 401);
+        assert.equal((await call(retry)).status, 409);
+        f.eligible = true;
+        assert.equal(
+          (
+            await call({
+              ...retry,
+              leaseId: "22345678-1234-1234-1234-123456789012",
+            })
+          ).status,
+          409,
+        );
+
+        const liveLease = f.row.lease_until;
+        f.beforeUpdate = () => {
+          f.row.lease_until = "2000-01-01T00:00:00.000Z";
+        };
+        assert.deepEqual(await (await call(retry)).json(), { accepted: false });
+        f.row.lease_until = liveLease;
+
+        f.beforeUpdate = () => {
+          f.row.reason = "invitation_retry_attempted";
+        };
+        assert.deepEqual(await (await call(retry)).json(), { accepted: false });
+        f.beforeUpdate = null;
+        f.row.reason = "invitation_retry_requested";
+        assert.deepEqual(f.updates, []);
+
+        assert.deepEqual(await (await call(retry)).json(), { accepted: true });
+        assert.equal(f.row.reason, "invitation_retry_attempted");
+        assert.deepEqual(await (await call(retry)).json(), { accepted: false });
+        assert.equal(f.updates.length, 1);
+      },
+    );
   } finally {
     if (previous === undefined)
       delete process.env.DISPLAYR_PERMISSION_SYNC_SECRET;

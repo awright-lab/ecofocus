@@ -6,7 +6,12 @@ type Viewer = {
   status: string;
   reason: string | null;
   checkedAt: string | null;
-  provisioning?: { stage: string; reason: string | null; invitationAttempted?: boolean } | null;
+  provisioning?: {
+    stage: string;
+    reason: string | null;
+    invitationAttempted?: boolean;
+    canRetryInvitation?: boolean;
+  } | null;
 };
 const onboardingLabels: Record<string, string> = {
   queued: "Viewer setup queued",
@@ -27,6 +32,10 @@ const onboardingReasons: Record<string, string> = {
     "Activation could not be confirmed. Check the viewer account before retrying.",
   provisioning_timeout:
     "Setup did not finish within one day. Review the worker and mailbox connection.",
+  invitation_retry_requested:
+    "The worker will check for an existing invitation before retrying.",
+  invitation_retry_attempted:
+    "One automatic retry was authorized. Waiting for the invitation.",
 };
 const reasonLabels: Record<string, string> = {
   "group_update_failed:administrator_login":
@@ -90,6 +99,7 @@ export function DisplayrPermissionPanel({
   const [message, setMessage] = useState("");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [retryingUserId, setRetryingUserId] = useState<string | null>(null);
   const [refresh, setRefresh] = useState(0);
   const [copyFeedback, setCopyFeedback] = useState<{ userId: string; message: string } | null>(null);
   const savedProjectId = projectIdFromDisplayrUrl(assignedUrl);
@@ -143,6 +153,26 @@ export function DisplayrPermissionPanel({
       setCopyFeedback({ userId, message: "Copied" });
     } catch {
       setCopyFeedback({ userId, message: "Select the ID to copy it manually." });
+    }
+  }
+
+  async function retryInvitation(userId: string) {
+    setRetryingUserId(userId);
+    setMessage("");
+    try {
+      const response = await fetch("/api/portal/admin/displayr/permissions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "retry_invitation", userId, companyId, dashboardSlug }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "Could not request the invitation retry.");
+      setLoading(true);
+      setRefresh((value) => value + 1);
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Could not request the invitation retry.");
+    } finally {
+      setRetryingUserId(null);
     }
   }
 
@@ -301,12 +331,23 @@ export function DisplayrPermissionPanel({
                 </p>
               )}
               {viewer.provisioning?.stage === "invitation_pending" &&
+                !viewer.provisioning.reason &&
                 typeof viewer.provisioning.invitationAttempted === "boolean" && (
                 <p className="mt-1 text-slate-600">
                   {viewer.provisioning.invitationAttempted
-                    ? "An invitation attempt was recorded. Check for the invite in Displayr."
+                    ? "An earlier invitation attempt was recorded."
                     : "The worker is still preparing the invitation."}
                 </p>
+              )}
+              {viewer.provisioning?.canRetryInvitation && (
+                <button
+                  type="button"
+                  disabled={retryingUserId !== null || saving}
+                  onClick={() => retryInvitation(viewer.userId)}
+                  className="mt-2 rounded border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-800 hover:border-emerald-400 hover:text-emerald-700 disabled:opacity-50"
+                >
+                  {retryingUserId === viewer.userId ? "Requesting retry…" : "Retry invitation automatically"}
+                </button>
               )}
               {viewer.reason && (
                 <p className="mt-1 text-slate-600">

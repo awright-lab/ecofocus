@@ -30,7 +30,10 @@ export function provisioningEnrolled(userId: string) {
     .map((x) => x.trim());
   return provisioningEnabled() && (ids.includes("*") || ids.includes(userId));
 }
-export async function provisioningEligible(userId: string) {
+export async function provisioningEligible(
+  userId: string,
+  scope?: { companyId: string; dashboardSlug: string },
+) {
   if (
     !provisioningEnrolled(userId) ||
     !isAutomaticDisplayrUser(userId) ||
@@ -47,7 +50,12 @@ export async function provisioningEligible(userId: string) {
   if (data?.status !== "active" || data.role === "support_admin") return false;
   const plan = await getDisplayrPermissionPlan(userId);
   return (
-    !plan.blocked && plan.assignments.length > 0 && plan.groupIds.length > 0
+    !plan.blocked &&
+    plan.groupIds.length > 0 &&
+    plan.assignments.some(
+      (assignment) => !scope ||
+        (assignment.companyId === scope.companyId && assignment.dashboardSlug === scope.dashboardSlug),
+    )
   );
 }
 export async function ensureProvisioning(userId: string) {

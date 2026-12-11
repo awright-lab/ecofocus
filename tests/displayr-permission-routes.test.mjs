@@ -100,14 +100,59 @@ test("worker endpoint rejects browser calls and never verifies a stale plan", as
   }
 });
 
-test("admin mapping changes require an actual admin session, same origin and restricted groups", async () => {
+test("admin mapping changes require an actual admin session, same origin and restricted groups", async (t) => {
   const dir = await mkdtemp(join(tmpdir(), "displayr-admin-route-"));
   const fixture = (globalThis.__permissionAdmin = {
     access: null,
     saved: [],
+    audits: [],
     sourceUrl: "https://app.displayr.com/Dashboard?project_id=123",
+    plan: {
+      blocked: false,
+      groupIds: ["7"],
+      assignments: [
+        { companyId: "a", dashboardSlug: "other" },
+        { companyId: "b", dashboardSlug: "report" },
+      ],
+    },
+    retryRow: {
+      user_id: "viewer",
+      stage: "invitation_pending",
+      reason: null,
+      invite_attempted_at: new Date().toISOString(),
+      activation_attempted_at: null,
+      displayr_user_id: null,
+      created_at: new Date().toISOString(),
+    },
     db: {
-      from() {
+      from(table) {
+        if (table === "portal_displayr_provisioning") {
+          const filters = [];
+          let changes;
+          const where = (predicate) => {
+            filters.push(predicate);
+            return query;
+          };
+          const query = {
+            update(values) {
+              changes = values;
+              return query;
+            },
+            select: () => query,
+            eq: (key, value) => where((row) => row[key] === value),
+            is: (key, value) => where((row) => row[key] === value),
+            not: (key, operator, value) =>
+              where((row) => operator === "is" && row[key] !== value),
+            gt: (key, value) => where((row) => row[key] > value),
+            async maybeSingle() {
+              if (!filters.every((match) => match(fixture.retryRow)))
+                return { data: null };
+              Object.assign(fixture.retryRow, changes);
+              return { data: { user_id: fixture.retryRow.user_id } };
+            },
+          };
+          return query;
+        }
         const q = {
           select() {
             return q;
@@ -117,9 +162,10 @@ test("admin mapping changes require an actual admin session, same origin and res
           },
           async maybeSingle() {
             return {
-              data: {
-                displayr_embed_url: fixture.sourceUrl,
-              },
+              data:
+                table === "portal_users"
+                  ? { status: "active", role: "client_member" }
+                  : { displayr_embed_url: fixture.sourceUrl },
             };
           },
           async upsert(row) {
@@ -138,6 +184,12 @@ test("admin mapping changes require an actual admin session, same origin and res
       bundle: true,
       platform: "node",
       format: "esm",
+      define: {
+        "process.env.DISPLAYR_GATEWAY_ENABLED": '"true"',
+        "process.env.DISPLAYR_PROVISIONING_ENABLED": '"true"',
+        "process.env.DISPLAYR_PROVISIONING_USER_IDS": '"viewer"',
+        "process.env.DISPLAYR_GATEWAY_PILOT_USER_IDS": '""',
+      },
       plugins: [
         {
           name: "adapters",
@@ -151,7 +203,7 @@ test("admin mapping changes require an actual admin session, same origin and res
             b.onResolve(
               {
                 filter:
-                  /^@\/lib\/(supabase\/server|portal\/(auth|admin-audit))$/,
+                  /^(?:@\/lib\/(?:supabase\/server|portal\/(?:auth|admin-audit|displayr-permission-store))|\.\/displayr-permission-store)$/,
               },
               (a) => ({ path: a.path, namespace: "fixture" }),
             );
@@ -160,7 +212,9 @@ test("admin mapping changes require an actual admin session, same origin and res
                 ? "export const getServiceSupabase=()=>globalThis.__permissionAdmin.db;"
                 : a.path.endsWith("auth")
                   ? "export const getPortalAccessContext=async()=>globalThis.__permissionAdmin.access;"
-                  : "export const logPortalAdminAuditEvent=async()=>{};",
+                  : a.path.endsWith("admin-audit")
+                    ? "export const logPortalAdminAuditEvent=async(event)=>globalThis.__permissionAdmin.audits.push(event);"
+                    : "export const getDisplayrPermissionPlan=async()=>globalThis.__permissionAdmin.plan; export const getDisplayrPermissionState=async()=>null;",
             }));
           },
         },
@@ -209,11 +263,62 @@ test("admin mapping changes require an actual admin session, same origin and res
     fixture.sourceUrl = "";
     assert.equal((await call()).status, 409);
     fixture.sourceUrl = "https://app.displayr.com/Dashboard?project_id=123";
-    assert.equal((await call({ ...body, projectId: fixture.sourceUrl })).status, 400);
+    assert.equal(
+      (await call({ ...body, projectId: fixture.sourceUrl })).status,
+      400,
+    );
     assert.equal(fixture.saved.length, 0);
     assert.equal((await call()).status, 200);
     assert.equal(fixture.saved.length, 1);
     assert.equal(fixture.saved[0].verified_by, "admin");
+
+    await t.test(
+      "an invitation retry needs an exact eligible assignment and can only be requested once",
+      async () => {
+        const retry = {
+          action: "retry_invitation",
+          companyId: "a",
+          dashboardSlug: "report",
+          userId: "viewer",
+        };
+        assert.equal(
+          (await call(retry, "https://attacker.example")).status,
+          403,
+        );
+        fixture.access.user.role = "client_admin";
+        assert.equal((await call(retry)).status, 403);
+        fixture.access.user.role = "support_admin";
+        fixture.access.isPreviewMode = true;
+        assert.equal((await call(retry)).status, 403);
+        fixture.access.isPreviewMode = false;
+        assert.equal((await call({ ...retry, userId: "" })).status, 400);
+        assert.equal((await call(retry)).status, 409);
+        assert.equal(fixture.retryRow.reason, null);
+
+        fixture.plan.assignments.push({
+          companyId: "a",
+          dashboardSlug: "report",
+        });
+        fixture.retryRow.invite_attempted_at = null;
+        assert.equal((await call(retry)).status, 409);
+        fixture.retryRow.invite_attempted_at = new Date().toISOString();
+        const responses = await Promise.all([call(retry), call(retry)]);
+        assert.deepEqual(
+          responses.map((response) => response.status).sort(),
+          [200, 409],
+        );
+        assert.equal(fixture.retryRow.reason, "invitation_retry_requested");
+        const audit = fixture.audits.filter(
+          (event) => event.action === "displayr_invitation_retry_requested",
+        );
+        assert.equal(audit.length, 1);
+        assert.equal(audit[0].entityId, retry.userId);
+        assert.equal(audit[0].companyId, retry.companyId);
+        assert.deepEqual(audit[0].metadata, {
+          dashboardSlug: retry.dashboardSlug,
+        });
+      },
+    );
   } finally {
     delete globalThis.__permissionAdmin;
     await rm(dir, { recursive: true, force: true });

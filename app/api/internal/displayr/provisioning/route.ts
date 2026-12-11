@@ -104,6 +104,7 @@ export async function POST(req: NextRequest) {
               stage: row.stage,
               createdAt: row.created_at,
               invitationAttempted: row.invite_attempted_at !== null,
+              invitationRetryRequested: row.reason === "invitation_retry_requested",
               credential: openProvisioningCredential(row),
             },
           });
@@ -149,6 +150,28 @@ export async function POST(req: NextRequest) {
       return rpc("portal_displayr_provisioning_identity", {
         p_displayr_user_id: body.displayrUserId,
       });
+    if (body.operation === "permit" && body.kind === "invite_retry") {
+      if (row.stage !== "invitation_pending" || row.reason !== "invitation_retry_requested") {
+        return json({ accepted: false });
+      }
+      const now = new Date();
+      const { data, error } = await db
+        .from("portal_displayr_provisioning")
+        .update({ reason: "invitation_retry_attempted", updated_at: now.toISOString() })
+        .eq("user_id", body.userId)
+        .eq("lease_id", body.leaseId)
+        .gt("lease_until", now.toISOString())
+        .eq("stage", "invitation_pending")
+        .eq("reason", "invitation_retry_requested")
+        .not("invite_attempted_at", "is", null)
+        .is("activation_attempted_at", null)
+        .is("displayr_user_id", null)
+        .gt("created_at", new Date(now.getTime() - 24 * 60 * 60_000).toISOString())
+        .select("user_id")
+        .maybeSingle();
+      if (error) throw new Error();
+      return json({ accepted: Boolean(data) });
+    }
     if (body.operation === "permit")
       return rpc("portal_displayr_provisioning_permit", {
         p_operation: body.kind,

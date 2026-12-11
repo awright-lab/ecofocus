@@ -10,7 +10,8 @@ import {
   getDisplayrPermissionPlan,
   getDisplayrPermissionState,
 } from "@/lib/portal/displayr-permission-store";
-import { isDisplayrManagedUser } from "@/lib/portal/displayr-gateway-config";
+import { isAutomaticDisplayrUser, isDisplayrManagedUser } from "@/lib/portal/displayr-gateway-config";
+import { provisioningEligible } from "@/lib/portal/displayr-provisioning-store";
 import { logPortalAdminAuditEvent } from "@/lib/portal/admin-audit";
 const headers = {
   "Cache-Control": "no-store",
@@ -103,6 +104,15 @@ export async function GET(req: NextRequest) {
                     stage: provisioning.stage,
                     reason: provisioning.reason,
                     invitationAttempted: provisioning.invite_attempted_at !== null,
+                    canRetryInvitation:
+                      provisioning.stage === "invitation_pending" &&
+                      provisioning.invite_attempted_at !== null &&
+                      provisioning.reason === null &&
+                      isAutomaticDisplayrUser(userId) &&
+                      !plan.blocked &&
+                      plan.assignments.some(
+                        (assignment) => assignment.companyId === companyId && assignment.dashboardSlug === dashboardSlug,
+                      ),
                   }
                 : null,
             };
@@ -135,6 +145,50 @@ export async function POST(req: NextRequest) {
     return json({ error: "Invalid request." }, 400);
   }
   const { companyId, dashboardSlug } = body;
+  if (body.action === "retry_invitation") {
+    const { userId } = body;
+    if (
+      typeof companyId !== "string" ||
+      typeof dashboardSlug !== "string" ||
+      typeof userId !== "string" ||
+      !companyId || !dashboardSlug || !userId
+    ) {
+      return json({ error: "Workspace, dashboard and viewer are required." }, 400);
+    }
+    try {
+      if (!(await provisioningEligible(userId, { companyId, dashboardSlug }))) {
+        return json({ error: "This viewer is not eligible for setup on this dashboard." }, 409);
+      }
+      const now = new Date();
+      const { data, error } = await getServiceSupabase()
+        .from("portal_displayr_provisioning")
+        .update({ reason: "invitation_retry_requested", updated_at: now.toISOString() })
+        .eq("user_id", userId)
+        .eq("stage", "invitation_pending")
+        .is("reason", null)
+        .not("invite_attempted_at", "is", null)
+        .is("activation_attempted_at", null)
+        .is("displayr_user_id", null)
+        .gt("created_at", new Date(now.getTime() - 24 * 60 * 60_000).toISOString())
+        .select("user_id")
+        .maybeSingle();
+      if (error) throw new Error();
+      if (!data) {
+        return json({ error: "No invitation retry is available. Refresh this viewer’s status." }, 409);
+      }
+      await logPortalAdminAuditEvent({
+        access,
+        action: "displayr_invitation_retry_requested",
+        title: "Displayr invitation retry",
+        companyId,
+        entityId: userId,
+        metadata: { dashboardSlug },
+      });
+      return json({ ok: true });
+    } catch {
+      return json({ error: "The invitation retry could not be requested. Refresh this viewer’s status." }, 503);
+    }
+  }
   if (
     typeof companyId !== "string" ||
     typeof dashboardSlug !== "string" ||
