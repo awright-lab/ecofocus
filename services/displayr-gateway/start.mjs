@@ -184,6 +184,7 @@ try {
         chromium,
         viewers: new Map([["administrator", { email, password }]]),
         executablePath: process.env.DISPLAYR_CHROMIUM_PATH,
+        adminCompanyId: process.env.DISPLAYR_SYNC_COMPANY_ID,
       });
       const adminBroker = createSessionBroker({
         authenticate: adminAuthenticate,

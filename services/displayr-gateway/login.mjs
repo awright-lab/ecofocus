@@ -1,8 +1,11 @@
 import { lstat, readFile, realpath } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
+import { companyDirectoryUrl, isCompanyDirectory, waitForCompanyDirectoryControls } from './account-directory.mjs';
 
 const repository = fileURLToPath(new URL('../../', import.meta.url));
+const origin = 'https://app.displayr.com';
+const loginPath = /^\/Login\/?$/i;
 
 export async function readViewerSecrets(filename) {
   if (!filename || !path.isAbsolute(filename)) throw new Error('Absolute viewer secret path required');
@@ -39,7 +42,17 @@ export function classifyLoginPage(text) {
   };
 }
 
-export function createBrowserAuthenticator({ chromium, viewers, executablePath }) {
+function isCompanyLogin(url, companyId) {
+  const companies = url.searchParams.getAll('company_id');
+  const redirects = url.searchParams.getAll('redir');
+  return loginPath.test(url.pathname) &&
+    !url.username && !url.password &&
+    companies.length === 1 && companies[0] === companyId &&
+    redirects.length === 1 && isCompanyDirectory(new URL(redirects[0], origin), companyId);
+}
+
+export function createBrowserAuthenticator({ chromium, viewers, executablePath, adminCompanyId }) {
+  const directory = adminCompanyId === undefined ? null : companyDirectoryUrl(adminCompanyId);
   return async userId => {
     const credentials = viewers.get(userId);
     if (!credentials) throw new Error('No Displayr viewer mapped');
@@ -56,27 +69,42 @@ export function createBrowserAuthenticator({ chromium, viewers, executablePath }
       page = await context.newPage();
       page.on('response', response => {
         const url = new URL(response.url());
-        if (url.origin === 'https://app.displayr.com' && /^\/Login\/?$/i.test(url.pathname) && response.request().method() === 'POST') loginPostStatus = response.status();
+        if (url.origin === origin && loginPath.test(url.pathname) && response.request().method() === 'POST') loginPostStatus = response.status();
       });
       page.setDefaultTimeout(15_000);
       stage = 'login_page';
-      await page.goto('https://app.displayr.com/Login', { waitUntil: 'domcontentloaded' });
-      if (new URL(page.url()).origin !== 'https://app.displayr.com') throw new Error('Unexpected identity provider');
+      await page.goto(directory || origin + '/Login', { waitUntil: 'domcontentloaded' });
+      const loginPage = new URL(page.url());
+      if (loginPage.origin !== origin || (directory && !isCompanyLogin(loginPage, adminCompanyId))) {
+        throw new Error('Unexpected login page');
+      }
       stage = 'login_form';
       await page.getByRole('textbox', { name: 'Email', exact: true }).fill(credentials.email);
       await page.getByRole('textbox', { name: 'Password', exact: true }).fill(credentials.password);
       stage = 'login_submit';
       await page.getByRole('button', { name: 'Log in', exact: true }).click();
       stage = 'login_completion';
-      await page.waitForURL(url => url.origin === 'https://app.displayr.com' && !/^\/Login\/?$/i.test(url.pathname), { timeout: 20_000 });
-      // Displayr can finish sign-in in the Files library or a report view.
+      await page.waitForURL(url => url.origin === origin && !loginPath.test(url.pathname), { timeout: 20_000 });
       stage = 'login_destination';
       const destination = new URL(page.url());
-      if (destination.origin !== 'https://app.displayr.com' || !/^\/(?:Files|MyReports|Dashboard)\/?$/i.test(destination.pathname)) {
+      const reachedDirectory = directory && isCompanyDirectory(destination, adminCompanyId);
+      if (destination.origin !== origin || (!reachedDirectory && !/^\/(?:Files|MyReports|Dashboard)\/?$/i.test(destination.pathname))) {
         throw new Error('Interactive authentication required');
       }
+      if (directory) {
+        stage = 'company_directory';
+        // Verify the authenticated directory even if Displayr ignored its return URL.
+        const response = await page.goto(directory, { waitUntil: 'domcontentloaded' });
+        if (!response?.ok() || !isCompanyDirectory(new URL(page.url()), adminCompanyId)) {
+          throw new Error('Displayr company directory unavailable');
+        }
+        await waitForCompanyDirectoryControls(page, adminCompanyId, { requireNewUser: true });
+        if (!isCompanyDirectory(new URL(page.url()), adminCompanyId)) {
+          throw new Error('Unexpected Displayr company directory');
+        }
+      }
       stage = 'session_cookies';
-      return (await context.cookies('https://app.displayr.com/')).map(cookie => ({
+      return (await context.cookies(origin + '/')).map(cookie => ({
         name: cookie.name, value: cookie.value, domain: cookie.domain, path: cookie.path, secure: cookie.secure,
         ...(cookie.expires > 0 ? { expires: cookie.expires * 1000 } : {}),
       }));

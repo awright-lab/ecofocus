@@ -4,6 +4,44 @@ export function companyDirectoryUrl(companyId) {
     throw Error("Invalid company");
   return `${origin}/MyAccount?company_id=${companyId}&tab=company`;
 }
+export function isCompanyDirectory(url, companyId) {
+  const companies = url.searchParams.getAll("company_id");
+  const tabs = url.searchParams.getAll("tab");
+  return (
+    url.origin === origin &&
+    url.pathname === "/MyAccount" &&
+    !url.username &&
+    !url.password &&
+    companies.length === 1 &&
+    companies[0] === companyId &&
+    tabs.length === 1 &&
+    tabs[0] === "company"
+  );
+}
+
+export function waitForCompanyDirectoryControls(page, companyId, { requireNewUser = false } = {}) {
+  // Resolve hrefs before matching: Displayr may emit User?... without a slash.
+  return page.waitForFunction(
+    ({ origin, companyId, requireNewUser }) =>
+      [...document.querySelectorAll("a[href]")].some((a) => {
+        try {
+          const url = new URL(a.href);
+          return (
+            url.origin === origin &&
+            url.pathname === "/User" &&
+            url.searchParams.get("company_id") === companyId &&
+            (!requireNewUser ||
+              (url.searchParams.size === 1 && a.getClientRects().length > 0))
+          );
+        } catch {
+          return false;
+        }
+      }),
+    { origin, companyId, requireNewUser },
+    { timeout: 12000 },
+  );
+}
+
 export async function inspectCompanyDirectory(page, { companyId, email }) {
   if (typeof email !== "string" || !email.includes("@"))
     throw Error("Invalid viewer email");
@@ -11,33 +49,11 @@ export async function inspectCompanyDirectory(page, { companyId, email }) {
     waitUntil: "domcontentloaded",
   });
   if (!response?.ok()) return { status: "unknown", diagnostic: "http" };
-  const landed = new URL(page.url());
-  if (
-    landed.origin !== origin ||
-    landed.pathname !== "/MyAccount" ||
-    landed.searchParams.get("company_id") !== companyId ||
-    landed.searchParams.get("tab") !== "company"
-  )
+  if (!isCompanyDirectory(new URL(page.url()), companyId)) {
     return { status: "unknown", diagnostic: "location" };
+  }
   try {
-    // Resolve hrefs before matching: Displayr may emit User?... without a slash.
-    await page.waitForFunction(
-      ({ origin, companyId }) =>
-        [...document.querySelectorAll("a[href]")].some((a) => {
-          try {
-            const url = new URL(a.href);
-            return (
-              url.origin === origin &&
-              url.pathname === "/User" &&
-              url.searchParams.get("company_id") === companyId
-            );
-          } catch {
-            return false;
-          }
-        }),
-      { origin, companyId },
-      { timeout: 12000 },
-    );
+    await waitForCompanyDirectoryControls(page, companyId);
   } catch {
     return { status: "unknown", diagnostic: "controls" };
   }
