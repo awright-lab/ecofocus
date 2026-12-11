@@ -4,16 +4,25 @@ import { advanceProvisioning } from '../provisioning-workflow.mjs';
 function fixture(stage='queued') {
  const job={userId:'u',leaseId:'lease',stage,createdAt:'2026-09-29T00:00:00Z'};
  const saved={email:'viewer@example.org',password:'never-log-this'};
- const events=[]; const permits=new Set();
- const f={job,events,allowed:true,lease:true,login:true,account:'absent',invitation:'verified',synced:true};
+ const events=[]; const reads=[]; const permits=new Set();
+ const f={job,events,reads,allowed:true,lease:true,login:true,account:'absent',invitation:'verified',synced:true};
  f.effects={
   store:{ensureCredentials:async()=>{events.push('save-credentials');return saved;},credentials:async()=>saved,
    transition:async(_,next)=>{if(!f.lease)return false;events.push(next.stage);Object.assign(job,next);return true;},
-   consumePermit:async(_,operation)=>{if(!f.lease||permits.has(operation))return false;permits.add(operation);events.push('permit-'+operation);return true;}},
+   consumePermit:async(_,operation)=>{
+    if(!f.lease||permits.has(operation))return false;
+    permits.add(operation);
+    if(operation==='invite')job.invitationAttempted=true;
+    events.push('permit-'+operation);
+    return true;
+   }},
   eligible:async()=>f.allowed,
-  inspectAccount:async()=>({status:f.account}),
-  invite:async()=>{events.push('invite');},
-  findInvitation:async()=>({status:f.invitation,link:'private-activation-url'}),
+  inspectAccount:async()=>{reads.push('directory');return {status:f.account};},
+  invite:async(_credential,authorizeSubmit)=>{
+   if(!(await authorizeSubmit()))throw Error('invitation submission refused');
+   events.push('invite');
+  },
+  findInvitation:async()=>{reads.push('mailbox');return {status:f.invitation,link:'private-activation-url'};},
   activate:async()=>{events.push('activate');},
   verifyLogin:async()=>f.login,
   synchronize:async()=>{events.push('sync-current-assignments');return {verified:f.synced};},
@@ -30,11 +39,54 @@ test('persists credentials before invitation and verifies activation and permiss
  assert.equal(f.events.at(-1),'ready');
 });
 test('lost creation response never causes another invitation on retry',async()=>{
- const f=fixture();f.effects.invite=async()=>{f.events.push('invite');throw Error('private data');};
- await advanceProvisioning(f.job,f.effects);
+ const f=fixture();
+ const submit=f.effects.invite;
+ f.effects.invite=async(credential,authorizeSubmit)=>{
+  await submit(credential,authorizeSubmit);
+  throw Error('private data');
+ };
+ assert.deepEqual(await advanceProvisioning(f.job,f.effects),{status:'waiting',reason:'invitation_outcome_unknown'});
  f.invitation='none';await advanceProvisioning(f.job,f.effects);
  assert.equal(f.events.filter(x=>x==='invite').length,1);
  assert.equal(f.job.stage,'invitation_pending');
+});
+test('an invitation preflight failure leaves the job queued and can retry without spending a permit',async()=>{
+ const f=fixture();
+ const submit=f.effects.invite;
+ let secondDecision;
+ f.effects.invite=async()=>{throw Error('form failed before submission');};
+ assert.deepEqual(await advanceProvisioning(f.job,f.effects),{status:'waiting',reason:'invitation_preflight_failed'});
+ assert.equal(f.job.stage,'queued');
+ assert.deepEqual(f.events,['save-credentials']);
+ f.effects.invite=async(credential,authorizeSubmit)=>{
+  await submit(credential,authorizeSubmit);
+  secondDecision=await authorizeSubmit();
+ };
+ assert.equal((await advanceProvisioning(f.job,f.effects)).status,'waiting');
+ assert.equal(secondDecision,false);
+ assert.deepEqual(f.events,['save-credentials','save-credentials','invitation_pending','permit-invite','invite']);
+});
+test('pending jobs can recover an explicitly unused invitation permit after mailbox and directory checks',async()=>{
+ const unused=fixture('invitation_pending');
+ unused.job.invitationAttempted=false;
+ unused.invitation='none';
+ assert.equal((await advanceProvisioning(unused.job,unused.effects)).status,'waiting');
+ assert.deepEqual(unused.reads,['mailbox','directory']);
+ assert.deepEqual(unused.events,['permit-invite','invite']);
+
+ const alreadyInvited=fixture('invitation_pending');
+ alreadyInvited.job.invitationAttempted=false;
+ alreadyInvited.invitation='none';
+ alreadyInvited.account='invited';
+ assert.equal((await advanceProvisioning(alreadyInvited.job,alreadyInvited.effects)).status,'waiting');
+ assert.deepEqual(alreadyInvited.reads,['mailbox','directory']);
+ assert.deepEqual(alreadyInvited.events,[]);
+
+ const unknown=fixture('invitation_pending');
+ unknown.invitation='none';
+ assert.equal((await advanceProvisioning(unknown.job,unknown.effects)).status,'waiting');
+ assert.deepEqual(unknown.reads,['mailbox']);
+ assert.deepEqual(unknown.events,[]);
 });
 test('uncertain activation is resolved by login, never repeated',async()=>{
  const f=fixture('invitation_pending');
@@ -52,7 +104,9 @@ test('untrusted invitations, stale leases, disabled users, and mismatched existi
  assert.equal((await advanceProvisioning(untrusted.job,untrusted.effects)).reason,'invitation_not_verified');
  assert(!untrusted.events.includes('activate'));
  const stale=fixture();stale.lease=false;
- await assert.rejects(advanceProvisioning(stale.job,stale.effects));assert(!stale.events.includes('invite'));
+ assert.equal((await advanceProvisioning(stale.job,stale.effects)).reason,'invitation_preflight_failed');
+ assert.equal(stale.job.stage,'queued');
+ assert.deepEqual(stale.events,['save-credentials']);
  const disabled=fixture();disabled.allowed=false;
  assert.equal((await advanceProvisioning(disabled.job,disabled.effects)).status,'paused');assert.deepEqual(disabled.events,[]);
  const existing=fixture();existing.account='active';existing.login=false;

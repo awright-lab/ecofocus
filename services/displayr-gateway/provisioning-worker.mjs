@@ -90,8 +90,8 @@ export function createProvisioningWorker({
               (await call("permit", { kind })).accepted === true,
           },
           inspectAccount: browser.inspect,
-          invite: (credential) =>
-            browser.invite({ ...credential, fullName: job.fullName }),
+          invite: (credential, authorizeSubmission) =>
+            browser.invite({ ...credential, fullName: job.fullName }, authorizeSubmission),
           findInvitation: () => call("invitation"),
           activate: (credential) => activate({ ...credential, companyId }),
           verifyLogin: async (credential) => {
@@ -116,6 +116,9 @@ export function createProvisioningWorker({
             return { verified: false };
           },
         });
+        if (result.reason === "invitation_preflight_failed" || result.reason === "invitation_outcome_unknown") {
+          console.warn("[displayr-provisioning] invitation attempt needs review", { reason: result.reason });
+        }
         // A separate permission worker stores authoritative readback. The server
         // rejects ready until that current revision is verified.
         if (result.reason === "permissions_pending")

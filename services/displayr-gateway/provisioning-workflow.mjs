@@ -30,6 +30,29 @@ export async function advanceProvisioning(job, effects) {
     await transition("needs_attention", reason);
     return { status: "needs_attention", reason };
   };
+  const sendInvitation = async (credential) => {
+    let allowed = false;
+    let paused = false;
+    try {
+      await invite(credential, async () => {
+        if (!(await eligible(job.userId))) {
+          paused = true;
+          return false;
+        }
+        if (job.stage === "queued") await transition("invitation_pending");
+        // The browser calls this only when the first exact invitation POST is intercepted.
+        allowed = await store.consumePermit(job, "invite");
+        return allowed;
+      });
+    } catch {
+      if (paused) return { status: "paused" };
+      return {
+        status: "waiting",
+        reason: allowed ? "invitation_outcome_unknown" : "invitation_preflight_failed",
+      };
+    }
+    return { status: "waiting" };
+  };
   if (job.stage === "ready" || job.stage === "needs_attention")
     return { status: job.stage };
   if (!(await eligible(job.userId))) return { status: "paused" };
@@ -51,21 +74,10 @@ export async function advanceProvisioning(job, effects) {
       if (!(await verifyLogin(credential)))
         return attention("existing_account_credentials");
       await transition("credentials_verified");
+    } else if (account.status === "absent") {
+      return sendInvitation(credential);
     } else {
-      // This is a write-ahead marker, not a claim that an invitation was sent.
       await transition("invitation_pending");
-      if (account.status === "absent") {
-        if (!(await eligible(job.userId))) return { status: "paused" };
-        // A durable one-use permit prevents a retry or overlapping lease from
-        // submitting a second invitation. Unknown outcomes await reconciliation.
-        if (!(await store.consumePermit(job, "invite")))
-          return { status: "waiting" };
-        try {
-          await invite(credential);
-        } catch {
-          return { status: "waiting", reason: "invitation_outcome_unknown" };
-        }
-      }
       return { status: "waiting" };
     }
   }
@@ -76,7 +88,13 @@ export async function advanceProvisioning(job, effects) {
       userId: job.userId,
       since: job.createdAt,
     });
-    if (invitation.status === "none") return { status: "waiting" };
+    if (invitation.status === "none") {
+      if (job.invitationAttempted === false) {
+        const account = await inspectAccount(credential.email);
+        if (account.status === "absent") return sendInvitation(credential);
+      }
+      return { status: "waiting" };
+    }
     if (invitation.status !== "verified")
       return attention("invitation_not_verified");
     // Recipient/provenance/company/destination validation belongs to the mailbox

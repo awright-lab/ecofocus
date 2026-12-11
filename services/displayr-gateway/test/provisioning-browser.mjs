@@ -10,8 +10,13 @@ const directory = (rows = "", invitation = "", extra = "") =>
   `<table>${member("existing@example.org")}${rows}</table><table><tr><th>Email</th><th>Invited By</th><th>Last Sent</th></tr>${invitation}</table><a href="/User?company_id=984256">New User</a>${extra}`;
 const form = () =>
   `<form method="post" action="/User/AjaxNewUser"><input type="hidden" id="txtCompanyID" name="company_id" value="984256"><input type="hidden" id="txtDuplicatesOK" name="duplicates_ok" value="false"><input type="hidden" id="cboUserType" name="cboUserType" value="fixture-viewer"><input id="txtName" name="txtName" type="text"><input id="txtEmail" name="txtEmail" type="email"><textarea id="txtNotes" name="txtNotes"></textarea><select id="cboGroupMembershipSelect" name="cboGroupMembership" multiple><option value="2981029" selected>Dummy 2 Corp</option><option value="2886364" selected>Administrators</option></select><input type="submit" id="btnSave" value="Save"></form>`;
-async function fixture(html, formHtml = form()) {
+function fixture(html, formHtml = form(), { responseTimeout } = {}) {
   let writes = 0;
+  let postAttempts = 0;
+  let notifySecondPost;
+  const secondPost = new Promise((resolve) => {
+    notifySecondPost = resolve;
+  });
   const fake = {
     launch: async (options) => {
       const browser = await chromium.launch(options),
@@ -19,9 +24,21 @@ async function fixture(html, formHtml = form()) {
       browser.newContext = async (options) => {
         const context = await newContext(options),
           route = context.route.bind(context);
+        if (responseTimeout) {
+          const newPage = context.newPage.bind(context);
+          context.newPage = async () => {
+            const page = await newPage();
+            const waitForResponse = page.waitForResponse.bind(page);
+            page.waitForResponse = (predicate) =>
+              waitForResponse(predicate, { timeout: responseTimeout });
+            return page;
+          };
+        }
         context.route = async (pattern, guard) =>
-          route(pattern, async (r) =>
-            guard({
+          route(pattern, async (r) => {
+            if (r.request().method() === "POST" && ++postAttempts === 2)
+              notifySecondPost();
+            return guard({
               request: () => r.request(),
               abort: () => r.abort(),
               continue: async () => {
@@ -42,8 +59,8 @@ async function fixture(html, formHtml = form()) {
                 }
                 return r.fulfill({ contentType: "text/html", body: formHtml });
               },
-            }),
-          );
+            });
+          });
         return context;
       };
       return browser;
@@ -57,6 +74,8 @@ async function fixture(html, formHtml = form()) {
       executablePath: process.env.TEST_CHROME_PATH,
     }),
     writes: () => writes,
+    postAttempts: () => postAttempts,
+    secondPost,
   };
 }
 test("directory distinguishes existing users, invitations, duplicates and incomplete lists", async () => {
@@ -79,7 +98,7 @@ test("directory distinguishes existing users, invitations, duplicates and incomp
     [directory("", "", '<input type="search">'), "unknown"],
     ["<table>" + member("existing@example.org") + "</table>", "unknown"],
   ]) {
-    const f = await fixture(html),
+    const f = fixture(html),
       result = await f.adapter.inspect(email);
     assert.equal(result.status, expected);
     if (expected === "unknown") {
@@ -90,9 +109,64 @@ test("directory distinguishes existing users, invitations, duplicates and incomp
   }
 });
 test("creation rechecks absence and submits exactly once with zero groups", async () => {
-  const f = await fixture(directory());
-  await f.adapter.invite({ email, fullName: "Fixture viewer" });
+  const f = fixture(directory());
+  let authorizations = 0;
+  await f.adapter.invite({ email, fullName: "Fixture viewer" }, async () => {
+    authorizations++;
+    assert.equal(f.postAttempts(), 1);
+    assert.equal(f.writes(), 0);
+    return true;
+  });
+  assert.equal(authorizations, 1);
   assert.equal(f.writes(), 1);
+});
+test("a second POST cannot obtain authorization while the first is awaiting its permit", async () => {
+  const duplicateSubmission = `${form()}<script>
+    document.querySelector('form').addEventListener('submit', event => {
+      event.preventDefault();
+      const submittedForm = event.currentTarget;
+      const request = { method: 'POST', body: new URLSearchParams(new FormData(submittedForm)) };
+      fetch(submittedForm.action, request).catch(() => {});
+      fetch(submittedForm.action, request).catch(() => {});
+    });
+  </script>`;
+  const f = fixture(directory(), duplicateSubmission);
+  let authorizations = 0;
+  await f.adapter.invite({ email, fullName: "Fixture viewer" }, async () => {
+    authorizations++;
+    await f.secondPost;
+    assert.equal(f.writes(), 0);
+    return true;
+  });
+  assert.equal(f.postAttempts(), 2);
+  assert.equal(authorizations, 1);
+  assert.equal(f.writes(), 1);
+});
+test("an ordinary click without a POST spends no permit and a refused permit prevents the POST", async () => {
+  const noPost = fixture(
+    directory(),
+    form().replace("<form ", '<form onsubmit="return false" '),
+    { responseTimeout: 2500 },
+  );
+  await assert.rejects(
+    noPost.adapter.invite({ email, fullName: "Fixture viewer" }, async () =>
+      assert.fail("No POST to authorize"),
+    ),
+  );
+  assert.equal(noPost.postAttempts(), 0);
+  assert.equal(noPost.writes(), 0);
+
+  const refused = fixture(directory(), form(), { responseTimeout: 2500 });
+  let authorizations = 0;
+  await assert.rejects(
+    refused.adapter.invite({ email, fullName: "Fixture viewer" }, async () => {
+      authorizations++;
+      return false;
+    }),
+  );
+  assert.equal(refused.postAttempts(), 1);
+  assert.equal(authorizations, 1);
+  assert.equal(refused.writes(), 0);
 });
 test("existing viewer or changed creation form prevents writes", async () => {
   for (const [html, body] of [
@@ -100,10 +174,15 @@ test("existing viewer or changed creation form prevents writes", async () => {
     [directory(), form().replace("AjaxNewUser", "AjaxEditUser")],
     [directory(), form().replace('value="false"', 'value="true"')],
   ]) {
-    const f = await fixture(html, body);
+    const f = fixture(html, body);
+    let authorizations = 0;
     await assert.rejects(
-      f.adapter.invite({ email, fullName: "Fixture viewer" }),
+      f.adapter.invite({ email, fullName: "Fixture viewer" }, async () => {
+        authorizations++;
+        return false;
+      }),
     );
+    assert.equal(authorizations, 0);
     assert.equal(f.writes(), 0);
   }
 });

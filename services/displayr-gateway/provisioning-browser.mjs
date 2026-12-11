@@ -22,19 +22,20 @@ export function createProvisioningBrowser({
           expires: c.expires ? c.expires / 1000 : -1,
         })),
       );
-      let armed = false,
-        submitted = false;
-      await context.route("**/*", (route) => {
+      let authorizeInvitation,
+        attempted = false;
+      await context.route("**/*", async (route) => {
         const req = route.request(),
           url = new URL(req.url());
         if (
-          armed &&
-          !submitted &&
+          authorizeInvitation &&
+          !attempted &&
           req.method() === "POST" &&
           url.href === origin + "/User/AjaxNewUser"
         ) {
-          submitted = true;
-          return route.continue();
+          attempted = true;
+          const allowed = await authorizeInvitation().catch(() => false);
+          return allowed ? route.continue() : route.abort();
         }
         if (
           !["GET", "HEAD"].includes(req.method()) ||
@@ -47,8 +48,8 @@ export function createProvisioningBrowser({
       });
       const page = await context.newPage();
       page.setDefaultTimeout(12000);
-      return await action(page, () => {
-        armed = true;
+      return await action(page, (authorizeSubmission) => {
+        authorizeInvitation = authorizeSubmission;
       });
     } catch {
       throw Error("Displayr provisioning browser unavailable");
@@ -59,7 +60,7 @@ export function createProvisioningBrowser({
   return {
     inspect: (email) =>
       withAdmin((page) => inspectCompanyDirectory(page, { companyId, email })),
-    invite: ({ email, fullName }) =>
+    invite: ({ email, fullName }, authorizeSubmission) =>
       withAdmin(async (page, arm) => {
         // Recheck just before creation; never reuse a stale absent result.
         const account = await inspectCompanyDirectory(page, {
@@ -81,7 +82,7 @@ export function createProvisioningBrowser({
         });
         // Start with zero report groups. Permission sync grants only current assignments
         // after successful activation and independent credential verification.
-        arm();
+        arm(authorizeSubmission);
         const response = page.waitForResponse(
           (r) =>
             r.url() === origin + "/User/AjaxNewUser" &&

@@ -26,7 +26,8 @@ test("complete worker flow persists identity, loads dynamic credentials, synchro
   let invited = false,
     active = false,
     verified = false,
-    claimed = false;
+    claimed = false,
+    formAvailable = false;
   const request = async (_url, init) => {
     const b = JSON.parse(init.body);
     calls.push(b);
@@ -80,7 +81,14 @@ test("complete worker flow persists identity, loads dynamic credentials, synchro
         status: active ? "active" : invited ? "invited" : "absent",
         displayrUserId: "123",
       }),
-      invite: async () => {
+      invite: async (viewer, authorizeSubmit) => {
+        if (!formAvailable) throw Error("Fixture form unavailable");
+        assert.deepEqual(viewer, { ...credential, fullName: job.fullName });
+        assert.equal(job.stage, "queued");
+        assert(!permits.has("invite"));
+        assert.equal(await authorizeSubmit(), true);
+        assert.equal(job.stage, "invitation_pending");
+        assert(permits.has("invite"));
         assert(!invited);
         invited = true;
       },
@@ -99,7 +107,17 @@ test("complete worker flow persists identity, loads dynamic credentials, synchro
     },
   });
   await worker.tick();
+  assert.equal(job.stage, "queued");
+  assert(
+    !calls.some(
+      (c) => c.operation === "transition" || c.operation === "permit",
+    ),
+  );
+  assert.equal(claimed, false);
+  formAvailable = true;
+  await worker.tick();
   assert.equal(job.stage, "invitation_pending");
+  assert(invited);
   await worker.tick();
   assert.equal(job.stage, "ready");
   assert(verified);
