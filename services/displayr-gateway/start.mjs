@@ -2,7 +2,6 @@ import { createProvisioningWorker } from "./provisioning-worker.mjs";
 import { createProvisioningBrowser } from "./provisioning-browser.mjs";
 import { createWorkspaceGroupAdmin } from "./workspace-group-admin.mjs";
 import { createWorkspaceGroupWorker } from "./workspace-group-worker.mjs";
-import { inspectAuthenticatedWorkspaceGroupForm } from "./workspace-group-form-inspection.mjs";
 import { activateViewer } from "./activate-viewer.mjs";
 import { chromium } from "playwright";
 import {
@@ -195,23 +194,16 @@ try {
         });
         if (!response.ok) console.warn("[displayr-workspace-groups] Form inspection could not be collected");
       }
-      let inspectedCompanyPage = false;
       const adminAuthenticate = createBrowserAuthenticator({
         chromium,
         viewers: new Map([["administrator", { email, password }]]),
         executablePath: process.env.DISPLAYR_CHROMIUM_PATH,
         adminCompanyId: process.env.DISPLAYR_SYNC_COMPANY_ID,
-        inspectCompanyPage: async (session) => {
-          if (inspectedCompanyPage) return;
-          inspectedCompanyPage = true;
-          const report = await inspectAuthenticatedWorkspaceGroupForm(session);
-          await reportGroupFormInspection(report);
-        },
       });
       const adminBroker = createSessionBroker({
         authenticate: adminAuthenticate,
       });
-      void adminBroker.getCookies("administrator").then(async () => {
+      void (async () => {
         const browser = createWorkspaceGroupAdmin({
           chromium,
           authenticateAdmin: () => adminBroker.getCookies("administrator"),
@@ -237,7 +229,7 @@ try {
           }).catch(() => {});
         }).catch(() => {});
         await reportGroupFormInspection({ stage: "adapter", adapter });
-      }).catch(() =>
+      })().catch(() =>
         console.warn("[displayr-workspace-groups] Authenticated form inspection unavailable"),
       );
       provisioningBrowser = createProvisioningBrowser({

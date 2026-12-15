@@ -51,7 +51,7 @@ function isCompanyLogin(url, companyId) {
     redirects.length === 1 && isCompanyDirectory(new URL(redirects[0], origin), companyId);
 }
 
-export function createBrowserAuthenticator({ chromium, viewers, executablePath, adminCompanyId, inspectCompanyPage }) {
+export function createBrowserAuthenticator({ chromium, viewers, executablePath, adminCompanyId }) {
   const directory = adminCompanyId === undefined ? null : companyDirectoryUrl(adminCompanyId);
   return async (userId, companyAction) => {
     const credentials = viewers.get(userId);
@@ -68,7 +68,7 @@ export function createBrowserAuthenticator({ chromium, viewers, executablePath, 
     try {
       browser = await chromium.launch({ headless: true, ...(executablePath ? { executablePath } : {}) });
       stage = 'browser_context';
-      const context = await browser.newContext(companyAction || inspectCompanyPage ? { serviceWorkers: 'block' } : {});
+      const context = await browser.newContext(companyAction ? { serviceWorkers: 'block' } : {});
       page = await context.newPage();
       page.on('response', response => {
         const url = new URL(response.url());
@@ -115,9 +115,6 @@ export function createBrowserAuthenticator({ chromium, viewers, executablePath, 
         name: cookie.name, value: cookie.value, domain: cookie.domain, path: cookie.path, secure: cookie.secure,
         ...(cookie.expires > 0 ? { expires: cookie.expires * 1000 } : {}),
       }));
-      if (directory && inspectCompanyPage) {
-        await inspectCompanyPage({ page, context, companyId: adminCompanyId }).catch(() => {});
-      }
       return cookies;
     } catch (error) {
       if (stage === 'company_action') throw error;
