@@ -15,6 +15,11 @@ test('returns only structural metadata and makes no activation claim',()=>{
  assert.equal(report.companyId,company);assert.equal(report.recipientVerified,false);assert.equal(report.activated,false);
  assert.ok(!JSON.stringify(report).includes('11111111'));assert.ok(!JSON.stringify(report).includes('Synthetic'));
 });
+test('accepts the Files library destination scoped to the invited company', () => {
+ const invitation = fixture();
+ invitation.searchParams.set('redir', '/Files?company_id=123');
+ assert.equal(inspectDisplayrInvitationLink(invitation.href, company).companyId, company);
+});
 test('rejects alternate destinations, duplicate parameters, missing tokens and company mismatches',()=>{
  const mutations=[
   u=>u.hostname='attacker.example',u=>u.protocol='http:',u=>u.port='8443',u=>u.username='user',
@@ -24,6 +29,9 @@ test('rejects alternate destinations, duplicate parameters, missing tokens and c
   u=>u.searchParams.set('redir','https://app.displayr.com/MyReports?company_id=123'),
   u=>u.searchParams.set('redir','//attacker.example'),u=>u.searchParams.set('redir','/MyReports?company_id=999'),
   u=>u.searchParams.set('redir','/MyReports?company_id=123&next=other'),
+  u=>u.searchParams.set('redir','/Files?company_id=999'),
+  u=>u.searchParams.set('redir','/Files?company_id=123&company_id=999'),
+  u=>u.searchParams.set('redir','/Files'),
  ];
  for(const mutate of mutations){const u=fixture();mutate(u);assert.throws(()=>inspectDisplayrInvitationLink(u.href,company),{message:'Invalid Displayr invitation link'});}
  assert.throws(()=>inspectDisplayrInvitationLink(fixture().href,'999'));

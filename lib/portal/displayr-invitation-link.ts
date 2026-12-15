@@ -1,5 +1,6 @@
 const ORIGIN = "https://app.displayr.com";
 const PATH = "/SignUp/ConfirmEmail";
+const REPORT_LIBRARY_PATHS = ["/MyReports", "/Files"];
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const PARAMETERS = new Set([
   "iid",
@@ -12,7 +13,7 @@ const PARAMETERS = new Set([
 ]);
 
 type LinkFailure = "input" | "url" | "destination" | "unexpected_parameter" | "duplicate_parameter" |
-  "invitation_id" | "license_id" | "signup_id" | "analytics_id" | "admin_flag" | "redirect" | "files_redirect";
+  "invitation_id" | "license_id" | "signup_id" | "analytics_id" | "admin_flag" | "redirect";
 
 export class InvitationLinkError extends Error {
   readonly reason: LinkFailure;
@@ -64,9 +65,9 @@ export function inspectDisplayrInvitationLink(
   if (url.searchParams.get("signed_up_by_company_admin") !== "True")
     throw new InvitationLinkError("admin_flag");
   const redirect = url.searchParams.get("redir");
-  // Accept only the observed relative destination, never an arbitrary post-activation redirect.
-  if (redirect !== `/MyReports?company_id=${expectedCompanyId}`)
-    throw new InvitationLinkError(redirect === `/Files?company_id=${expectedCompanyId}` ? "files_redirect" : "redirect");
+  // Both Displayr library routes must stay within the invited company.
+  if (!REPORT_LIBRARY_PATHS.some((path) => redirect === `${path}?company_id=${expectedCompanyId}`))
+    throw new InvitationLinkError("redirect");
   return {
     origin: ORIGIN,
     path: PATH,
