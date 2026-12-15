@@ -174,7 +174,7 @@ try {
   if (process.env.DISPLAYR_PERMISSION_SYNC_ENABLED === "true") {
     const email = process.env.DISPLAYR_SYNC_ADMIN_EMAIL;
     const password = process.env.DISPLAYR_SYNC_ADMIN_PASSWORD;
-    let updateGroups, provisioningBrowser, workspaceGroups;
+    let updateGroups, provisioningBrowser, workspaceGroups, verifyGroupAdapter;
     if (email && password) {
       if (
         [...viewers.values()].some(
@@ -203,11 +203,15 @@ try {
       const adminBroker = createSessionBroker({
         authenticate: adminAuthenticate,
       });
-      void (async () => {
+      verifyGroupAdapter = async () => {
+        let scopeVerified = false;
         const browser = createWorkspaceGroupAdmin({
           chromium,
           authenticateAdmin: () => adminBroker.getCookies("administrator"),
-          withCompanySession: (action) => adminAuthenticate("administrator", action),
+          withCompanySession: (action) => adminAuthenticate("administrator", (session) => {
+            scopeVerified = true;
+            return action(session);
+          }),
           companyId: process.env.DISPLAYR_SYNC_COMPANY_ID,
           executablePath: process.env.DISPLAYR_CHROMIUM_PATH,
         });
@@ -228,10 +232,8 @@ try {
             },
           }).catch(() => {});
         }).catch(() => {});
-        await reportGroupFormInspection({ stage: "adapter", adapter });
-      })().catch(() =>
-        console.warn("[displayr-workspace-groups] Authenticated form inspection unavailable"),
-      );
+        await reportGroupFormInspection({ stage: "adapter", adapter, directory: { scopeVerified } });
+      };
       provisioningBrowser = createProvisioningBrowser({
         chromium,
         authenticateAdmin: () => adminBroker.getCookies("administrator"),
@@ -331,6 +333,13 @@ try {
         if (workspaceGroups) {
           await workspaceGroups.tick().catch(() =>
             console.warn("[displayr-workspace-groups] synchronization unavailable"),
+          );
+        }
+        if (verifyGroupAdapter) {
+          const verify = verifyGroupAdapter;
+          verifyGroupAdapter = null;
+          await verify().catch(() =>
+            console.warn("[displayr-workspace-groups] Authenticated form inspection unavailable"),
           );
         }
       } finally {
