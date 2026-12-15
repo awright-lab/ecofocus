@@ -6,14 +6,23 @@ export type GmailPart = {
   parts?: GmailPart[];
   headers?: { name: string; value: string }[];
 };
+
+type InvitationVerificationFailure = "message_fields" | "sender_authentication" | "message_body" | "invitation_link" | "invitation_link_count";
+
+export class InvitationVerificationError extends Error {
+  readonly reason: InvitationVerificationFailure;
+
+  constructor(reason: InvitationVerificationFailure) {
+    super("Invitation verification failed");
+    this.reason = reason;
+  }
+}
+
 export function extractVerifiedInvitation(
   message: { internalDate?: string; payload?: GmailPart },
   expected: { email: string; companyId: string; since: Date },
   now = Date.now(),
 ) {
-  const reject = (): never => {
-    throw Error("Invitation verification failed");
-  };
   const headers = message.payload?.headers || [];
   const values = (name: string) =>
     headers.filter((h) => h.name.toLowerCase() === name).map((h) => h.value);
@@ -38,7 +47,7 @@ export function extractVerifiedInvitation(
     !addresses(single("to")).includes(expected.email) ||
     !/invit/i.test(single("subject"))
   )
-    reject();
+    throw new InvitationVerificationError("message_fields");
   const auth = values("authentication-results")[0] || "";
   if (
     !/^mx\.google\.com\s*;/i.test(auth) ||
@@ -47,21 +56,21 @@ export function extractVerifiedInvitation(
     ) ||
     !/\bdmarc=pass\b[^;]*\bheader\.from=displayr\.com(?=[\s;]|$)/i.test(auth)
   )
-    reject();
+    throw new InvitationVerificationError("sender_authentication");
   const text: string[] = [];
   let bytes = 0,
     parts = 0;
   const visit = (part: GmailPart, depth: number) => {
-    if (depth > 10 || ++parts > 100) reject();
+    if (depth > 10 || ++parts > 100) throw new InvitationVerificationError("message_body");
     if (part.filename) return;
     if (
       part.body?.data &&
       ["text/plain", "text/html"].includes(part.mimeType || "")
     ) {
-      if (part.body.data.length > 1_000_000) reject();
+      if (part.body.data.length > 1_000_000) throw new InvitationVerificationError("message_body");
       const body = Buffer.from(part.body.data, "base64url");
       bytes += body.length;
-      if (bytes > 1_000_000) reject();
+      if (bytes > 1_000_000) throw new InvitationVerificationError("message_body");
       text.push(body.toString("utf8").replace(/&amp;/g, "&"));
     }
     for (const child of part.parts || []) visit(child, depth + 1);
@@ -76,9 +85,9 @@ export function extractVerifiedInvitation(
         inspectDisplayrInvitationLink(match[0], expected.companyId);
         links.add(new URL(match[0]).href);
       } catch {
-        reject();
+        throw new InvitationVerificationError("invitation_link");
       }
     }
-  if (links.size !== 1) reject();
+  if (links.size !== 1) throw new InvitationVerificationError("invitation_link_count");
   return [...links][0];
 }

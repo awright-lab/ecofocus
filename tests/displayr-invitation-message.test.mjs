@@ -64,5 +64,11 @@ test("wrong identity, stale mail, untrusted authentication and ambiguous links a
       { ...expected, companyId: "123" },
       Date.parse("2026-09-30"),
     ),
+    { message: "Invitation verification failed", reason: "invitation_link" },
   );
+  const unverified = fixture();
+  unverified.payload.headers[3].value = "mx.google.com; dkim=fail; dmarc=fail";
+  assert.throws(() => extractVerifiedInvitation(unverified, expected), {
+    message: "Invitation verification failed", reason: "sender_authentication",
+  });
 });

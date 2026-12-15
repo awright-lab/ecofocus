@@ -13,6 +13,8 @@ import {
 } from "@/lib/portal/displayr-permission-store";
 import { permissionStatus } from "@/lib/portal/displayr-permissions";
 import { getProvisioningMailboxReader } from "@/lib/portal/displayr-mailbox-reader";
+import { MailboxReadError } from "@/lib/portal/displayr-gmail";
+import { InvitationVerificationError } from "@/lib/portal/displayr-invitation-message";
 import {
   invitationRepairReason,
   invitationRepairWindowMs,
@@ -230,6 +232,10 @@ export async function POST(req: NextRequest) {
     const rpc = async (name: string, extra: Record<string, unknown> = {}) => {
       const result = await db.rpc(name, { ...args, ...extra });
       if (result.error) throw Error();
+      if (result.data === true && name === "portal_displayr_advance_provisioning" &&
+        extra.p_stage === "ready" && row.recovery_requested_at && row.recovery_invite_attempted_at) {
+        console.info("[displayr-provisioning] recovered viewer access verified");
+      }
       return json({ accepted: result.data === true });
     };
     if (body.operation === "release")
@@ -363,23 +369,35 @@ export async function POST(req: NextRequest) {
     if (body.operation === "invitation") {
       if (row.stage !== "invitation_pending")
         return json({ error: "Invalid stage" }, 409);
-      const mailbox = await getProvisioningMailboxReader(),
-        since = new Date(row.created_at);
-      const found = await mailbox.findInvitationCandidates(body.userId, since);
-      if (!found.complete || found.candidates.length > 1)
-        return json({ status: "ambiguous" });
-      if (!found.candidates.length) return json({ status: "none" });
-      const companyId = process.env.DISPLAYR_SYNC_COMPANY_ID || "";
-      const link = await mailbox.readVerifiedInvitation(
-        found.candidates[0].messageId,
-        body.userId,
-        since,
-        companyId,
-      );
-      if (parseInvitationRepair(row.reason)?.stage === "attempted") {
-        console.info("[displayr-provisioning] repaired invitation found in provisioning mailbox");
+      const repairAttempted = parseInvitationRepair(row.reason)?.stage === "attempted";
+      let step = "connection";
+      try {
+        const mailbox = await getProvisioningMailboxReader();
+        const since = new Date(row.created_at);
+        step = "search";
+        const found = await mailbox.findInvitationCandidates(body.userId, since);
+        if (!found.complete || found.candidates.length > 1)
+          return json({ status: "ambiguous" });
+        if (!found.candidates.length) return json({ status: "none" });
+        step = "verification";
+        const link = await mailbox.readVerifiedInvitation(
+          found.candidates[0].messageId,
+          body.userId,
+          since,
+          process.env.DISPLAYR_SYNC_COMPANY_ID || "",
+        );
+        if (repairAttempted) {
+          console.info("[displayr-provisioning] repaired invitation found in provisioning mailbox");
+        }
+        return json({ status: "verified", link });
+      } catch (error) {
+        if (repairAttempted) {
+          const reason = error instanceof MailboxReadError || error instanceof InvitationVerificationError
+            ? error.reason : "unavailable";
+          console.warn("[displayr-provisioning] repaired invitation mailbox check failed " + JSON.stringify({ step, reason }));
+        }
+        throw error;
       }
-      return json({ status: "verified", link });
     }
     if (body.operation === "transition") {
       const reasons = new Set([
