@@ -107,6 +107,9 @@ export async function POST(req: NextRequest) {
               invitationRetryRequested:
                 row.reason === "invitation_retry_requested" ||
                 row.reason === "invitation_trace_requested",
+              inspectInvitationForm:
+                row.stage === "invitation_pending" &&
+                row.reason === "invitation_trace_attempted",
               credential: openProvisioningCredential(row),
             },
           });

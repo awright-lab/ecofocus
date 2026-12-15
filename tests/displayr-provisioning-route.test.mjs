@@ -283,10 +283,10 @@ test("provisioning requires a private worker, current lease, eligibility and per
           displayr_user_id: null,
         });
         f.fixtureCredential = { email: f.row.email, password: "fixture-only" };
-        const { job } = await (
-          await call({ operation: "claim", existingUserIds: [] })
-        ).json();
+        const claim = { operation: "claim", existingUserIds: [] };
+        const { job } = await (await call(claim)).json();
         assert.equal(job.invitationRetryRequested, true);
+        assert.equal(job.inspectInvitationForm, false);
         assert.equal(job.createdAt, timestamps.created_at);
         f.calls.length = 0;
         f.retryPermitResult = { data: false };
@@ -329,6 +329,13 @@ test("provisioning requires a private worker, current lease, eligibility and per
         for (const [key, value] of Object.entries(timestamps)) {
           assert.equal(f.row[key], value);
         }
+        const spent = await (await call(claim)).json();
+        assert.equal(spent.job.invitationRetryRequested, false);
+        assert.equal(spent.job.inspectInvitationForm, true);
+
+        f.row.stage = "activation_pending";
+        const activation = await (await call(claim)).json();
+        assert.equal(activation.job.inspectInvitationForm, false);
       },
     );
   } finally {
