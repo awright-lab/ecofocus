@@ -133,13 +133,20 @@ test("complete worker flow persists identity, loads dynamic credentials, synchro
     1,
   );
 });
-test("a spent traced invitation is inspected once after the mailbox check", async (t) => {
+test("a spent traced invitation is inspected once and its report is retried with the current lease", async (t) => {
   const info = t.mock.method(console, "info", () => {});
+  const warn = t.mock.method(console, "warn", () => {});
   const events = [];
+  const collectedRequests = [];
+  const leaseIds = [
+    "fixture-lease-first",
+    "fixture-lease-second",
+    "fixture-lease-third",
+  ];
+  let claimCount = 0;
   const job = {
     userId: "fixture-viewer",
     fullName: "Fixture Viewer",
-    leaseId: "fixture-lease",
     createdAt: "2026-09-29",
     stage: "invitation_pending",
     invitationAttempted: true,
@@ -148,6 +155,8 @@ test("a spent traced invitation is inspected once after the mailbox check", asyn
     credential: { email: "fixture@example.org", password: "fixture-password" },
   };
   const diagnostic = {
+    stage: "captured",
+    directoryStatus: "absent",
     encoding: "form",
     bodyParsed: true,
     companyMatches: true,
@@ -171,17 +180,28 @@ test("a spent traced invitation is inspected once after the mailbox check", asyn
     broker: { invalidate: () => {} },
     companyId: "984256",
     send: async (_url, { body }) => {
-      const { operation } = JSON.parse(body);
+      const request = JSON.parse(body);
+      const { operation } = request;
       events.push(operation);
       switch (operation) {
         case "credentials":
           return Response.json({ records: [] });
         case "claim":
-          return Response.json({ job });
+          return Response.json({
+            job: { ...job, leaseId: leaseIds[claimCount++] },
+          });
         case "eligible":
           return Response.json({ eligible: true });
         case "invitation":
           return Response.json({ status: "none" });
+        case "invitation_inspection":
+          collectedRequests.push(request);
+          return collectedRequests.length === 1
+            ? Response.json(
+                { error: "private collector details" },
+                { status: 503 },
+              )
+            : Response.json({ accepted: true });
         case "release":
           return Response.json({ accepted: true });
         default:
@@ -206,12 +226,20 @@ test("a spent traced invitation is inspected once after the mailbox check", asyn
 
   assert.deepEqual(await worker.tick(), { status: "waiting" });
   assert.deepEqual(await worker.tick(), { status: "waiting" });
+  assert.deepEqual(await worker.tick(), { status: "waiting" });
   assert.deepEqual(events, [
     "credentials",
     "claim",
     "eligible",
     "invitation",
     "inspect",
+    "invitation_inspection",
+    "release",
+    "credentials",
+    "claim",
+    "eligible",
+    "invitation",
+    "invitation_inspection",
     "release",
     "credentials",
     "claim",
@@ -220,8 +248,26 @@ test("a spent traced invitation is inspected once after the mailbox check", asyn
     "release",
   ]);
   assert.deepEqual(
+    collectedRequests,
+    leaseIds.slice(0, 2).map((leaseId) => ({
+      operation: "invitation_inspection",
+      userId: job.userId,
+      leaseId,
+      report: diagnostic,
+    })),
+  );
+  assert.deepEqual(
     info.mock.calls.map((call) => call.arguments),
-    [["[displayr-provisioning] invitation form inspected", JSON.stringify(diagnostic)]],
+    [
+      [
+        "[displayr-provisioning] invitation form inspected",
+        JSON.stringify(diagnostic),
+      ],
+    ],
+  );
+  assert.deepEqual(
+    warn.mock.calls.map((call) => call.arguments),
+    [["[displayr-provisioning] invitation form inspection report unavailable"]],
   );
 });
 test("a failed credential refresh preserves working identities and does not claim a job", async () => {

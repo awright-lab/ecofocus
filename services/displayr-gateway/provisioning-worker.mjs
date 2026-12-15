@@ -27,7 +27,7 @@ export function createProvisioningWorker({
     throw Error("Invalid provisioning configuration");
   const legacyIds = [...viewers.keys()],
     managedIds = new Set();
-  const inspectedInvitationForms = new Set();
+  const invitationInspections = new Map();
   let running = false;
   async function request(body) {
     const response = await send(url, {
@@ -132,21 +132,32 @@ export function createProvisioningWorker({
         if (
           result.status === "waiting" &&
           invitationMissing &&
-          job.inspectInvitationForm === true &&
-          !inspectedInvitationForms.has(job.userId)
+          job.inspectInvitationForm === true
         ) {
-          inspectedInvitationForms.add(job.userId);
-          try {
+          if (!invitationInspections.has(job.userId)) {
             const diagnostic = await browser.inspectInvitationSubmission({
               email: job.credential.email,
               fullName: job.fullName,
-            });
-            console.info(
-              "[displayr-provisioning] invitation form inspected",
-              JSON.stringify(diagnostic),
-            );
-          } catch {
-            console.warn("[displayr-provisioning] invitation form inspection unavailable");
+            }).catch(() => null);
+            invitationInspections.set(job.userId, { diagnostic, reported: false });
+            if (diagnostic) {
+              console.info(
+                "[displayr-provisioning] invitation form inspected",
+                JSON.stringify(diagnostic),
+              );
+            } else {
+              console.warn("[displayr-provisioning] invitation form inspection unavailable");
+            }
+          }
+          const inspection = invitationInspections.get(job.userId);
+          if (inspection.diagnostic && !inspection.reported) {
+            const collection = await call("invitation_inspection", {
+              report: inspection.diagnostic,
+            }).catch(() => null);
+            inspection.reported = collection?.accepted === true;
+            if (!inspection.reported) {
+              console.warn("[displayr-provisioning] invitation form inspection report unavailable");
+            }
           }
         }
         return { status: result.status };

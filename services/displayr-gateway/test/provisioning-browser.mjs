@@ -16,6 +16,7 @@ function fixture(
   formHtml = form(),
   {
     responseTimeout,
+    requestTimeout,
     respondToPost = (route) => route.fulfill({ status: 200, body: "Saved" }),
     saveError,
   } = {},
@@ -33,7 +34,7 @@ function fixture(
       browser.newContext = async (options) => {
         const context = await newContext(options),
           route = context.route.bind(context);
-        if (responseTimeout || saveError) {
+        if (responseTimeout || requestTimeout || saveError) {
           const newPage = context.newPage.bind(context);
           context.newPage = async () => {
             const page = await newPage();
@@ -41,6 +42,11 @@ function fixture(
               const waitForResponse = page.waitForResponse.bind(page);
               page.waitForResponse = (predicate) =>
                 waitForResponse(predicate, { timeout: responseTimeout });
+            }
+            if (requestTimeout) {
+              const waitForRequest = page.waitForRequest.bind(page);
+              page.waitForRequest = (predicate) =>
+                waitForRequest(predicate, { timeout: requestTimeout });
             }
             if (saveError) {
               const locate = page.locator.bind(page);
@@ -320,6 +326,8 @@ test("an invitation form inspection captures field presence and blocks the POST"
     await f.adapter.inspectInvitationSubmission({ email, fullName: "Fixture viewer" }),
     {
       encoding: "form",
+      stage: "captured",
+      directoryStatus: "absent",
       bodyParsed: true,
       companyMatches: true,
       emailMatches: true,
@@ -336,5 +344,23 @@ test("an invitation form inspection captures field presence and blocks the POST"
     },
   );
   assert.equal(f.postAttempts(), 1);
+  assert.equal(f.writes(), 0);
+});
+
+test("form inspection retains the prepared fields when Save emits no request", async () => {
+  const blockedForm = `${form()}<script>
+    document.querySelector("form").addEventListener("submit", event => event.preventDefault());
+  </script>`;
+  const f = fixture(directory(), blockedForm, { requestTimeout: 800 });
+  const report = await f.adapter.inspectInvitationSubmission({
+    email,
+    fullName: "Fixture viewer",
+  });
+  assert.equal(report.stage, "save_capture");
+  assert.equal(report.directoryStatus, "absent");
+  assert.equal(report.emailMatches, true);
+  assert.equal(report.groupFieldPresent, false);
+  assert.equal(report.initialGroupCount, 2);
+  assert.equal(f.postAttempts(), 0);
   assert.equal(f.writes(), 0);
 });

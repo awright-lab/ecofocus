@@ -121,9 +121,18 @@ export function createProvisioningBrowser({
     }
   }
   async function openInvitationForm(page) {
-    await page.goto(`${origin}/User?company_id=${companyId}`, {
+    const formUrl = `${origin}/User?company_id=${companyId}`;
+    const response = await page.goto(formUrl, {
       waitUntil: "domcontentloaded",
     });
+    const landing = new URL(page.url());
+    const companyIds = landing.searchParams.getAll("company_id");
+    if (
+      !response?.ok() || landing.origin !== origin || landing.pathname !== "/User" ||
+      companyIds.length !== 1 || companyIds[0] !== companyId
+    ) {
+      throw Error("Invitation form unavailable");
+    }
     await page.locator("#btnSave").waitFor({ state: "visible" });
   }
 
@@ -140,32 +149,82 @@ export function createProvisioningBrowser({
   return {
     inspect: (email) =>
       withAdmin((page) => inspectCompanyDirectory(page, { companyId, email })),
-    inspectInvitationSubmission: (details) =>
-      withAdmin(async (page, arm) => {
-        await openInvitationForm(page);
-        const group = await page.locator("#cboGroupMembershipSelect").evaluate((select) => ({
-          groupRequired: select.required,
-          initialGroupCount: select.selectedOptions.length,
-        }));
-        const csrfCookiePresent = (await page.context().cookies(origin + "/User/AjaxNewUser"))
-          .some((cookie) => csrfName.test(cookie.name));
-        await prepareInvitation(page, details);
-        const captured = Promise.withResolvers();
-        // This branch always aborts the invitation POST at the browser boundary.
-        arm({
-          inspect: async (request) => captured.resolve(await inspectInvitationRequest(
-            request, { companyId, email: details.email },
-          ).catch(() => null)),
+    async inspectInvitationSubmission(details) {
+      const report = { stage: "administrator_browser" };
+      try {
+        return await withAdmin(async (page, arm) => {
+          report.stage = "directory";
+          const { status } = await inspectCompanyDirectory(page, {
+            companyId,
+            email: details.email,
+          });
+          report.directoryStatus = status;
+          if (status !== "absent") return report;
+
+          report.stage = "open_form";
+          await openInvitationForm(page);
+          const group = await page.locator("#cboGroupMembershipSelect").evaluate((select) => ({
+            groupRequired: select.required,
+            initialGroupCount: select.selectedOptions.length,
+          }));
+          Object.assign(report, group);
+          report.csrfCookiePresent = (await page.context().cookies(origin + "/User/AjaxNewUser"))
+            .some((cookie) => csrfName.test(cookie.name));
+
+          report.stage = "prepare_form";
+          await prepareInvitation(page, details);
+          report.stage = "form_snapshot";
+          const snapshot = await page.locator("#txtEmail").evaluate((input, expected) => {
+            const fields = new FormData(input.form);
+            const hasValue = (name) => fields.getAll(name)
+              .some((value) => typeof value === "string" && value.trim());
+            const matches = (name, value) => {
+              const values = fields.getAll(name);
+              return values.length === 1 && values[0] === value;
+            };
+            return {
+              companyMatches: matches("company_id", expected.companyId),
+              emailMatches: matches("txtEmail", expected.email),
+              namePresent: hasValue("txtName"),
+              userTypePresent: hasValue("cboUserType"),
+              groupFieldPresent: fields.has("cboGroupMembership"),
+              groupCount: fields.getAll("cboGroupMembership").length,
+              csrfFieldPresent: Array.from(fields.keys()).some(
+                (key) => /[cx]srf|anti.?forgery|verificationtoken/i.test(key) && hasValue(key),
+              ),
+            };
+          }, { companyId, email: details.email });
+          Object.assign(report, snapshot);
+
+          report.stage = "save_capture";
+          const captured = Promise.withResolvers();
+          // This branch always aborts the invitation POST at the browser boundary.
+          arm({
+            inspect: async (request) => captured.resolve(await inspectInvitationRequest(
+              request, { companyId, email: details.email },
+            ).catch(() => null)),
+          });
+          const [request] = await Promise.allSettled([
+            page.waitForRequest(isInvitationRequest),
+            page.locator("#btnSave").click({ noWaitAfter: true }),
+          ]);
+          if (request.status === "rejected") return report;
+          let timer;
+          const deadline = new Promise((resolve) => {
+            timer = setTimeout(() => resolve(null), 2500);
+            timer.unref();
+          });
+          try {
+            const shape = await Promise.race([captured.promise, deadline]);
+            return shape ? { ...report, ...shape, stage: "captured" } : report;
+          } finally {
+            clearTimeout(timer);
+          }
         });
-        const [request] = await Promise.allSettled([
-          page.waitForRequest(isInvitationRequest),
-          page.locator("#btnSave").click({ noWaitAfter: true }),
-        ]);
-        if (request.status === "rejected") throw Error("Invitation request unavailable");
-        const shape = await captured.promise;
-        if (!shape) throw Error("Invitation request inspection unavailable");
-        return { ...shape, ...group, csrfCookiePresent };
-      }),
+      } catch {
+        return report;
+      }
+    },
     invite: ({ email, fullName }, authorizeSubmission) =>
       withAdmin(async (page, arm, submission) => {
         // Recheck just before creation; never reuse a stale absent result.
