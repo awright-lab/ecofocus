@@ -31,33 +31,19 @@ function staticResponseType(request, url) {
   return media[1];
 }
 
-function displayrFormAssetType(request, url, assets) {
+function displayrFormAssetType(request, url) {
   const type = request.resourceType();
   if (request.method() !== "GET" || !["script", "stylesheet"].includes(type) ||
-    url.protocol !== "https:" || url.port || url.username || url.password) return null;
-  if (!/^(?:[a-z0-9-]+\.)+displayr\.com$/i.test(url.hostname) && !assets.urls.has(url.href) &&
-    !(assets.origins.has(url.origin) && staticMedia[type][0].test(url.pathname))) return null;
+    url.protocol !== "https:" || url.port || url.username || url.password ||
+    !/^(?:[a-z0-9-]+\.)+displayr\.com$/i.test(url.hostname)) return null;
   return staticMedia[type][1];
 }
 
-async function declaredFormAssets(page, context, formUrl) {
-  const response = await context.request.get(formUrl, { maxRedirects: 0, timeout });
-  if (!response.ok() || response.url() !== formUrl || !/^text\/html\b/i.test(response.headers()["content-type"] ?? "")) return [];
-  const html = await response.text();
-  if (html.length > 2_000_000) return [];
-  return page.evaluate(({ html, formUrl }) => {
-    const parsed = new DOMParser().parseFromString(html, "text/html");
-    const staticElements = parsed.querySelectorAll('script[src], link[rel="stylesheet"][href], link[rel="modulepreload"][href], link[rel="preload"][as="script"][href]');
-    return [...staticElements].flatMap((element) => {
-      try {
-        const url = new URL(element.getAttribute("src") || element.getAttribute("href"), formUrl);
-        return url.protocol === "https:" && !url.port && !url.username && !url.password &&
-          /^(?:[a-z0-9-]+\.)+[a-z][a-z0-9-]+$/i.test(url.hostname) &&
-          !/\.(?:localhost|local|internal|test|example|invalid)$/i.test(url.hostname) && url.href.length <= 1500
-          ? [url.href] : [];
-      } catch { return []; }
-    }).slice(0, 100);
-  }, { html, formUrl });
+function isPublicFormScript(request, url) {
+  return request.method() === "GET" && ["script", "stylesheet"].includes(request.resourceType()) &&
+    url.protocol === "https:" && !url.port && !url.username && !url.password &&
+    /^(?:[a-z0-9-]+\.)+[a-z][a-z0-9-]+$/i.test(url.hostname) &&
+    !/\.(?:localhost|local|internal|test|example|invalid)$/i.test(url.hostname);
 }
 
 function routeShape(url) {
@@ -225,7 +211,6 @@ async function inspectGroupPage({ page, context, companyId, fromAuthenticatedDir
     let assetCount = 0;
     let blockedScripts = 0;
     let blockedReads = 0;
-    const declaredAssets = { urls: new Set(), origins: new Set() };
     await context.route("**/*", async (route) => {
       const request = route.request();
       try {
@@ -247,8 +232,15 @@ async function inspectGroupPage({ page, context, companyId, fromAuthenticatedDir
           (url.href === directoryUrl ? directory : form).httpStatus = response.status();
           if (response.ok()) return await route.fulfill({ response });
         } else if (assetCount < 80) {
+          if (fromAuthenticatedDirectory && report.stage === "form_get" && request.frame() === page.mainFrame() &&
+            isPublicFormScript(request, url)) {
+            assetCount++;
+            if (url.origin === origin) return await route.continue();
+            const headers = { ...request.headers(), cookie: "", authorization: "", referer: origin };
+            return await route.continue({ headers });
+          }
           const knownAsset = staticResponseType(request, url);
-          const media = knownAsset ?? (report.stage === "form_get" ? displayrFormAssetType(request, url, declaredAssets) : null);
+          const media = knownAsset ?? (report.stage === "form_get" ? displayrFormAssetType(request, url) : null);
           if (media) {
             assetCount++;
             if (knownAsset && fromAuthenticatedDirectory && url.origin === origin) return await route.continue();
@@ -288,11 +280,6 @@ async function inspectGroupPage({ page, context, companyId, fromAuthenticatedDir
       const create = page.getByRole("link", { name: /^(?:\+\s*)?new (?:user )?group$/i }).filter({ visible: true });
       if (await create.count() !== 1 || !await create.evaluate((link, expected) => link.href === expected && !link.download, formUrl)) return report;
       await create.evaluate((link) => { if (link.target) link.target = "_self"; });
-      const assetUrls = await declaredFormAssets(page, context, formUrl).catch(() => []);
-      for (const assetUrl of assetUrls) {
-        declaredAssets.urls.add(assetUrl);
-        declaredAssets.origins.add(new URL(assetUrl).origin);
-      }
       const observedResponse = page.waitForResponse((candidate) =>
         candidate.url() === formUrl && candidate.request().isNavigationRequest(), { timeout },
       ).catch(() => null);
