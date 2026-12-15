@@ -14,6 +14,23 @@ function json(body: unknown, status = 200) {
   return NextResponse.json(body, { status, headers: noStore });
 }
 
+function readFormStructure(value: unknown) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const input = value as Record<string, unknown>;
+  const structure: Record<string, number | boolean> = {};
+  for (const key of ["forms", "controls", "visibleControls", "iframes", "blockedScripts", "blockedReads"]) {
+    const count = input[key];
+    if (typeof count === "number" && Number.isInteger(count) && count >= 0 && count <= 1000) {
+      structure[key] = count;
+    }
+  }
+  for (const key of ["titleHasGroup", "bodyHasGroup", "accessDenied", "bodyHasLogin"]) {
+    const flag = input[key];
+    if (typeof flag === "boolean") structure[key] = flag;
+  }
+  return structure;
+}
+
 function readGroupFormInspection(report: any) {
   const stages = ["browser", "directory", "form_get", "form", "submit"];
   if (!report || !stages.includes(report.stage)) return null;
@@ -59,6 +76,7 @@ function readGroupFormInspection(report: any) {
       savePresent: form.savePresent === true,
       method: ["get", "post", "dialog", "none", "other"].includes(form.method) ? form.method : "other",
       action: route(form.action),
+      structure: readFormStructure(form.structure),
       fields,
     } : null,
     submit: submission ? {
