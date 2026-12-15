@@ -108,7 +108,27 @@ async function inspectDirectory(page, companyId) {
   }, { origin, companyId, groupIdKey: groupIdKey.source });
   const editRoutes = [...new Map(links.filter(({ edit }) => edit).map(({ path, parameterNames }) => [parameterNames.join(), { path, parameterNames }])).values()].slice(0, 4);
   const create = links.filter(({ edit }) => !edit);
-  return { editRoutes, newGroupRoute: create.length === 1 ? { path: create[0].path, parameterNames: create[0].parameterNames } : null };
+  const layout = await page.locator('a[href*="group_id="]').evaluateAll((nodes, { origin, companyId }) => {
+    const tables = new Set();
+    const defaultNames = new Set(["administrators", "create/edit documents", "view documents"]);
+    const matchedDefaultNames = new Set();
+    for (const node of nodes) {
+      const url = new URL(node.href);
+      if (!node.getClientRects().length || url.origin !== origin || url.pathname !== "/Group" ||
+        url.searchParams.get("company_id") !== companyId) continue;
+      const table = node.closest("table");
+      if (table) tables.add(table);
+      const name = (node.textContent || "").toLowerCase().trim();
+      if (defaultNames.has(name)) matchedDefaultNames.add(name);
+    }
+    return {
+      groupTables: tables.size,
+      nameHeaderPresent: [...tables].some((table) => [...table.querySelectorAll("th")].some((header) => header.textContent.trim().toLowerCase() === "name")),
+      builtIns: matchedDefaultNames.size,
+      filterPresent: [...tables].some((table) => [...(table.parentElement?.querySelectorAll('input[type="search"], .dt-paging, .dataTables_paginate, .pagination') ?? [])].some((control) => control.getClientRects().length)),
+    };
+  }, { origin, companyId });
+  return { editRoutes, newGroupRoute: create.length === 1 ? { path: create[0].path, parameterNames: create[0].parameterNames } : null, layout };
 }
 
 async function inspectPilotReadback(page, context, companyId) {
@@ -346,12 +366,15 @@ async function inspectGroupPage({ page, context, companyId, fromAuthenticatedDir
       const explore = fields.nth(draft.explore);
       await explore.evaluate((checkbox) => { if (!checkbox.checked) checkbox.click(); });
       form.exploreChecked = await explore.isChecked();
-      const save = page.locator('button,input[type="submit"],input[type="button"],a,[role="button"]').nth(saveIndex);
+      const knownSave = page.locator('#group-form button[data-testid="group-save-button"]');
+      const save = await knownSave.count() === 1
+        ? knownSave
+        : page.locator('button,input[type="submit"],input[type="button"],a,[role="button"]').nth(saveIndex);
       form.saveEnabled = await save.isEnabled();
       if (!form.exploreChecked) return report;
       capture = true;
       const waited = new Promise((resolve) => { waitTimer = setTimeout(resolve, timeout); });
-      await Promise.all([save.click({ timeout }).catch(() => {}), Promise.race([observed.promise, waited])]);
+      await Promise.all([save.evaluate((button) => button.click()).catch(() => {}), Promise.race([observed.promise, waited])]);
       if (report.submit) report.stage = "submit";
     }
   } catch {

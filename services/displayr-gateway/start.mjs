@@ -215,18 +215,19 @@ try {
         const browser = createWorkspaceGroupAdmin({
           chromium,
           authenticateAdmin: () => adminBroker.getCookies("administrator"),
+          withCompanySession: (action) => adminAuthenticate("administrator", action),
           companyId: process.env.DISPLAYR_SYNC_COMPANY_ID,
           executablePath: process.env.DISPLAYR_CHROMIUM_PATH,
         });
         const adapter = { directoryAvailable: false, groupReadbackVerified: false, checkedSubmissionMatched: false };
-        const groups = await browser.listGroups().catch(() => null);
-        adapter.directoryAvailable = Boolean(groups);
-        const sample = groups?.find(({ name }) =>
-          !/^(?:administrators|create\/edit documents|view documents)$/i.test(name.trim()),
-        );
-        if (sample) adapter.groupReadbackVerified = Boolean(await browser.readGroup(sample.id).catch(() => null));
-        if (groups) {
-          await browser.createGroup({
+        await browser.withJob(async (job) => {
+          const groups = await job.listGroups();
+          adapter.directoryAvailable = true;
+          const sample = groups.find(({ name }) =>
+            !/^(?:administrators|create\/edit documents|view documents)$/i.test(name.trim()),
+          );
+          if (sample) adapter.groupReadbackVerified = Boolean(await job.readGroup(sample.id).catch(() => null));
+          await job.createGroup({
             name: "EcoFocus form inspection example",
             notes: "EcoFocus portal workspace group d1d59622-9ef1-4c04-a4b4-e2bc5070d25a",
             authorizeSubmission: async () => {
@@ -234,7 +235,7 @@ try {
               return false;
             },
           }).catch(() => {});
-        }
+        }).catch(() => {});
         await reportGroupFormInspection({ stage: "adapter", adapter });
       }).catch(() =>
         console.warn("[displayr-workspace-groups] Authenticated form inspection unavailable"),
@@ -258,6 +259,7 @@ try {
           const browser = createWorkspaceGroupAdmin({
             chromium,
             authenticateAdmin: () => adminBroker.getCookies("administrator"),
+            withCompanySession: (action) => adminAuthenticate("administrator", action),
             companyId,
             executablePath: process.env.DISPLAYR_CHROMIUM_PATH,
             contract: JSON.parse(groupFormContract),
