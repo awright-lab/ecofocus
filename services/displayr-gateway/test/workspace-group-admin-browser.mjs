@@ -36,13 +36,21 @@ const contract = {
   },
 };
 
-function fixture({ changeNameOnSubmit = false, clearExploreOnSubmit = false, extraField = false, missingEditMembers = false } = {}) {
+function fixture({
+  changeNameOnSubmit = false,
+  clearExploreOnSubmit = false,
+  extraField = false,
+  createMembers = 0,
+  withoutMemberSelectors = false,
+  membershipResponse = "valid",
+} = {}) {
   const groups = [
     { id: "1", name: "Administrators", notes: "", exploreEnabled: true, membersCount: 1 },
     { id: "2", name: "Create/Edit Documents", notes: "", exploreEnabled: false, membersCount: 0 },
     { id: "3", name: "View Documents", notes: "", exploreEnabled: false, membersCount: 0 },
   ];
   const writes = [];
+  const reads = [];
   const expires = Math.floor(Date.now() / 1000) * 1000 + 120_000;
 
   function directory() {
@@ -56,20 +64,20 @@ function fixture({ changeNameOnSubmit = false, clearExploreOnSubmit = false, ext
     <a href="${groupPath}?company_id=${companyId}">+ New User Group</a>`;
   }
 
-  function form(group) {
-    return `${group ? "" : "<h1>New User Group</h1>"}<form method="post" action="${createPath}">
+  function form() {
+    return `<h1>New User Group</h1><form method="post" action="${createPath}">
       <input id="company" name="fixtureCompany" type="hidden" value="${companyId}">
       <label for="name">Group</label>
-      <input id="name" name="fixtureName" value="${group?.name ?? ""}">
+      <input id="name" name="fixtureName">
       <label for="notes">Notes</label>
-      <textarea id="notes" name="fixtureNotes">${group?.notes ?? ""}</textarea>
-      <input id="explore" name="fixtureExplore" type="checkbox" ${group?.exploreEnabled ? "checked" : ""}>
+      <textarea id="notes" name="fixtureNotes"></textarea>
+      <input id="explore" name="fixtureExplore" type="checkbox">
       <label for="explore">Users in this group can Explore</label>
       <input name="fixtureToken" type="hidden" value="token">
       ${extraField ? '<input name="unexpected" type="hidden" value="x">' : ""}
       <button id="save" type="submit">Save</button>
     </form>
-    ${group && !missingEditMembers ? `<section id="members">${'<div class="member">fixture</div>'.repeat(group.membersCount)}</section>` : ""}
+    ${createMembers ? `<section id="members">${'<div class="member">fixture</div>'.repeat(createMembers)}</section>` : ""}
     ${changeNameOnSubmit
       ? '<script>document.querySelector("form").onsubmit = () => { document.querySelector("#name").value = "Unexpected name"; };</script>'
       : ""}
@@ -88,6 +96,31 @@ function fixture({ changeNameOnSubmit = false, clearExploreOnSubmit = false, ext
         context.addCookies = async (cookies) => {
           assert.deepEqual(cookies.map((cookie) => cookie.expires), [expires / 1000, -1]);
           await addCookies(cookies);
+        };
+
+        context.request.get = async (href, options) => {
+          const url = new URL(href);
+          const details = url.pathname === "/Group/GetGroupDetails";
+          assert.equal(url.origin, origin);
+          assert(details || url.pathname === "/Group/AjaxGetGroupMembers");
+          assert.equal(options.maxRedirects, 0);
+          assert.equal(options.maxRetries, 0);
+          assert.equal(options.headers.Accept, "application/json");
+          assert.equal(options.headers["X-Requested-With"], "XMLHttpRequest");
+          const id = url.searchParams.get("group_id");
+          const group = groups.find((candidate) => candidate.id === id);
+          assert(group);
+          reads.push(url.href);
+          const body = details
+            ? { Name: group.name, Notes: group.notes || null, CanExplore: group.exploreEnabled }
+            : membershipResponse === "missing" ? {} : membershipResponse === "malformed"
+              ? { members: {} } : { members: Array.from({ length: group.membersCount }, () => ({})) };
+          return {
+            ok: () => details || membershipResponse !== "redirect",
+            url: () => url.href,
+            headers: () => ({ "content-type": "application/json; charset=utf-8" }),
+            json: async () => body,
+          };
         };
 
         // Fulfill only requests the adapter explicitly forwards. No live network is used.
@@ -113,9 +146,9 @@ function fixture({ changeNameOnSubmit = false, clearExploreOnSubmit = false, ext
             assert.equal(request.method(), "GET");
             assert.equal(url.origin, origin);
             assert.equal(url.searchParams.get("company_id"), companyId);
-            const body = url.pathname === "/MyAccount"
-              ? directory()
-              : form(groups.find(({ id }) => id === url.searchParams.get("group_id")));
+            assert(!url.searchParams.has("group_id"), "Readback never loads the group edit page");
+            assert(["/MyAccount", groupPath].includes(url.pathname));
+            const body = url.pathname === "/MyAccount" ? directory() : form();
             return { ok: () => true, body };
           },
           fulfill: ({ response }) => route.fulfill({ contentType: "text/html", body: response.body }),
@@ -133,9 +166,11 @@ function fixture({ changeNameOnSubmit = false, clearExploreOnSubmit = false, ext
     ],
     companyId,
     executablePath: process.env.TEST_CHROME_PATH,
-    contract,
+    contract: withoutMemberSelectors
+      ? { ...contract, selectors: { ...contract.selectors, members: undefined, memberRow: undefined } }
+      : contract,
   });
-  return { admin, writes };
+  return { admin, reads, writes };
 }
 
 test("a name collision or a changed submission stops before a permit or write", async () => {
@@ -144,6 +179,7 @@ test("a name collision or a changed submission stops before a permit or write", 
     ["Pilot", { changeNameOnSubmit: true }, { code: "group_form_unavailable" }],
     ["Pilot", { clearExploreOnSubmit: true }, { code: "group_form_unavailable" }],
     ["Pilot", { extraField: true }, { code: "group_form_unavailable" }],
+    ["Pilot", { createMembers: 1 }, { code: "group_form_unavailable" }],
   ]) {
     const { admin, writes } = fixture(options);
     let permits = 0;
@@ -161,7 +197,7 @@ test("a name collision or a changed submission stops before a permit or write", 
 });
 
 test("an accepted permit creates one empty group and verifies Explore is checked", async () => {
-  const { admin, writes } = fixture();
+  const { admin, reads, writes } = fixture({ withoutMemberSelectors: true });
   assert.equal((await admin.listGroups()).length, 3);
   assert.equal((await admin.readGroup("1")).membersCount, 1);
 
@@ -194,11 +230,26 @@ test("an accepted permit creates one empty group and verifies Explore is checked
   assert.deepEqual(await admin.readGroup("99"), {
     id: "99", name: "Pilot", notes, exploreEnabled: true, membersCount: 0,
   });
+  assert.deepEqual(reads, [
+    `${origin}/Group/GetGroupDetails?company_id=${companyId}&group_id=1`,
+    `${origin}/Group/AjaxGetGroupMembers?group_id=1`,
+    `${origin}/Group/GetGroupDetails?company_id=${companyId}&group_id=99`,
+    `${origin}/Group/AjaxGetGroupMembers?group_id=99`,
+  ]);
   assert.equal(writes.length, 1);
 });
 
-test("the edit page must expose a members section to verify a saved group", async () => {
-  const { admin, writes } = fixture({ missingEditMembers: true });
-  await assert.rejects(admin.readGroup("1"), /browser unavailable/);
-  assert.deepEqual(writes, []);
+test("requires a verified directory link and a valid membership response", async () => {
+  const unrelated = fixture();
+  await assert.rejects(unrelated.admin.readGroup("95"), /browser unavailable/);
+  assert.deepEqual(unrelated.reads, []);
+  for (const membershipResponse of ["missing", "malformed", "redirect"]) {
+    const { admin, reads, writes } = fixture({ membershipResponse });
+    await assert.rejects(admin.readGroup("1"), /browser unavailable/);
+    assert.deepEqual(reads, [
+      `${origin}/Group/GetGroupDetails?company_id=${companyId}&group_id=1`,
+      `${origin}/Group/AjaxGetGroupMembers?group_id=1`,
+    ]);
+    assert.deepEqual(writes, []);
+  }
 });

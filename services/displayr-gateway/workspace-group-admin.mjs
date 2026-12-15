@@ -16,6 +16,30 @@ const staticTypes = {
   image: [/\.(?:svg|png|jpe?g|gif|webp|avif|ico)$/i, /^image\//i],
   font: [/\.(?:woff2?|ttf|otf)$/i, /^(?:font\/|application\/(?:x-)?(?:font-|octet-stream))/i],
 };
+const displayrGroupForm = {
+  groupPath: "/Group",
+  groupIdParameter: "group_id",
+  groupCompanyInUrl: true,
+  newGroupPath: "/Group",
+  newGroupCompanyInUrl: true,
+  createPath: "/Group/AjaxNewGroup",
+  createCompanyInUrl: false,
+  selectors: {
+    name: "#group_title",
+    notes: "#group_notes",
+    explore: "#chkCanExplore",
+    save: '#group-form button[data-testid="group-save-button"]',
+    members: "#members-table-container",
+    memberRow: '[id^="btnRemoveMember-"]',
+  },
+  payload: {
+    company: "company_id",
+    name: "txtName",
+    notes: "txtNotes",
+    explore: "chkCanExplore",
+    exploreOn: ["true"],
+  },
+};
 
 function formUnavailable() {
   const error = new Error("Displayr workspace group form unavailable");
@@ -81,7 +105,7 @@ export function createWorkspaceGroupAdmin({
   authenticateAdmin,
   companyId,
   executablePath,
-  contract,
+  contract = displayrGroupForm,
 }) {
   const directoryUrl = companyDirectoryUrl(companyId);
   const groupPath = contract?.groupPath;
@@ -97,7 +121,9 @@ export function createWorkspaceGroupAdmin({
     groupIdParameter === "company_id" ||
     !["groupCompanyInUrl", "newGroupCompanyInUrl", "createCompanyInUrl"].every((key) => typeof contract[key] === "boolean") ||
     ((!contract.groupCompanyInUrl || !contract.newGroupCompanyInUrl) && !selectors?.company) ||
-    !["name", "notes", "explore", "save", "members", "memberRow"].every((key) => typeof selectors?.[key] === "string" && selectors[key]) ||
+    !["name", "notes", "explore", "save"].every((key) => typeof selectors?.[key] === "string" && selectors[key]) ||
+    ((selectors.members != null || selectors.memberRow != null) &&
+      !["members", "memberRow"].every((key) => typeof selectors[key] === "string" && selectors[key])) ||
     (!contract.createCompanyInUrl && !payload?.company) ||
     !payload?.name || !payload?.notes || !payload?.explore ||
     !Array.isArray(payload.exploreOn) || !payload.exploreOn.length ||
@@ -197,7 +223,23 @@ export function createWorkspaceGroupAdmin({
         }
       }
 
-      return await action({ page, open, arm: (candidate) => { write = candidate; } });
+      async function readJson(path, parameters) {
+        const url = new URL(path, origin);
+        url.search = new URLSearchParams(parameters).toString();
+        const response = await context.request.get(url.href, {
+          maxRedirects: 0,
+          maxRetries: 0,
+          timeout,
+          headers: { Accept: "application/json", "X-Requested-With": "XMLHttpRequest" },
+        });
+        if (!response.ok() || response.url() !== url.href ||
+          !/^application\/json\s*(?:;|$)/i.test(response.headers()["content-type"] ?? "")) {
+          throw new Error("Displayr workspace group readback unavailable");
+        }
+        return response.json();
+      }
+
+      return await action({ page, open, readJson, arm: (candidate) => { write = candidate; } });
     } catch (error) {
       if (error?.code === "group_form_unavailable") throw formUnavailable();
       throw new Error("Displayr workspace group browser unavailable");
@@ -255,7 +297,7 @@ export function createWorkspaceGroupAdmin({
       }
       ids.add(id);
       names.add(normalizeName(name));
-      return { id, name, href };
+      return { id, name };
     });
     if (!["administrators", "create/edit documents", "view documents"].every((name) => names.has(name))) {
       throw new Error("Incomplete Displayr workspace group directory");
@@ -263,8 +305,8 @@ export function createWorkspaceGroupAdmin({
     return { groups, createHref: data.createHref };
   }
 
-  async function inspectForm(page, groupId) {
-    return page.evaluate(({ selectors, companyId, groupId }) => {
+  async function inspectForm(page) {
+    return page.evaluate(({ selectors, companyId }) => {
       const unique = (selector) => {
         const nodes = selector ? [...document.querySelectorAll(selector)] : [];
         return nodes.length === 1 ? nodes[0] : null;
@@ -273,16 +315,14 @@ export function createWorkspaceGroupAdmin({
       const notes = unique(selectors.notes);
       const explore = unique(selectors.explore);
       const company = unique(selectors.company);
-      const id = unique(selectors.groupId);
-      const memberSections = [...document.querySelectorAll(selectors.members)];
+      const memberSections = selectors.members ? [...document.querySelectorAll(selectors.members)] : [];
       const [members] = memberSections;
       if (
         !(name instanceof HTMLInputElement) || name.type !== "text" ||
         (!(notes instanceof HTMLTextAreaElement) && !(notes instanceof HTMLInputElement && notes.type === "text")) ||
         !(explore instanceof HTMLInputElement) || explore.type !== "checkbox" ||
         (selectors.company && company?.value !== companyId) ||
-        (groupId && selectors.groupId && id?.value !== groupId) ||
-        memberSections.length > 1 || (groupId && !members) ||
+        memberSections.length > 1 ||
         members?.querySelector(".dataTables_paginate, .dt-paging, .pagination, [aria-label*='pagination' i], a[rel='next']")
       ) return null;
       return {
@@ -291,25 +331,33 @@ export function createWorkspaceGroupAdmin({
         exploreEnabled: explore.checked,
         membersCount: members?.querySelectorAll(selectors.memberRow).length ?? 0,
       };
-    }, { selectors, companyId, groupId });
+    }, { selectors, companyId });
   }
 
   return {
-    listGroups: () => withAdmin(async (session) =>
-      (await directory(session)).groups.map(({ id, name }) => ({ id, name }))
-    ),
+    listGroups: () => withAdmin(async (session) => (await directory(session)).groups),
 
     readGroup: (groupId) => withAdmin(async (session) => {
       if (typeof groupId !== "string" || !numericId.test(groupId)) throw new Error("Invalid Displayr group");
       const { groups } = await directory(session);
       const match = groups.find(({ id }) => id === groupId);
       if (!match) throw new Error("Displayr group disappeared");
-      await session.open(match.href);
-      const result = await inspectForm(session.page, groupId);
-      if (!result || normalizeName(result.name) !== normalizeName(match.name)) {
+      const [details, membership] = await Promise.all([
+        session.readJson("/Group/GetGroupDetails", { company_id: companyId, group_id: groupId }),
+        session.readJson("/Group/AjaxGetGroupMembers", { group_id: groupId }),
+      ]);
+      if (typeof details?.Name !== "string" || normalizeName(details.Name) !== normalizeName(match.name) ||
+        (typeof details.Notes !== "string" && details.Notes !== null) ||
+        typeof details.CanExplore !== "boolean" || !Array.isArray(membership?.members)) {
         throw new Error("Displayr workspace group readback unavailable");
       }
-      return { id: groupId, ...result };
+      return {
+        id: groupId,
+        name: details.Name,
+        notes: details.Notes ?? "",
+        exploreEnabled: details.CanExplore,
+        membersCount: membership.members.length,
+      };
     }),
 
     createGroup: ({ name, notes, authorizeSubmission }) => withAdmin(async (session) => {
