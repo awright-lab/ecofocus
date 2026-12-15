@@ -13,10 +13,10 @@ export function DisplayrTestInvitation({ disabled }: { disabled: boolean }) {
         headers: { 'Content-Type': 'application/json' }, body: '{}',
       });
       const result = await response.json();
-      if (response.ok && result.complete === false) setMessage('The search was incomplete. Do not activate an account yet.');
-      else if (response.ok && result.complete === true && result.count === 1) setMessage('One matching test invitation was found. The account has not been activated.');
+      if (response.ok && result.complete === false) setMessage('The original test invitation search was incomplete.');
+      else if (response.ok && result.complete === true && result.count === 1) setMessage('One matching test invitation was found.');
       else if (response.ok && result.complete === true && result.count > 1) setMessage('Multiple matching invitations were found. Review them before continuing.');
-      else if (response.ok && result.complete === true && result.count === 0) setMessage('No matching test invitation found. Allow a few minutes for delivery and try again.');
+      else if (response.ok && result.complete === true && result.count === 0) setMessage('No matching invitation was found for the original mailbox test.');
       else if (result.reason === 'reconnect' || result.reason === 'wrong-mailbox') setMessage('Please reconnect the provisioning mailbox, then check access again.');
       else if (result.reason === 'admin-session') setMessage('Sign in to the portal as an administrator and try again.');
       else setMessage('The invitation search could not finish. Please try again shortly.');
@@ -24,7 +24,7 @@ export function DisplayrTestInvitation({ disabled }: { disabled: boolean }) {
     finally { setBusy(false); }
   }
   return <div className="space-y-3">
-    <button type="button" disabled={disabled || busy} onClick={check} className="rounded border border-emerald-700 px-5 py-3 font-semibold text-emerald-800 disabled:opacity-50">{busy ? 'Searching…' : 'Find test invitation'}</button>
+    <button type="button" disabled={disabled || busy} onClick={check} className="rounded border border-emerald-700 px-5 py-3 font-semibold text-emerald-800 disabled:opacity-50">{busy ? 'Searching…' : 'Find original test invitation'}</button>
     {message ? <p role="status">{message}</p> : null}
   </div>;
 }
