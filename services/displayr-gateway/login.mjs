@@ -51,7 +51,7 @@ function isCompanyLogin(url, companyId) {
     redirects.length === 1 && isCompanyDirectory(new URL(redirects[0], origin), companyId);
 }
 
-export function createBrowserAuthenticator({ chromium, viewers, executablePath, adminCompanyId }) {
+export function createBrowserAuthenticator({ chromium, viewers, executablePath, adminCompanyId, inspectCompanyPage }) {
   const directory = adminCompanyId === undefined ? null : companyDirectoryUrl(adminCompanyId);
   return async userId => {
     const credentials = viewers.get(userId);
@@ -65,7 +65,7 @@ export function createBrowserAuthenticator({ chromium, viewers, executablePath, 
     try {
       browser = await chromium.launch({ headless: true, ...(executablePath ? { executablePath } : {}) });
       stage = 'browser_context';
-      const context = await browser.newContext();
+      const context = await browser.newContext(inspectCompanyPage ? { serviceWorkers: 'block' } : {});
       page = await context.newPage();
       page.on('response', response => {
         const url = new URL(response.url());
@@ -104,10 +104,14 @@ export function createBrowserAuthenticator({ chromium, viewers, executablePath, 
         }
       }
       stage = 'session_cookies';
-      return (await context.cookies(origin + '/')).map(cookie => ({
+      const cookies = (await context.cookies(origin + '/')).map(cookie => ({
         name: cookie.name, value: cookie.value, domain: cookie.domain, path: cookie.path, secure: cookie.secure,
         ...(cookie.expires > 0 ? { expires: cookie.expires * 1000 } : {}),
       }));
+      if (directory && inspectCompanyPage) {
+        await inspectCompanyPage({ page, context, companyId: adminCompanyId }).catch(() => {});
+      }
+      return cookies;
     } catch (error) {
       // Playwright exceptions can include filled field values. Only fixed
       // stages and a timeout flag are safe to emit; never log the exception.

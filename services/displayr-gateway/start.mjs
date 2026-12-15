@@ -2,7 +2,7 @@ import { createProvisioningWorker } from "./provisioning-worker.mjs";
 import { createProvisioningBrowser } from "./provisioning-browser.mjs";
 import { createWorkspaceGroupAdmin } from "./workspace-group-admin.mjs";
 import { createWorkspaceGroupWorker } from "./workspace-group-worker.mjs";
-import { inspectWorkspaceGroupForm } from "./workspace-group-form-inspection.mjs";
+import { inspectAuthenticatedWorkspaceGroupForm } from "./workspace-group-form-inspection.mjs";
 import { activateViewer } from "./activate-viewer.mjs";
 import { chromium } from "playwright";
 import {
@@ -183,37 +183,34 @@ try {
         )
       )
         throw new Error("Administrator must not be a managed viewer");
+      let inspectedCompanyPage = false;
       const adminAuthenticate = createBrowserAuthenticator({
         chromium,
         viewers: new Map([["administrator", { email, password }]]),
         executablePath: process.env.DISPLAYR_CHROMIUM_PATH,
         adminCompanyId: process.env.DISPLAYR_SYNC_COMPANY_ID,
-      });
-      const adminBroker = createSessionBroker({
-        authenticate: adminAuthenticate,
-      });
-      void (async () => {
-        const report = await inspectWorkspaceGroupForm({
-          chromium,
-          authenticateAdmin: () => adminBroker.getCookies("administrator"),
-          companyId: process.env.DISPLAYR_SYNC_COMPANY_ID,
-          executablePath: process.env.DISPLAYR_CHROMIUM_PATH,
-        });
-        const endpoint = new URL("/api/internal/displayr/workspace-groups", portalOrigin);
-        const secret = process.env.DISPLAYR_PERMISSION_SYNC_SECRET;
-        for (let attempt = 0; attempt < 10; attempt += 1) {
+        inspectCompanyPage: async (session) => {
+          if (inspectedCompanyPage) return;
+          inspectedCompanyPage = true;
+          const report = await inspectAuthenticatedWorkspaceGroupForm(session);
+          const endpoint = new URL("/api/internal/displayr/workspace-groups", portalOrigin);
+          const secret = process.env.DISPLAYR_PERMISSION_SYNC_SECRET;
           const response = await fetch(endpoint, {
             method: "POST",
             redirect: "error",
             signal: AbortSignal.timeout(12_000),
             headers: { Authorization: `Bearer ${secret}`, "Content-Type": "application/json" },
             body: JSON.stringify({ operation: "inspect_form", report }),
-          }).catch(() => null);
-          if (response?.ok) return;
-          await new Promise((resolve) => setTimeout(resolve, 10_000));
-        }
-        console.warn("[displayr-workspace-groups] Form inspection could not be collected");
-      })().catch(() => console.warn("[displayr-workspace-groups] Form inspection unavailable"));
+          });
+          if (!response.ok) console.warn("[displayr-workspace-groups] Form inspection could not be collected");
+        },
+      });
+      const adminBroker = createSessionBroker({
+        authenticate: adminAuthenticate,
+      });
+      void adminBroker.getCookies("administrator").catch(() =>
+        console.warn("[displayr-workspace-groups] Authenticated form inspection unavailable"),
+      );
       provisioningBrowser = createProvisioningBrowser({
         chromium,
         authenticateAdmin: () => adminBroker.getCookies("administrator"),

@@ -123,7 +123,20 @@ async function inspectControls(page) {
       /^save$/i.test((node.getAttribute("aria-label") || node.textContent || node.value || "").trim()) && visible(node),
     );
     const save = saves.length === 1 ? saves[0] : null;
-    const form = save?.form ?? save?.closest("form");
+    function groupAction(value) {
+      if (!value) return null;
+      try {
+        const url = new URL(value, document.baseURI);
+        if (url.origin === origin && !url.username && !url.password && new RegExp(groupPath, "i").test(url.pathname)) {
+          return { path: url.pathname, parameterNames: [...new Set([...url.searchParams.keys()].filter(safe))].sort().slice(0, 12) };
+        }
+      } catch {
+        // Leave malformed actions unset.
+      }
+      return null;
+    }
+    const candidateForms = [...document.forms].filter((node) => visible(node) && (headingPresent || groupAction(node.getAttribute("action"))));
+    const form = save?.form ?? save?.closest("form") ?? (candidateForms.length === 1 ? candidateForms[0] : null);
     const container = form || save?.closest('dialog,[role="dialog"],main') || document;
     const controlTypes = new Set(["text", "hidden", "checkbox", "radio", "textarea", "select-one", "select-multiple", "button", "submit", "number", "email"]);
     const controls = [...document.querySelectorAll("input,textarea,select")];
@@ -149,18 +162,7 @@ async function inspectControls(page) {
         else draft[label] = null;
       }
     }
-    const rawAction = save?.getAttribute("formaction") || form?.getAttribute("action");
-    let action = null;
-    if (rawAction) {
-      try {
-        const url = new URL(rawAction, document.baseURI);
-        if (url.origin === origin && !url.username && !url.password && new RegExp(groupPath, "i").test(url.pathname)) {
-          action = { path: url.pathname, parameterNames: [...new Set([...url.searchParams.keys()].filter(safe))].sort().slice(0, 12) };
-        }
-      } catch {
-        // Leave malformed actions unset.
-      }
-    }
+    const action = groupAction(save?.getAttribute("formaction") || form?.getAttribute("action"));
     const method = (save?.getAttribute("formmethod") || form?.method || "none").toLowerCase();
     return {
       headingPresent, savePresent: !!save, fields: fields.slice(0, 32), action,
@@ -171,22 +173,25 @@ async function inspectControls(page) {
   }, { identifier: identifier.source, fieldWord: fieldWord.source, origin, groupPath: groupPath.source });
 }
 
-export async function inspectWorkspaceGroupForm({ chromium, authenticateAdmin, companyId, executablePath }) {
+function emptyReport() {
+  return {
+    stage: "browser",
+    directory: { httpStatus: null, scopeVerified: false, editRoutes: [], newGroupRoute: null },
+    form: { httpStatus: null, scopeVerified: false, headingPresent: false, savePresent: false, method: "none", action: null, fields: [] },
+    submit: null,
+  };
+}
+
+async function inspectGroupPage({ page, context, companyId, fromAuthenticatedDirectory }) {
   const directoryUrl = companyDirectoryUrl(companyId);
   const formUrl = `${origin}/Group?company_id=${companyId}`;
-  const directory = { httpStatus: null, scopeVerified: false, editRoutes: [], newGroupRoute: null };
-  const form = { httpStatus: null, scopeVerified: false, headingPresent: false, savePresent: false, method: "none", action: null, fields: [] };
-  const report = { stage: "browser", directory, form, submit: null };
-  let browser, waitTimer;
+  const report = emptyReport();
+  const { directory, form } = report;
+  let waitTimer;
   try {
-    const cookies = await authenticateAdmin();
-    browser = await chromium.launch({ headless: true, ...(executablePath ? { executablePath } : {}) });
-    const context = await browser.newContext({ serviceWorkers: "block" });
-    await context.addCookies(cookies.map((cookie) => ({ ...cookie, expires: cookie.expires ? cookie.expires / 1000 : -1 })));
-    await context.routeWebSocket("**/*", (socket) => socket.close());
-    const page = await context.newPage();
+    if (page.context() !== context || context.pages().length !== 1 || context.serviceWorkers().length) return report;
     const observed = Promise.withResolvers();
-    let outboundNavigation = directoryUrl;
+    let outboundNavigation = fromAuthenticatedDirectory ? null : directoryUrl;
     let sealed = false;
     let capture = false;
     let assetCount = 0;
@@ -226,9 +231,17 @@ export async function inspectWorkspaceGroupForm({ chromium, authenticateAdmin, c
       }
       await route.abort().catch(() => {});
     });
+    await context.routeWebSocket("**/*", (socket) => socket.close());
     report.stage = "directory";
-    const directoryResponse = await page.goto(directoryUrl, { waitUntil: "domcontentloaded", timeout }).catch(() => null);
-    directory.scopeVerified = directoryResponse?.ok() === true && isCompanyDirectory(new URL(page.url()), companyId);
+    if (fromAuthenticatedDirectory) {
+      directory.scopeVerified = isCompanyDirectory(new URL(page.url()), companyId);
+      if (!directory.scopeVerified) return report;
+      const status = await page.evaluate(() => performance.getEntriesByType("navigation")[0]?.responseStatus).catch(() => null);
+      if (Number.isInteger(status) && status >= 100 && status <= 599) directory.httpStatus = status;
+    } else {
+      const directoryResponse = await page.goto(directoryUrl, { waitUntil: "domcontentloaded", timeout }).catch(() => null);
+      directory.scopeVerified = directoryResponse?.ok() === true && isCompanyDirectory(new URL(page.url()), companyId);
+    }
     if (directory.scopeVerified) Object.assign(directory, await inspectDirectory(page, companyId).catch(() => ({})));
     report.stage = "form_get";
     outboundNavigation = formUrl;
@@ -239,7 +252,7 @@ export async function inspectWorkspaceGroupForm({ chromium, authenticateAdmin, c
     report.stage = "form";
     const { draft, saveIndex, ...controls } = await inspectControls(page);
     Object.assign(form, controls);
-    if (draft) {
+    if (draft && context.pages().length === 1 && context.serviceWorkers().length === 0) {
       // Seal every request before any example is put in the document.
       sealed = true;
       const fields = page.locator("input,textarea,select");
@@ -256,7 +269,28 @@ export async function inspectWorkspaceGroupForm({ chromium, authenticateAdmin, c
     // Return partial evidence without credentials, form values, markup, or errors.
   } finally {
     clearTimeout(waitTimer);
-    await browser?.close().catch(() => {});
   }
   return report;
+}
+
+// The caller owns this diagnostic context and closes it after the probe. Keep
+// the read-only routes in place until it closes.
+export async function inspectAuthenticatedWorkspaceGroupForm({ page, context, companyId }) {
+  return inspectGroupPage({ page, context, companyId, fromAuthenticatedDirectory: true });
+}
+
+export async function inspectWorkspaceGroupForm({ chromium, authenticateAdmin, companyId, executablePath }) {
+  let browser;
+  try {
+    const cookies = await authenticateAdmin();
+    browser = await chromium.launch({ headless: true, ...(executablePath ? { executablePath } : {}) });
+    const context = await browser.newContext({ serviceWorkers: "block" });
+    await context.addCookies(cookies.map((cookie) => ({ ...cookie, expires: cookie.expires ? cookie.expires / 1000 : -1 })));
+    const page = await context.newPage();
+    return await inspectGroupPage({ page, context, companyId, fromAuthenticatedDirectory: false });
+  } catch {
+    return emptyReport();
+  } finally {
+    await browser?.close().catch(() => {});
+  }
 }
