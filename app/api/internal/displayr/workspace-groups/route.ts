@@ -14,6 +14,67 @@ function json(body: unknown, status = 200) {
   return NextResponse.json(body, { status, headers: noStore });
 }
 
+function readGroupFormInspection(report: any) {
+  const stages = ["browser", "directory", "form_get", "form", "submit"];
+  if (!report || !stages.includes(report.stage)) return null;
+
+  const identifier = (value: unknown): value is string =>
+    typeof value === "string" && /^[A-Za-z_][A-Za-z0-9_.\[\]-]{0,63}$/.test(value) && !/\d{3}/.test(value);
+  const identifiers = (values: unknown) => Array.isArray(values) ? values.filter(identifier).slice(0, 32) : [];
+  const route = (value: any) =>
+    typeof value?.path === "string" && /^\/(?:[A-Za-z]+\/)*[A-Za-z]+\/?$/.test(value.path) &&
+    value.path.length <= 96 && /group/i.test(value.path)
+      ? { path: value.path, parameterNames: identifiers(value.parameterNames) }
+      : null;
+  const status = (value: unknown) => typeof value === "number" && Number.isInteger(value) && value >= 100 && value <= 599
+    ? value : null;
+  const directory = report.directory;
+  const form = report.form;
+  const submission = report.submit;
+  const fields = Array.isArray(form?.fields) ? form.fields.slice(0, 32).filter(Boolean).map((field: any) => ({
+    name: identifier(field.name) ? field.name : "",
+    id: identifier(field.id) ? field.id : "",
+    type: ["text", "hidden", "checkbox", "textarea", "radio", "select-one", "select-multiple", "submit", "button"].includes(field.type)
+      ? field.type : "other",
+    label: ["group", "notes", "explore"].includes(field.label) ? field.label : "other",
+    ...(typeof field.checked === "boolean" ? { checked: field.checked } : {}),
+  })) : [];
+  const fieldNames = identifiers(submission?.fieldNames);
+  const fixedValues = ["", "0", "1", "true", "false", "True", "False"];
+  const fixedDefaults = Object.fromEntries(Object.entries(submission?.fixedDefaults ?? {})
+    .filter(([key, values]) => fieldNames.includes(key) && !/token|secret|csrf/i.test(key) &&
+      Array.isArray(values) && values.length <= 4 && values.every((value) => fixedValues.includes(value))));
+  return {
+    stage: report.stage,
+    directory: directory ? {
+      httpStatus: status(directory.httpStatus),
+      scopeVerified: directory.scopeVerified === true,
+      editRoutes: Array.isArray(directory.editRoutes) ? directory.editRoutes.slice(0, 5).map(route).filter(Boolean) : [],
+      newGroupRoute: route(directory.newGroupRoute),
+    } : null,
+    form: form ? {
+      httpStatus: status(form.httpStatus),
+      scopeVerified: form.scopeVerified === true,
+      headingPresent: form.headingPresent === true,
+      savePresent: form.savePresent === true,
+      method: ["get", "post", "dialog", "none", "other"].includes(form.method) ? form.method : "other",
+      action: route(form.action),
+      fields,
+    } : null,
+    submit: submission ? {
+      method: ["GET", "POST", "PUT", "PATCH", "DELETE"].includes(submission.method) ? submission.method : "OTHER",
+      route: route(submission.route),
+      encoding: ["form", "multipart", "json"].includes(submission.encoding) ? submission.encoding : "other",
+      companyPresent: submission.companyPresent === true,
+      companyMatches: submission.companyMatches === true,
+      explorePresent: submission.explorePresent === true,
+      exploreOff: submission.exploreOff === true,
+      fieldNames,
+      fixedDefaults,
+    } : null,
+  };
+}
+
 export async function POST(req: NextRequest) {
   const secret = process.env.DISPLAYR_PERMISSION_SYNC_SECRET || "";
   const actual = Buffer.from(req.headers.get("authorization") || "");
@@ -38,6 +99,12 @@ export async function POST(req: NextRequest) {
     if (!body || typeof body !== "object" || Array.isArray(body)) throw new Error();
   } catch {
     return json({ error: "Invalid request" }, 400);
+  }
+  if (body.operation === "inspect_form") {
+    const report = readGroupFormInspection(body.report);
+    if (!report) return json({ error: "Invalid form inspection" }, 400);
+    console.info("[displayr-workspace-groups] direct form inspection " + JSON.stringify(report));
+    return json({ accepted: true });
   }
   if (process.env.DISPLAYR_WORKSPACE_GROUPS_ENABLED !== "true") {
     return body.operation === "claim"
