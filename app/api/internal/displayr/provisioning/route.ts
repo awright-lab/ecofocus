@@ -19,6 +19,66 @@ const headers = {
 };
 const json = (value: unknown, status = 200) =>
   NextResponse.json(value, { status, headers });
+
+const inspectionEnums = {
+  stage: new Set([
+    "administrator_browser",
+    "directory",
+    "open_form",
+    "prepare_form",
+    "form_snapshot",
+    "save_capture",
+    "captured",
+  ]),
+  directoryStatus: new Set(["absent", "invited", "active", "unknown"]),
+  encoding: new Set(["form", "multipart", "json", "other"]),
+};
+const inspectionFlags = [
+  "bodyParsed",
+  "companyMatches",
+  "emailMatches",
+  "namePresent",
+  "userTypePresent",
+  "groupFieldPresent",
+  "groupRequired",
+  "csrfFieldPresent",
+  "csrfHeaderPresent",
+  "csrfCookiePresent",
+  "xhr",
+];
+
+function sanitizeInvitationInspection(report: unknown) {
+  if (!report || typeof report !== "object" || Array.isArray(report)) return null;
+  const input = report as Record<string, unknown>;
+  if (!Object.hasOwn(input, "stage")) return null;
+
+  const safe: Record<string, string | number | boolean> = {};
+  for (const [key, allowed] of Object.entries(inspectionEnums)) {
+    if (!Object.hasOwn(input, key)) continue;
+    const value = input[key];
+    if (typeof value !== "string" || !allowed.has(value)) return null;
+    safe[key] = value;
+  }
+  for (const key of inspectionFlags) {
+    if (!Object.hasOwn(input, key)) continue;
+    const value = input[key];
+    if (typeof value !== "boolean") return null;
+    safe[key] = value;
+  }
+  for (const key of ["groupCount", "initialGroupCount"]) {
+    if (!Object.hasOwn(input, key)) continue;
+    const value = input[key];
+    if (
+      typeof value !== "number" ||
+      !Number.isInteger(value) ||
+      value < 0 ||
+      value > 1000
+    ) return null;
+    safe[key] = value;
+  }
+  return safe;
+}
+
 export async function POST(req: NextRequest) {
   const secret = process.env.DISPLAYR_PERMISSION_SYNC_SECRET || "",
     actual = Buffer.from(req.headers.get("authorization") || ""),
@@ -145,6 +205,16 @@ export async function POST(req: NextRequest) {
       return json({ eligible: await provisioningEligible(body.userId) });
     if (!(await provisioningEligible(body.userId)))
       return json({ error: "Eligibility changed" }, 409);
+    if (body.operation === "invitation_inspection") {
+      if (
+        row.stage !== "invitation_pending" ||
+        row.reason !== "invitation_trace_attempted"
+      ) return json({ error: "Inspection unavailable" }, 409);
+      const report = sanitizeInvitationInspection(body.report);
+      if (!report) return json({ error: "Invalid inspection report" }, 400);
+      console.info("[displayr-provisioning] invitation form inspection " + JSON.stringify(report));
+      return json({ accepted: true });
+    }
     if (
       body.operation === "identity" &&
       (typeof body.displayrUserId !== "string" ||

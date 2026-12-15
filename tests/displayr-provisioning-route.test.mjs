@@ -338,6 +338,64 @@ test("provisioning requires a private worker, current lease, eligibility and per
         assert.equal(activation.job.inspectInvitationForm, false);
       },
     );
+    await t.test("invitation inspection logs only allowlisted data for the active trace lease", async (inspectionTest) => {
+      const logger = inspectionTest.mock.method(console, "info", () => {});
+      const approved = {
+        stage: "captured",
+        directoryStatus: "absent",
+        encoding: "form",
+        bodyParsed: true,
+        emailMatches: false,
+        groupCount: 0,
+        initialGroupCount: 1000,
+      };
+      const inspection = {
+        operation: "invitation_inspection",
+        userId: body.userId,
+        leaseId: body.leaseId,
+        report: {
+          ...approved,
+          email: "private@example.org",
+          csrf: "private-token",
+          payload: { name: "private-name" },
+        },
+      };
+      assert.equal((await call(inspection, {})).status, 401);
+      assert.equal((await call(inspection)).status, 409);
+      f.row.stage = "invitation_pending";
+      f.row.reason = "invitation_trace_requested";
+      assert.equal((await call(inspection)).status, 409);
+      f.row.reason = "invitation_trace_attempted";
+      assert.equal((await call({
+        ...inspection,
+        leaseId: "22345678-1234-1234-1234-123456789012",
+      })).status, 409);
+      f.eligible = false;
+      assert.equal((await call(inspection)).status, 409);
+      f.eligible = true;
+
+      for (const report of [
+        null,
+        [],
+        {},
+        { stage: "private-stage" },
+        { ...approved, encoding: "private-encoding" },
+        { ...approved, bodyParsed: "true" },
+        { ...approved, groupCount: 1001 },
+      ]) {
+        assert.equal((await call({ ...inspection, report })).status, 400);
+      }
+      const originalRow = { ...f.row };
+      const originalCalls = f.calls.length;
+      const originalUpdates = f.traceUpdates.length;
+      assert.deepEqual(await (await call(inspection)).json(), { accepted: true });
+      assert.deepEqual(logger.mock.calls.map((entry) => entry.arguments), [
+        ["[displayr-provisioning] invitation form inspection " + JSON.stringify(approved)],
+      ]);
+      assert.deepEqual(f.row, originalRow);
+      assert.equal(f.calls.length, originalCalls);
+      assert.equal(f.traceUpdates.length, originalUpdates);
+    });
   } finally {
     if (previous === undefined)
       delete process.env.DISPLAYR_PERMISSION_SYNC_SECRET;
