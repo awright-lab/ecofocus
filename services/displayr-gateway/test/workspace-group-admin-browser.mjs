@@ -5,6 +5,7 @@ import { createWorkspaceGroupAdmin } from "../workspace-group-admin.mjs";
 
 const origin = "https://app.displayr.com";
 const companyId = "123";
+const directoryUrl = `${origin}/MyAccount?company_id=${companyId}&tab=company`;
 const notes = "EcoFocus portal workspace group db3a2e3b-6616-4201-b4e9-fc41010956ea";
 const groupPath = "/FixtureGroup";
 const createPath = "/FixtureGroup/Create";
@@ -43,6 +44,9 @@ function fixture({
   createMembers = 0,
   withoutMemberSelectors = false,
   membershipResponse = "valid",
+  attached = false,
+  sessionCompanyId = companyId,
+  visibleSearch = false,
 } = {}) {
   const groups = [
     { id: "1", name: "Administrators", notes: "", exploreEnabled: true, membersCount: 1 },
@@ -51,17 +55,22 @@ function fixture({
   ];
   const writes = [];
   const reads = [];
+  const navigations = [];
+  let sessions = 0;
   const expires = Math.floor(Date.now() / 1000) * 1000 + 120_000;
 
-  function directory() {
+  function directory(delayLink = false) {
     const rows = groups.map(({ id, name }) =>
       `<tr><td><a href="${groupPath}?company_id=${companyId}&amp;group_id=${id}">${name}</a></td><td><a href="/Delete">Delete</a></td></tr>`
     );
+    const createLink = `<a href="${groupPath}?company_id=${companyId}">+ New User Group</a>`;
     return `<table id="groups">
       <thead><tr><th>Name</th><th></th></tr></thead>
       <tbody>${rows.join("")}</tbody>
     </table>
-    <a href="${groupPath}?company_id=${companyId}">+ New User Group</a>`;
+    ${delayLink ? `<script>setTimeout(() => document.body.insertAdjacentHTML('beforeend', ${JSON.stringify(createLink)}), 120)</script>` : createLink}
+    <a hidden href="${groupPath}?company_id=${companyId}">+ New User Group</a>
+    <input type="search" ${visibleSearch ? "" : "hidden"}>`;
   }
 
   function form() {
@@ -88,7 +97,11 @@ function fixture({
 
   const fakeChromium = {
     async launch(launchOptions) {
-      const browser = await chromium.launch(launchOptions);
+      sessions += 1;
+      const browser = await chromium.launch({
+        ...launchOptions,
+        args: ["--host-resolver-rules=MAP * ~NOTFOUND"],
+      });
       const createContext = browser.newContext.bind(browser);
       browser.newContext = async (options) => {
         const context = await createContext(options);
@@ -148,6 +161,7 @@ function fixture({
             assert.equal(url.searchParams.get("company_id"), companyId);
             assert(!url.searchParams.has("group_id"), "Readback never loads the group edit page");
             assert(["/MyAccount", groupPath].includes(url.pathname));
+            navigations.push(url.href);
             const body = url.pathname === "/MyAccount" ? directory() : form();
             return { ok: () => true, body };
           },
@@ -158,19 +172,36 @@ function fixture({
       return browser;
     },
   };
+  const withCompanySession = attached ? async (action) => {
+    const browser = await fakeChromium.launch({ headless: true, executablePath: process.env.TEST_CHROME_PATH });
+    try {
+      const context = await browser.newContext({ serviceWorkers: "block" });
+      const page = await context.newPage();
+      const preloadedDirectory = (route) => route.request().url() === directoryUrl
+        ? route.fulfill({ contentType: "text/html", body: directory(true) })
+        : route.abort();
+      await page.route("**/*", preloadedDirectory);
+      await page.goto(directoryUrl);
+      await page.unroute("**/*", preloadedDirectory);
+      return await action({ page, context, companyId: sessionCompanyId });
+    } finally {
+      await browser.close();
+    }
+  } : undefined;
   const admin = createWorkspaceGroupAdmin({
-    chromium: fakeChromium,
-    authenticateAdmin: async () => [
+    chromium: attached ? undefined : fakeChromium,
+    authenticateAdmin: attached ? undefined : async () => [
       { name: "fixture-session", value: "fixture", domain: "app.displayr.com", path: "/", secure: true, expires },
       { name: "fixture-ephemeral", value: "fixture", domain: "app.displayr.com", path: "/", secure: true },
     ],
+    withCompanySession,
     companyId,
     executablePath: process.env.TEST_CHROME_PATH,
     contract: withoutMemberSelectors
       ? { ...contract, selectors: { ...contract.selectors, members: undefined, memberRow: undefined } }
       : contract,
   });
-  return { admin, reads, writes };
+  return { admin, reads, writes, navigations, getSessionCount: () => sessions };
 }
 
 test("a name collision or a changed submission stops before a permit or write", async () => {
@@ -251,5 +282,36 @@ test("requires a verified directory link and a valid membership response", async
       `${origin}/Group/AjaxGetGroupMembers?group_id=1`,
     ]);
     assert.deepEqual(writes, []);
+  }
+});
+
+test("one authenticated job reuses the loaded directory, refreshes after creation, and verifies the saved group", async () => {
+  const { admin, writes, navigations, reads, getSessionCount } = fixture({ attached: true });
+  await admin.withJob(async ({ listGroups, createGroup, readGroup }) => {
+    assert.equal((await listGroups()).length, 3);
+    assert.deepEqual(navigations, []);
+    await createGroup({ name: "Pilot", notes, authorizeSubmission: async () => true });
+    assert.deepEqual(navigations, [`${origin}${groupPath}?company_id=${companyId}`]);
+    assert.equal((await listGroups()).length, 4);
+    assert.deepEqual(await readGroup("99"), {
+      id: "99", name: "Pilot", notes, exploreEnabled: true, membersCount: 0,
+    });
+  });
+  assert.deepEqual(navigations, [`${origin}${groupPath}?company_id=${companyId}`, directoryUrl]);
+  assert.equal(getSessionCount(), 1);
+  assert.equal(writes.length, 1);
+  assert.equal(reads.length, 2);
+  assert.equal((await admin.withJob((session) => session.listGroups())).length, 4);
+  assert.equal(getSessionCount(), 2);
+  assert.equal(navigations.length, 2);
+});
+
+test("an attached job requires the right company and a complete group directory", async () => {
+  for (const options of [{ sessionCompanyId: "456" }, { visibleSearch: true }]) {
+    const { admin, reads, writes, navigations } = fixture({ attached: true, ...options });
+    await assert.rejects(admin.withJob((session) => session.readGroup("1")), /browser unavailable/);
+    assert.deepEqual(reads, []);
+    assert.deepEqual(writes, []);
+    assert.deepEqual(navigations, []);
   }
 });

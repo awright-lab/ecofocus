@@ -3,6 +3,7 @@ import { companyDirectoryUrl } from "./account-directory.mjs";
 const origin = "https://app.displayr.com";
 const numericId = /^[1-9][0-9]{0,15}$/;
 const ownerNotes = /^EcoFocus portal workspace group [a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}$/;
+const newGroupLabel = /^\+?\s*new (?:user )?group$/i;
 const timeout = 12_000;
 const staticOrigins = new Set([
   origin,
@@ -103,6 +104,7 @@ async function matchesPayload(request, fields, tokenFields) {
 export function createWorkspaceGroupAdmin({
   chromium,
   authenticateAdmin,
+  withCompanySession,
   companyId,
   executablePath,
   contract = displayrGroupForm,
@@ -113,6 +115,7 @@ export function createWorkspaceGroupAdmin({
   const selectors = contract?.selectors;
   const payload = contract?.payload;
   if (
+    (withCompanySession != null && typeof withCompanySession !== "function") ||
     !livePath(groupPath) ||
     !livePath(contract?.newGroupPath) ||
     !livePath(contract?.createPath) ||
@@ -147,9 +150,123 @@ export function createWorkspaceGroupAdmin({
   }
   const postUrl = pageUrl(contract.createPath, contract.createCompanyInUrl).href;
 
+  async function openSession({ page, context }, directoryLoaded) {
+    page.setDefaultTimeout(timeout);
+    let allowedNavigation;
+    let write;
+    await context.route("**/*", async (route) => {
+      const request = route.request();
+      try {
+        const url = new URL(request.url());
+        if (["GET", "HEAD"].includes(request.method()) && url.href === allowedNavigation &&
+          request.isNavigationRequest() && request.frame() === page.mainFrame()) {
+          const response = await route.fetch({ maxRedirects: 0, maxRetries: 0, timeout });
+          if (response.ok()) return await route.fulfill({ response });
+        }
+        const staticContentType = staticType(request, url);
+        if (staticContentType) {
+          const headers = url.origin === origin
+            ? request.headers()
+            : { ...request.headers(), cookie: "", authorization: "", referer: origin };
+          const response = await route.fetch({ headers, maxRedirects: 0, maxRetries: 0, timeout });
+          if (response.ok() && staticContentType.test(response.headers()["content-type"] ?? "")) {
+            return await route.fulfill({ response });
+          }
+        }
+        if (write && !write.closed && !write.observed && request.method() === "POST" &&
+          url.href === postUrl && page.url() === write.source &&
+          request.frame() === page.mainFrame()) {
+          write.observed = true;
+          try {
+            if (!await matchesPayload(request, write.fields, tokenFields)) {
+              write.result.resolve("form");
+            } else if (await write.authorizeSubmission() === true && !write.closed) {
+              // Follow no redirects and never retry the vendor submission.
+              const response = await route.fetch({ maxRedirects: 0, maxRetries: 0, timeout });
+              if (response.ok()) {
+                const navigation = request.isNavigationRequest() ? page.waitForEvent("framenavigated", {
+                  predicate: (frame) => frame === page.mainFrame() && frame.url() === postUrl,
+                  timeout,
+                }).then(() => true, () => false) : null;
+                await route.fulfill({ response });
+                write.result.resolve(!navigation || await navigation ? "accepted" : "uncertain");
+                return;
+              }
+              write.result.resolve("uncertain");
+            } else {
+              write.result.resolve("denied");
+            }
+          } catch {
+            write.result.resolve("uncertain");
+          }
+        }
+      } catch {
+        // Only the verified routes and observed write may proceed.
+      }
+      await route.abort().catch(() => {});
+    });
+
+    await context.routeWebSocket("**/*", (socket) => socket.close());
+
+    async function open(url) {
+      directoryLoaded = false;
+      allowedNavigation = url;
+      try {
+        const response = await page.goto(url, { waitUntil: "load", timeout });
+        if (!response?.ok() || page.url() !== url) throw new Error("Displayr page unavailable");
+      } finally {
+        allowedNavigation = null;
+      }
+    }
+
+    async function openDirectory() {
+      if (!directoryLoaded || page.url() !== directoryUrl) {
+        await open(directoryUrl);
+        directoryLoaded = true;
+      }
+    }
+
+    async function readJson(path, parameters) {
+      const url = new URL(path, origin);
+      url.search = new URLSearchParams(parameters).toString();
+      const response = await context.request.get(url.href, {
+        maxRedirects: 0,
+        maxRetries: 0,
+        timeout,
+        headers: { Accept: "application/json", "X-Requested-With": "XMLHttpRequest" },
+      });
+      if (!response.ok() || response.url() !== url.href ||
+        !/^application\/json\s*(?:;|$)/i.test(response.headers()["content-type"] ?? "")) {
+        throw new Error("Displayr workspace group readback unavailable");
+      }
+      return response.json();
+    }
+
+    return {
+      page,
+      open,
+      openDirectory,
+      readJson,
+      arm(candidate) {
+        if (write) throw formUnavailable();
+        write = candidate;
+        return () => { candidate.closed = true; };
+      },
+    };
+  }
+
   async function withAdmin(action) {
     let browser;
     try {
+      if (withCompanySession) {
+        return await withCompanySession(async ({ page, context, companyId: authenticatedCompanyId }) => {
+          if (authenticatedCompanyId !== companyId || page.url() !== directoryUrl || page.context() !== context ||
+            context.pages().length !== 1 || context.serviceWorkers().length) {
+            throw new Error("Unverified Displayr company session");
+          }
+          return action(await openSession({ page, context }, true));
+        });
+      }
       const cookies = await authenticateAdmin();
       browser = await chromium.launch({
         headless: true,
@@ -160,86 +277,8 @@ export function createWorkspaceGroupAdmin({
         ...cookie,
         expires: cookie.expires ? cookie.expires / 1000 : -1,
       })));
-      await context.routeWebSocket("**/*", (socket) => socket.close());
       const page = await context.newPage();
-      page.setDefaultTimeout(timeout);
-      let allowedNavigation;
-      let write;
-      await context.route("**/*", async (route) => {
-        const request = route.request();
-        try {
-          const url = new URL(request.url());
-          if (["GET", "HEAD"].includes(request.method()) && url.href === allowedNavigation &&
-            request.isNavigationRequest() && request.frame() === page.mainFrame()) {
-            const response = await route.fetch({ maxRedirects: 0, maxRetries: 0, timeout });
-            if (response.ok()) return await route.fulfill({ response });
-          }
-          const staticContentType = staticType(request, url);
-          if (staticContentType) {
-            const headers = url.origin === origin
-              ? request.headers()
-              : { ...request.headers(), cookie: "", authorization: "", referer: origin };
-            const response = await route.fetch({ headers, maxRedirects: 0, maxRetries: 0, timeout });
-            if (response.ok() && staticContentType.test(response.headers()["content-type"] ?? "")) {
-              return await route.fulfill({ response });
-            }
-          }
-          if (write && !write.observed && request.method() === "POST" &&
-            url.href === postUrl && page.url() === write.source &&
-            request.frame() === page.mainFrame()) {
-            write.observed = true;
-            try {
-              if (!await matchesPayload(request, write.fields, tokenFields)) {
-                write.result.resolve("form");
-              } else if (await write.authorizeSubmission() === true) {
-                // Follow no redirects and never retry the vendor submission.
-                const response = await route.fetch({ maxRedirects: 0, maxRetries: 0, timeout });
-                if (response.ok()) {
-                  await route.fulfill({ response });
-                  write.result.resolve("accepted");
-                  return;
-                }
-                write.result.resolve("uncertain");
-              } else {
-                write.result.resolve("denied");
-              }
-            } catch {
-              write.result.resolve("uncertain");
-            }
-          }
-        } catch {
-          // Only the verified routes and observed write may proceed.
-        }
-        await route.abort().catch(() => {});
-      });
-
-      async function open(url) {
-        allowedNavigation = url;
-        try {
-          const response = await page.goto(url, { waitUntil: "load", timeout });
-          if (!response?.ok() || page.url() !== url) throw new Error("Displayr page unavailable");
-        } finally {
-          allowedNavigation = null;
-        }
-      }
-
-      async function readJson(path, parameters) {
-        const url = new URL(path, origin);
-        url.search = new URLSearchParams(parameters).toString();
-        const response = await context.request.get(url.href, {
-          maxRedirects: 0,
-          maxRetries: 0,
-          timeout,
-          headers: { Accept: "application/json", "X-Requested-With": "XMLHttpRequest" },
-        });
-        if (!response.ok() || response.url() !== url.href ||
-          !/^application\/json\s*(?:;|$)/i.test(response.headers()["content-type"] ?? "")) {
-          throw new Error("Displayr workspace group readback unavailable");
-        }
-        return response.json();
-      }
-
-      return await action({ page, open, readJson, arm: (candidate) => { write = candidate; } });
+      return await action(await openSession({ page, context }, false));
     } catch (error) {
       if (error?.code === "group_form_unavailable") throw formUnavailable();
       throw new Error("Displayr workspace group browser unavailable");
@@ -248,23 +287,26 @@ export function createWorkspaceGroupAdmin({
     }
   }
 
-  async function directory({ page, open }) {
-    await open(directoryUrl);
-    const data = await page.evaluate(({ groupPath, groupIdParameter, selectors, newGroupPath }) => {
+  async function directory({ page, openDirectory }) {
+    await openDirectory();
+    await page.getByRole("link", { name: newGroupLabel }).first().waitFor({ state: "visible", timeout });
+    const data = await page.evaluate(({ groupPath, groupIdParameter, selectors, newGroupPath, newGroupLabel }) => {
       const parse = (link) => new URL(link.href, document.baseURI);
+      const visible = (node) => node.getClientRects().length > 0 && getComputedStyle(node).visibility === "visible";
+      const matchesLabel = new RegExp(newGroupLabel, "i");
       const tables = [...document.querySelectorAll(selectors.groupTable || "table")]
-        .filter((table) => table instanceof HTMLTableElement &&
+        .filter((table) => table instanceof HTMLTableElement && visible(table) &&
           [...table.querySelectorAll("a[href]")].some((link) => new URL(link.href).pathname === groupPath &&
             new URL(link.href).searchParams.has(groupIdParameter))
         );
       const controls = [...document.querySelectorAll("a[href]")].filter((link) =>
-        /^\+?\s*new (?:user )?group$/i.test(link.textContent.trim()) && parse(link).pathname === newGroupPath
+        visible(link) && matchesLabel.test(link.textContent.trim()) && parse(link).pathname === newGroupPath
       );
       if (tables.length !== 1 || controls.length !== 1) return null;
       const table = tables[0];
       const wrapper = table.closest(".dataTables_wrapper, .dt-container") || table.parentElement;
       const pagination = ".dataTables_paginate, .dt-paging, .pagination, [aria-label*='pagination' i], a[rel='next'], input[type='search']";
-      if (wrapper?.querySelector(pagination)) return null;
+      if (wrapper && [...wrapper.querySelectorAll(pagination)].some(visible)) return null;
       const [header, ...rows] = [...table.rows];
       if (!header || header.cells[0]?.tagName !== "TH" ||
         header.cells[0].textContent.trim().toLowerCase() !== "name") return null;
@@ -277,7 +319,7 @@ export function createWorkspaceGroupAdmin({
         groups.push({ href: parse(links[0]).href, name: links[0].textContent.trim() });
       }
       return { groups, createHref: parse(controls[0]).href };
-    }, { groupPath, groupIdParameter, selectors, newGroupPath: contract.newGroupPath });
+    }, { groupPath, groupIdParameter, selectors, newGroupPath: contract.newGroupPath, newGroupLabel: newGroupLabel.source });
     if (!data) throw new Error("Displayr workspace group directory unavailable");
 
     const expectedNewGroup = pageUrl(contract.newGroupPath, contract.newGroupCompanyInUrl);
@@ -334,75 +376,87 @@ export function createWorkspaceGroupAdmin({
     }, { selectors, companyId });
   }
 
+  async function listGroups(session) {
+    return (await directory(session)).groups;
+  }
+
+  async function readGroup(session, groupId) {
+    if (typeof groupId !== "string" || !numericId.test(groupId)) throw new Error("Invalid Displayr group");
+    const { groups } = await directory(session);
+    const match = groups.find(({ id }) => id === groupId);
+    if (!match) throw new Error("Displayr group disappeared");
+    const [details, membership] = await Promise.all([
+      session.readJson("/Group/GetGroupDetails", { company_id: companyId, group_id: groupId }),
+      session.readJson("/Group/AjaxGetGroupMembers", { group_id: groupId }),
+    ]);
+    if (typeof details?.Name !== "string" || normalizeName(details.Name) !== normalizeName(match.name) ||
+      (typeof details.Notes !== "string" && details.Notes !== null) ||
+      typeof details.CanExplore !== "boolean" || !Array.isArray(membership?.members)) {
+      throw new Error("Displayr workspace group readback unavailable");
+    }
+    return {
+      id: groupId,
+      name: details.Name,
+      notes: details.Notes ?? "",
+      exploreEnabled: details.CanExplore,
+      membersCount: membership.members.length,
+    };
+  }
+
+  async function createGroup(session, { name, notes, authorizeSubmission }) {
+    if (typeof name !== "string" || !name || name !== name.trim() || name.length > 200 ||
+      typeof notes !== "string" || !ownerNotes.test(notes) || typeof authorizeSubmission !== "function") {
+      throw new Error("Invalid Displayr group creation inputs");
+    }
+    const { groups, createHref } = await directory(session);
+    if (groups.some((group) => normalizeName(group.name) === normalizeName(name))) {
+      throw new Error("Displayr group name already taken");
+    }
+    await session.open(createHref);
+    const { page } = session;
+    const before = await inspectForm(page);
+    const save = page.locator(selectors.save);
+    if (!before || before.name.trim() || before.notes.trim() || before.membersCount !== 0 ||
+      await save.count() !== 1 || !await save.isVisible()) throw formUnavailable();
+    await page.locator(selectors.name).fill(name);
+    await page.locator(selectors.notes).fill(notes);
+    await page.locator(selectors.explore).check();
+    const prepared = await inspectForm(page);
+    if (!prepared || prepared.name !== name || prepared.notes !== notes || !prepared.exploreEnabled || prepared.membersCount !== 0) {
+      throw formUnavailable();
+    }
+
+    const fields = new Map(fixedFields);
+    if (payload.company) fields.set(payload.company, [companyId]);
+    fields.set(payload.name, [name]);
+    fields.set(payload.notes, [notes]);
+    fields.set(payload.explore, payload.exploreOn);
+    const result = Promise.withResolvers();
+    const disarm = session.arm({ source: createHref, fields, authorizeSubmission, result });
+    let timer;
+    const deadline = new Promise((resolve) => {
+      timer = setTimeout(() => resolve("uncertain"), 33_000);
+      timer.unref();
+    });
+    try {
+      await save.click({ noWaitAfter: true });
+      const outcome = await Promise.race([result.promise, deadline]);
+      if (outcome === "form") throw formUnavailable();
+      if (outcome !== "accepted") throw new Error("Displayr workspace group creation unconfirmed");
+    } finally {
+      clearTimeout(timer);
+      disarm();
+    }
+  }
+
   return {
-    listGroups: () => withAdmin(async (session) => (await directory(session)).groups),
-
-    readGroup: (groupId) => withAdmin(async (session) => {
-      if (typeof groupId !== "string" || !numericId.test(groupId)) throw new Error("Invalid Displayr group");
-      const { groups } = await directory(session);
-      const match = groups.find(({ id }) => id === groupId);
-      if (!match) throw new Error("Displayr group disappeared");
-      const [details, membership] = await Promise.all([
-        session.readJson("/Group/GetGroupDetails", { company_id: companyId, group_id: groupId }),
-        session.readJson("/Group/AjaxGetGroupMembers", { group_id: groupId }),
-      ]);
-      if (typeof details?.Name !== "string" || normalizeName(details.Name) !== normalizeName(match.name) ||
-        (typeof details.Notes !== "string" && details.Notes !== null) ||
-        typeof details.CanExplore !== "boolean" || !Array.isArray(membership?.members)) {
-        throw new Error("Displayr workspace group readback unavailable");
-      }
-      return {
-        id: groupId,
-        name: details.Name,
-        notes: details.Notes ?? "",
-        exploreEnabled: details.CanExplore,
-        membersCount: membership.members.length,
-      };
-    }),
-
-    createGroup: ({ name, notes, authorizeSubmission }) => withAdmin(async (session) => {
-      if (typeof name !== "string" || !name || name !== name.trim() || name.length > 200 ||
-        typeof notes !== "string" || !ownerNotes.test(notes) || typeof authorizeSubmission !== "function") {
-        throw new Error("Invalid Displayr group creation inputs");
-      }
-      const { groups, createHref } = await directory(session);
-      if (groups.some((group) => normalizeName(group.name) === normalizeName(name))) {
-        throw new Error("Displayr group name already taken");
-      }
-      await session.open(createHref);
-      const { page } = session;
-      const before = await inspectForm(page);
-      const save = page.locator(selectors.save);
-      if (!before || before.name.trim() || before.notes.trim() || before.membersCount !== 0 ||
-        await save.count() !== 1 || !await save.isVisible()) throw formUnavailable();
-      await page.locator(selectors.name).fill(name);
-      await page.locator(selectors.notes).fill(notes);
-      await page.locator(selectors.explore).check();
-      const prepared = await inspectForm(page);
-      if (!prepared || prepared.name !== name || prepared.notes !== notes || !prepared.exploreEnabled || prepared.membersCount !== 0) {
-        throw formUnavailable();
-      }
-
-      const fields = new Map(fixedFields);
-      if (payload.company) fields.set(payload.company, [companyId]);
-      fields.set(payload.name, [name]);
-      fields.set(payload.notes, [notes]);
-      fields.set(payload.explore, payload.exploreOn);
-      const result = Promise.withResolvers();
-      session.arm({ source: createHref, fields, authorizeSubmission, result });
-      let timer;
-      const deadline = new Promise((resolve) => {
-        timer = setTimeout(() => resolve("uncertain"), 33_000);
-        timer.unref();
-      });
-      try {
-        await save.click({ noWaitAfter: true });
-        const outcome = await Promise.race([result.promise, deadline]);
-        if (outcome === "form") throw formUnavailable();
-        if (outcome !== "accepted") throw new Error("Displayr workspace group creation unconfirmed");
-      } finally {
-        clearTimeout(timer);
-      }
-    }),
+    withJob: (action) => withAdmin((session) => action({
+      listGroups: () => listGroups(session),
+      readGroup: (groupId) => readGroup(session, groupId),
+      createGroup: (input) => createGroup(session, input),
+    })),
+    listGroups: () => withAdmin(listGroups),
+    readGroup: (groupId) => withAdmin((session) => readGroup(session, groupId)),
+    createGroup: (input) => withAdmin((session) => createGroup(session, input)),
   };
 }
