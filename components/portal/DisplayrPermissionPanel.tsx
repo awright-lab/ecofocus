@@ -12,6 +12,7 @@ type Viewer = {
     invitationAttempted?: boolean;
     canRetryInvitation?: boolean;
     canResumeInvitation?: boolean;
+    canTraceInvitation?: boolean;
   } | null;
 };
 const onboardingLabels: Record<string, string> = {
@@ -37,7 +38,12 @@ const onboardingReasons: Record<string, string> = {
     "The worker will check for an existing invitation before retrying.",
   invitation_retry_attempted:
     "One automatic retry was authorized. Waiting for the invitation.",
+  invitation_trace_requested:
+    "The worker will check for an existing invitation before tracing the retry.",
+  invitation_trace_attempted:
+    "The traced retry reached submission. Waiting for the invitation.",
 };
+type InvitationAction = "retry_invitation" | "resume_expired_invitation" | "trace_invitation";
 const reasonLabels: Record<string, string> = {
   "group_update_failed:administrator_login":
     "Displayr administrator sign-in failed.",
@@ -157,7 +163,7 @@ export function DisplayrPermissionPanel({
     }
   }
 
-  async function requestInvitation(userId: string, resume: boolean) {
+  async function requestInvitation(userId: string, action: InvitationAction) {
     setRetryingUserId(userId);
     setMessage("");
     try {
@@ -165,7 +171,7 @@ export function DisplayrPermissionPanel({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          action: resume ? "resume_expired_invitation" : "retry_invitation",
+          action,
           userId,
           companyId,
           dashboardSlug,
@@ -354,7 +360,10 @@ export function DisplayrPermissionPanel({
                 <button
                   type="button"
                   disabled={retryingUserId !== null || saving}
-                  onClick={() => requestInvitation(viewer.userId, viewer.provisioning?.canResumeInvitation === true)}
+                  onClick={() => requestInvitation(
+                    viewer.userId,
+                    viewer.provisioning?.canResumeInvitation ? "resume_expired_invitation" : "retry_invitation",
+                  )}
                   className="mt-2 rounded border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-800 hover:border-emerald-400 hover:text-emerald-700 disabled:opacity-50"
                 >
                   {retryingUserId === viewer.userId
@@ -362,6 +371,16 @@ export function DisplayrPermissionPanel({
                     : viewer.provisioning?.canResumeInvitation
                       ? "Resume Displayr setup"
                       : "Retry invitation automatically"}
+                </button>
+              )}
+              {viewer.provisioning?.canTraceInvitation && (
+                <button
+                  type="button"
+                  disabled={retryingUserId !== null || saving}
+                  onClick={() => requestInvitation(viewer.userId, "trace_invitation")}
+                  className="mt-2 rounded border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-800 hover:bg-slate-50 disabled:opacity-50"
+                >
+                  {retryingUserId === viewer.userId ? "Requesting…" : "Retry and trace invitation"}
                 </button>
               )}
               {viewer.reason && (

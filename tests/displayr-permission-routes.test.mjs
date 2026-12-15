@@ -353,6 +353,40 @@ test("admin mapping changes require an actual admin session, same origin and res
       assert.equal(audit.entityId, resume.userId);
       assert.equal(audit.companyId, resume.companyId);
     });
+
+    await t.test("one traced retry preserves the previous attempts", async () => {
+      const action = {
+        action: "trace_invitation",
+        companyId: "b",
+        dashboardSlug: "report",
+        userId: "viewer",
+      };
+      const recoveryTime = new Date().toISOString();
+      const originalTime = fixture.retryRow.invite_attempted_at;
+      Object.assign(fixture.retryRow, {
+        reason: "invitation_retry_attempted",
+        recovery_requested_at: recoveryTime,
+        recovery_invite_attempted_at: null,
+        lease_id: null,
+        lease_until: null,
+      });
+      assert.equal((await call(action)).status, 409);
+      fixture.retryRow.recovery_invite_attempted_at = recoveryTime;
+      fixture.retryRow.lease_id = "busy";
+      assert.equal((await call(action)).status, 409);
+      fixture.retryRow.lease_id = null;
+      fixture.retryRow.recovery_requested_at = "2000-01-01T00:00:00.000Z";
+      assert.equal((await call(action)).status, 409);
+      fixture.retryRow.recovery_requested_at = recoveryTime;
+      assert.equal((await call({ ...action, dashboardSlug: "other" })).status, 409);
+
+      const results = await Promise.all([call(action), call(action)]);
+      assert.deepEqual(results.map((result) => result.status).sort(), [200, 409]);
+      assert.equal(fixture.retryRow.reason, "invitation_trace_requested");
+      assert.equal(fixture.retryRow.invite_attempted_at, originalTime);
+      assert.equal(fixture.retryRow.recovery_invite_attempted_at, recoveryTime);
+      assert.equal(fixture.audits.filter((event) => event.action === "displayr_invitation_trace_requested").length, 1);
+    });
   } finally {
     delete globalThis.__permissionAdmin;
     await rm(dir, { recursive: true, force: true });

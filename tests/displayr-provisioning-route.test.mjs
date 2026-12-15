@@ -29,27 +29,59 @@ test("provisioning requires a private worker, current lease, eligibility and per
     },
     calls: [],
     retryPermitResult: { data: true },
+    traceUpdates: [],
+    beforeTraceUpdate: null,
+    fixtureCredential: null,
     db: {
       from(table) {
+        if (table === "portal_users") {
+          const q = {
+            select: () => q,
+            eq: () => q,
+            neq: () => q,
+            order: () => q,
+            range: async () => ({ data: [{ id: f.row.user_id }] }),
+          };
+          return q;
+        }
         assert.equal(table, "portal_displayr_provisioning");
         const filters = [];
+        let updates;
         const where = (predicate) => {
           filters.push(predicate);
           return q;
         };
         const q = {
           select: () => q,
+          update(values) {
+            updates = values;
+            return q;
+          },
           eq: (key, value) => where((row) => row[key] === value),
           gt: (key, value) => where((row) => row[key] > value),
-          maybeSingle: async () => ({
-            data:
-              f.row && filters.every((match) => match(f.row)) ? f.row : null,
-          }),
+          is: (key, value) => where((row) => row[key] === value),
+          not: (key, operator, value) =>
+            where((row) => operator === "is" && row[key] !== value),
+          async maybeSingle() {
+            if (updates) f.beforeTraceUpdate?.();
+            if (!f.row || !filters.every((match) => match(f.row))) {
+              return { data: null };
+            }
+            if (updates) {
+              Object.assign(f.row, updates);
+              f.traceUpdates.push(updates);
+            }
+            return { data: { ...f.row } };
+          },
+          single: () => q.maybeSingle(),
         };
         return q;
       },
       rpc: async (name, args) => {
         f.calls.push({ name, args });
+        if (name === "portal_displayr_claim_provisioning") {
+          return { data: f.row.lease_id };
+        }
         return name === "portal_displayr_provisioning_permit_invite_retry"
           ? f.retryPermitResult
           : { data: true };
@@ -84,7 +116,7 @@ test("provisioning requires a private worker, current lease, eligibility and per
               contents: a.path.includes("supabase")
                 ? "export const getServiceSupabase=()=>globalThis.__provisionRoute.db;"
                 : a.path.endsWith("displayr-provisioning-store")
-                  ? 'export const provisioningEnabled=()=>globalThis.__provisionRoute.enabled;export const provisioningEligible=async()=>globalThis.__provisionRoute.eligible;export const ensureProvisioning=async()=>{};export const openProvisioningCredential=()=>{throw Error("Unexpected credential read")};'
+                  ? 'export const provisioningEnabled=()=>globalThis.__provisionRoute.enabled;export const provisioningEligible=async()=>globalThis.__provisionRoute.eligible;export const ensureProvisioning=async()=>{};export const openProvisioningCredential=()=>{const fixture=globalThis.__provisionRoute;if(!fixture.fixtureCredential)throw Error("Unexpected credential read");return fixture.fixtureCredential};'
                   : a.path.endsWith("displayr-permission-store")
                     ? 'export const getDisplayrPermissionPlan=async()=>({revision:"r",blocked:false});export const getDisplayrPermissionState=async()=>globalThis.__provisionRoute.state;'
                     : 'export const getProvisioningMailboxReader=async()=>{throw Error("Unexpected mailbox read")};',
@@ -226,6 +258,76 @@ test("provisioning requires a private worker, current lease, eligibility and per
               args: { p_user_id: retry.userId, p_lease_id: retry.leaseId },
             },
           ]);
+        }
+      },
+    );
+    await t.test(
+      "a traced retry is claimable and admitted through its own one-use compare-and-set",
+      async () => {
+        const retry = {
+          operation: "permit",
+          kind: "invite_retry",
+          userId: body.userId,
+          leaseId: body.leaseId,
+        };
+        const timestamps = {
+          created_at: "2000-01-01T00:00:00.000Z",
+          invite_attempted_at: "2000-01-01T01:00:00.000Z",
+          recovery_requested_at: new Date(Date.now() - 60_000).toISOString(),
+          recovery_invite_attempted_at: new Date().toISOString(),
+        };
+        Object.assign(f.row, timestamps, {
+          stage: "invitation_pending",
+          reason: "invitation_trace_requested",
+          activation_attempted_at: null,
+          displayr_user_id: null,
+        });
+        f.fixtureCredential = { email: f.row.email, password: "fixture-only" };
+        const { job } = await (
+          await call({ operation: "claim", existingUserIds: [] })
+        ).json();
+        assert.equal(job.invitationRetryRequested, true);
+        assert.equal(job.createdAt, timestamps.created_at);
+        f.calls.length = 0;
+        f.retryPermitResult = { data: false };
+
+        for (const [field, blockedValue] of [
+          ["stage", "activation_pending"],
+          ["invite_attempted_at", null],
+          ["recovery_requested_at", timestamps.created_at],
+          ["recovery_invite_attempted_at", null],
+          ["activation_attempted_at", timestamps.recovery_invite_attempted_at],
+          ["displayr_user_id", "42"],
+        ]) {
+          const saved = f.row[field];
+          f.row[field] = blockedValue;
+          assert.deepEqual(await (await call(retry)).json(), {
+            accepted: false,
+          });
+          f.row[field] = saved;
+        }
+        const liveLease = f.row.lease_until;
+        f.beforeTraceUpdate = () => {
+          f.row.lease_until = timestamps.created_at;
+        };
+        assert.deepEqual(await (await call(retry)).json(), { accepted: false });
+        f.row.lease_until = liveLease;
+        f.beforeTraceUpdate = null;
+        assert.deepEqual(f.traceUpdates, []);
+        assert.deepEqual(f.calls, []);
+
+        const responses = await Promise.all([call(retry), call(retry)]);
+        const results = await Promise.all(
+          responses.map((response) => response.json()),
+        );
+        assert.deepEqual(results.map(({ accepted }) => accepted).sort(), [
+          false,
+          true,
+        ]);
+        assert.equal(f.traceUpdates.length, 1);
+        assert.equal(f.row.reason, "invitation_trace_attempted");
+        for (const [key, value] of Object.entries(timestamps)) {
+          assert.equal(f.row[key], value);
         }
       },
     );

@@ -19,6 +19,7 @@ const headers = {
 };
 const json = (body: unknown, status = 200) =>
   NextResponse.json(body, { status, headers });
+const invitationWindowMs = 24 * 60 * 60_000;
 async function administrator() {
   const access = await getPortalAccessContext();
   return access?.session &&
@@ -77,19 +78,21 @@ export async function GET(req: NextRequest) {
         activation_attempted_at: string | null;
         displayr_user_id: string | null;
         recovery_requested_at: string | null;
+        recovery_invite_attempted_at: string | null;
       }
     >();
     if (process.env.DISPLAYR_PROVISIONING_ENABLED === "true" && ids.length) {
       for (let offset = 0; offset < ids.length; offset += 100) {
         const result = await db
           .from("portal_displayr_provisioning")
-          .select("user_id,stage,reason,invite_attempted_at,activation_attempted_at,displayr_user_id,recovery_requested_at")
+          .select("user_id,stage,reason,invite_attempted_at,activation_attempted_at,displayr_user_id,recovery_requested_at,recovery_invite_attempted_at")
           .in("user_id", ids.slice(offset, offset + 100));
         if (result.error) throw new Error();
         for (const row of result.data || []) onboarding.set(row.user_id, row);
       }
     }
     const results = [];
+    const invitationWindowStart = Date.now() - invitationWindowMs;
     for (let offset = 0; offset < ids.length; offset += 10) {
       results.push(
         ...(await Promise.all(
@@ -132,6 +135,16 @@ export async function GET(req: NextRequest) {
                       provisioning.activation_attempted_at === null &&
                       provisioning.displayr_user_id === null &&
                       provisioning.recovery_requested_at === null,
+                    canTraceInvitation:
+                      canManageInvitation &&
+                      provisioning.stage === "invitation_pending" &&
+                      provisioning.reason === "invitation_retry_attempted" &&
+                      provisioning.invite_attempted_at !== null &&
+                      provisioning.activation_attempted_at === null &&
+                      provisioning.displayr_user_id === null &&
+                      provisioning.recovery_invite_attempted_at !== null &&
+                      provisioning.recovery_requested_at !== null &&
+                      Date.parse(provisioning.recovery_requested_at) > invitationWindowStart,
                   }
                 : null,
             };
@@ -164,8 +177,9 @@ export async function POST(req: NextRequest) {
     return json({ error: "Invalid request." }, 400);
   }
   const { companyId, dashboardSlug } = body;
-  if (body.action === "retry_invitation" || body.action === "resume_expired_invitation") {
+  if (body.action === "retry_invitation" || body.action === "resume_expired_invitation" || body.action === "trace_invitation") {
     const resuming = body.action === "resume_expired_invitation";
+    const tracing = body.action === "trace_invitation";
     const { userId } = body;
     if (
       typeof companyId !== "string" ||
@@ -181,28 +195,47 @@ export async function POST(req: NextRequest) {
       }
       const db = getServiceSupabase();
       const now = new Date();
-      const { data, error } = resuming
-        ? await db.rpc("portal_displayr_resume_invitation", { p_user_id: userId })
-        : await db
+      let accepted: boolean;
+      if (resuming) {
+        const { data, error } = await db.rpc("portal_displayr_resume_invitation", { p_user_id: userId });
+        if (error) throw new Error();
+        accepted = data === true;
+      } else {
+        const since = new Date(now.getTime() - invitationWindowMs).toISOString();
+        const update = db
           .from("portal_displayr_provisioning")
-          .update({ reason: "invitation_retry_requested", updated_at: now.toISOString() })
+          .update({
+            reason: tracing ? "invitation_trace_requested" : "invitation_retry_requested",
+            updated_at: now.toISOString(),
+          })
           .eq("user_id", userId)
           .eq("stage", "invitation_pending")
-          .is("reason", null)
           .not("invite_attempted_at", "is", null)
           .is("activation_attempted_at", null)
-          .is("displayr_user_id", null)
-          .gt("created_at", new Date(now.getTime() - 24 * 60 * 60_000).toISOString())
-          .select("user_id")
-          .maybeSingle();
-      if (error) throw new Error();
-      if (!data) {
+          .is("displayr_user_id", null);
+        const candidate = tracing
+          ? update
+            .eq("reason", "invitation_retry_attempted")
+            .not("recovery_invite_attempted_at", "is", null)
+            .gt("recovery_requested_at", since)
+            .is("lease_id", null)
+            .is("lease_until", null)
+          : update.is("reason", null).gt("created_at", since);
+        const { data, error } = await candidate.select("user_id").maybeSingle();
+        if (error) throw new Error();
+        accepted = Boolean(data);
+      }
+      if (!accepted) {
         return json({ error: "Invitation recovery is unavailable. Refresh this viewer’s status." }, 409);
       }
       await logPortalAdminAuditEvent({
         access,
-        action: resuming ? "displayr_invitation_recovery_requested" : "displayr_invitation_retry_requested",
-        title: resuming ? "Displayr invitation recovery" : "Displayr invitation retry",
+        action: tracing
+          ? "displayr_invitation_trace_requested"
+          : resuming ? "displayr_invitation_recovery_requested" : "displayr_invitation_retry_requested",
+        title: tracing
+          ? "Displayr invitation trace"
+          : resuming ? "Displayr invitation recovery" : "Displayr invitation retry",
         companyId,
         entityId: userId,
         metadata: { dashboardSlug },

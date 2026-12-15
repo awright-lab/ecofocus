@@ -104,7 +104,9 @@ export async function POST(req: NextRequest) {
               stage: row.stage,
               createdAt: row.created_at,
               invitationAttempted: row.invite_attempted_at !== null,
-              invitationRetryRequested: row.reason === "invitation_retry_requested",
+              invitationRetryRequested:
+                row.reason === "invitation_retry_requested" ||
+                row.reason === "invitation_trace_requested",
               credential: openProvisioningCredential(row),
             },
           });
@@ -151,7 +153,40 @@ export async function POST(req: NextRequest) {
         p_displayr_user_id: body.displayrUserId,
       });
     if (body.operation === "permit" && body.kind === "invite_retry") {
-      return await rpc("portal_displayr_provisioning_permit_invite_retry");
+      if (row.reason !== "invitation_trace_requested") {
+        return await rpc("portal_displayr_provisioning_permit_invite_retry");
+      }
+      const now = Date.now();
+      const recoveryWindowMs = 24 * 60 * 60_000;
+      const nowIso = new Date(now).toISOString();
+      const { data, error } = await db
+        .from("portal_displayr_provisioning")
+        .update({
+          reason: "invitation_trace_attempted",
+          updated_at: nowIso,
+        })
+        .eq("user_id", body.userId)
+        .eq("lease_id", body.leaseId)
+        .gt("lease_until", nowIso)
+        .eq("stage", "invitation_pending")
+        .eq("reason", "invitation_trace_requested")
+        .not("invite_attempted_at", "is", null)
+        .gt("recovery_requested_at", new Date(now - recoveryWindowMs).toISOString())
+        .not("recovery_invite_attempted_at", "is", null)
+        .is("activation_attempted_at", null)
+        .is("displayr_user_id", null)
+        .select("lease_until,recovery_requested_at")
+        .maybeSingle();
+      if (error) throw Error();
+      const decidedAt = Date.now();
+      // A permit consumed at the deadline stays consumed even if forwarding is denied.
+      return json({
+        accepted: Boolean(
+          data &&
+          Date.parse(data.lease_until) > decidedAt &&
+          Date.parse(data.recovery_requested_at) + recoveryWindowMs > decidedAt,
+        ),
+      });
     }
     if (body.operation === "permit")
       return rpc("portal_displayr_provisioning_permit", {
