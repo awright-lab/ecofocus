@@ -211,6 +211,7 @@ async function inspectGroupPage({ page, context, companyId, fromAuthenticatedDir
           }
         } else if (request.method() === "GET" && request.isNavigationRequest() && request.frame() === page.mainFrame() && url.href === outboundNavigation) {
           outboundNavigation = null;
+          if (fromAuthenticatedDirectory && url.href === formUrl) return await route.continue();
           const response = await route.fetch({ maxRedirects: 0, timeout });
           (url.href === directoryUrl ? directory : form).httpStatus = response.status();
           if (response.ok()) return await route.fulfill({ response });
@@ -218,6 +219,7 @@ async function inspectGroupPage({ page, context, companyId, fromAuthenticatedDir
           const media = staticResponseType(request, url);
           if (media) {
             assetCount++;
+            if (fromAuthenticatedDirectory && url.origin === origin) return await route.continue();
             const headers = { ...request.headers(), referer: origin };
             if (url.origin !== origin) Object.assign(headers, { cookie: "", authorization: "" });
             const response = await route.fetch({ headers, maxRedirects: 0, timeout });
@@ -246,6 +248,7 @@ async function inspectGroupPage({ page, context, companyId, fromAuthenticatedDir
     report.stage = "form_get";
     outboundNavigation = formUrl;
     const response = await page.goto(formUrl, { referer: directoryUrl, waitUntil: "domcontentloaded", timeout });
+    if (response) form.httpStatus = response.status();
     form.scopeVerified = response?.ok() === true && page.url() === formUrl;
     if (!form.scopeVerified) return report;
     await page.getByText(/^new user group$/i).first().waitFor({ state: "visible", timeout }).catch(() => {});
