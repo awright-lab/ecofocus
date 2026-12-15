@@ -13,6 +13,7 @@ type Viewer = {
     canRetryInvitation?: boolean;
     canResumeInvitation?: boolean;
     canTraceInvitation?: boolean;
+    canRetryRepairedInvitation?: boolean;
   } | null;
 };
 const onboardingLabels: Record<string, string> = {
@@ -42,8 +43,14 @@ const onboardingReasons: Record<string, string> = {
     "The worker will check for an existing invitation before tracing the retry.",
   invitation_trace_attempted:
     "The traced retry reached submission. Waiting for the invitation.",
+  invitation_repair_verified:
+    "The viewing group was verified for a one-time invitation retry.",
+  invitation_repair_requested:
+    "The worker will check for an existing invitation before retrying with the verified viewing group.",
+  invitation_repair_attempted:
+    "The retry with the verified viewing group was authorized. Waiting for the invitation.",
 };
-type InvitationAction = "retry_invitation" | "resume_expired_invitation" | "trace_invitation";
+type InvitationAction = "retry_invitation" | "resume_expired_invitation" | "trace_invitation" | "retry_repaired_invitation";
 const reasonLabels: Record<string, string> = {
   "group_update_failed:administrator_login":
     "Displayr administrator sign-in failed.",
@@ -169,6 +176,7 @@ export function DisplayrPermissionPanel({
     try {
       const response = await fetch("/api/portal/admin/displayr/permissions", {
         method: "POST",
+        referrerPolicy: "same-origin",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           action,
@@ -381,6 +389,16 @@ export function DisplayrPermissionPanel({
                   className="mt-2 rounded border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-800 hover:bg-slate-50 disabled:opacity-50"
                 >
                   {retryingUserId === viewer.userId ? "Requesting…" : "Retry and trace invitation"}
+                </button>
+              )}
+              {viewer.provisioning?.canRetryRepairedInvitation && (
+                <button
+                  type="button"
+                  disabled={retryingUserId !== null || saving}
+                  onClick={() => requestInvitation(viewer.userId, "retry_repaired_invitation")}
+                  className="mt-2 rounded border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-800 hover:border-emerald-400 hover:text-emerald-700 disabled:opacity-50"
+                >
+                  {retryingUserId === viewer.userId ? "Requesting…" : "Retry invitation with verified viewing group"}
                 </button>
               )}
               {viewer.reason && (

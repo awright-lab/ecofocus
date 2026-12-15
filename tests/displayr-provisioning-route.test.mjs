@@ -27,6 +27,7 @@ test("provisioning requires a private worker, current lease, eligibility and per
       checked_at: new Date().toISOString(),
       viewer_key: "wrong",
     },
+    plan: { revision: "r", blocked: false, groupIds: ["2981029"] },
     calls: [],
     retryPermitResult: { data: true },
     traceUpdates: [],
@@ -118,7 +119,7 @@ test("provisioning requires a private worker, current lease, eligibility and per
                 : a.path.endsWith("displayr-provisioning-store")
                   ? 'export const provisioningEnabled=()=>globalThis.__provisionRoute.enabled;export const provisioningEligible=async()=>globalThis.__provisionRoute.eligible;export const ensureProvisioning=async()=>{};export const openProvisioningCredential=()=>{const fixture=globalThis.__provisionRoute;if(!fixture.fixtureCredential)throw Error("Unexpected credential read");return fixture.fixtureCredential};'
                   : a.path.endsWith("displayr-permission-store")
-                    ? 'export const getDisplayrPermissionPlan=async()=>({revision:"r",blocked:false,groupIds:["2981029"]});export const getDisplayrPermissionState=async()=>globalThis.__provisionRoute.state;'
+                    ? 'export const getDisplayrPermissionPlan=async()=>globalThis.__provisionRoute.plan;export const getDisplayrPermissionState=async()=>globalThis.__provisionRoute.state;'
                     : 'export const getProvisioningMailboxReader=async()=>{throw Error("Unexpected mailbox read")};',
             }));
           },
@@ -396,6 +397,116 @@ test("provisioning requires a private worker, current lease, eligibility and per
       assert.deepEqual(f.row, originalRow);
       assert.equal(f.calls.length, originalCalls);
       assert.equal(f.traceUpdates.length, originalUpdates);
+    });
+
+    await t.test("only a verified current group dry run can precede a one-use repaired invite permit", async (repairTest) => {
+      repairTest.mock.method(console, "info", () => {});
+      const revision = "a".repeat(64);
+      const groupId = "2981029";
+      const timestamps = {
+        created_at: "2000-01-01T00:00:00.000Z",
+        invite_attempted_at: "2000-01-01T01:00:00.000Z",
+        recovery_requested_at: new Date(Date.now() - 60_000).toISOString(),
+        recovery_invite_attempted_at: new Date().toISOString(),
+      };
+      f.plan.revision = revision;
+      Object.assign(f.row, timestamps, {
+        stage: "invitation_pending",
+        reason: "invitation_trace_attempted",
+        activation_attempted_at: null,
+        displayr_user_id: null,
+      });
+      const claim = { operation: "claim", existingUserIds: [] };
+      const { job } = await (await call(claim)).json();
+      assert.equal(job.inspectInvitationForm, true);
+      assert.equal(job.invitationInspectionGroupId, groupId);
+      assert.equal(job.invitationInspectionRevision, revision);
+      assert.equal(job.invitationRepair, undefined);
+
+      const scope = { userId: body.userId, leaseId: body.leaseId, groupId, revision };
+      const report = {
+        stage: "captured",
+        directoryStatus: "absent",
+        ajaxReady: true,
+        transport: "xhr",
+        xhr: true,
+        bodyParsed: true,
+        companyMatches: true,
+        emailMatches: true,
+        namePresent: true,
+        userTypePresent: true,
+        duplicatesSafe: true,
+        selectedGroupMatches: true,
+        groupFieldPresent: true,
+        groupCount: 1,
+      };
+      const inspection = { ...scope, operation: "invitation_inspection", variant: "verified_group", report };
+      const permit = { ...scope, operation: "permit", kind: "invite_repair" };
+      const verified = `invitation_repair_verified:${revision}:${groupId}`;
+      const requested = `invitation_repair_requested:${revision}:${groupId}`;
+      const attempted = `invitation_repair_attempted:${revision}:${groupId}`;
+      const initialUpdates = f.traceUpdates.length;
+      f.calls.length = 0;
+      const outcome = async (input) => (await call(input)).json();
+      assert.deepEqual(await outcome(permit), { accepted: false });
+      for (const input of [
+        { ...inspection, variant: "empty_group" },
+        { ...inspection, groupId: "7" },
+        { ...inspection, revision: "b".repeat(64) },
+        { ...inspection, report: { ...report, directoryStatus: "invited" } },
+        { ...inspection, report: { ...report, transport: "document" } },
+        { ...inspection, report: { ...report, duplicatesSafe: false } },
+        { ...inspection, report: { ...report, selectedGroupMatches: false } },
+        { ...inspection, report: { ...report, groupCount: 2 } },
+      ]) {
+        assert.deepEqual(await outcome(input), { accepted: true });
+        assert.equal(f.row.reason, "invitation_trace_attempted");
+      }
+      const liveLease = f.row.lease_until;
+      f.beforeTraceUpdate = () => { f.row.lease_until = timestamps.created_at; };
+      assert.deepEqual(await outcome(inspection), { accepted: true });
+      f.beforeTraceUpdate = null;
+      f.row.lease_until = liveLease;
+      assert.equal(f.traceUpdates.length, initialUpdates);
+      assert.deepEqual(f.calls, []);
+
+      assert.deepEqual(await outcome(inspection), { accepted: true });
+      assert.equal(f.row.reason, verified);
+      assert.deepEqual(await outcome(permit), { accepted: false });
+      assert.equal(f.traceUpdates.length, initialUpdates + 1);
+
+      // The support admin route performs this separate request transition.
+      f.row.reason = requested;
+      const pending = await outcome(claim);
+      assert.deepEqual(pending.job.invitationRepair, { groupId, revision });
+      assert.equal(pending.job.invitationRetryRequested, true);
+      f.calls.length = 0;
+      assert.deepEqual(await outcome({ ...permit, groupId: "7" }), { accepted: false });
+      assert.deepEqual(await outcome({ ...permit, revision: "b".repeat(64) }), { accepted: false });
+      f.plan.groupIds = [groupId, "7"];
+      assert.equal((await outcome(claim)).job.invitationRepair, undefined);
+      assert.deepEqual(await outcome(permit), { accepted: false });
+      f.plan.groupIds = [groupId];
+      f.row.recovery_requested_at = timestamps.created_at;
+      assert.deepEqual(await outcome(permit), { accepted: false });
+      f.row.recovery_requested_at = timestamps.recovery_requested_at;
+      f.beforeTraceUpdate = () => { f.row.lease_until = timestamps.created_at; };
+      assert.deepEqual(await outcome(permit), { accepted: false });
+      f.beforeTraceUpdate = null;
+      f.row.lease_until = liveLease;
+      assert.equal(f.row.reason, requested);
+      assert.equal(f.traceUpdates.length, initialUpdates + 1);
+
+      const results = await Promise.all([outcome(permit), outcome(permit)]);
+      assert.deepEqual(results.map(({ accepted }) => accepted).sort(), [false, true]);
+      assert.deepEqual(await outcome(permit), { accepted: false });
+      assert.equal(f.row.reason, attempted);
+      assert.deepEqual(f.calls.map(({ name }) => name), ["portal_displayr_claim_provisioning"]);
+      assert.deepEqual(f.traceUpdates.slice(initialUpdates).map((update) => Object.keys(update)), [
+        ["reason", "updated_at"],
+        ["reason", "updated_at"],
+      ]);
+      for (const [key, value] of Object.entries(timestamps)) assert.equal(f.row[key], value);
     });
   } finally {
     if (previous === undefined)

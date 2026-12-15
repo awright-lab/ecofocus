@@ -108,6 +108,7 @@ test("admin mapping changes require an actual admin session, same origin and res
     audits: [],
     sourceUrl: "https://app.displayr.com/Dashboard?project_id=123",
     plan: {
+      revision: "b".repeat(64),
       blocked: false,
       groupIds: ["7"],
       assignments: [
@@ -146,6 +147,9 @@ test("admin mapping changes require an actual admin session, same origin and res
               return query;
             },
             select: () => query,
+            in: async (key, values) => ({
+              data: values.includes(fixture.retryRow[key]) ? [{ ...fixture.retryRow }] : [],
+            }),
             eq: (key, value) => where((row) => row[key] === value),
             is: (key, value) => where((row) => row[key] === value),
             not: (key, operator, value) =>
@@ -154,6 +158,7 @@ test("admin mapping changes require an actual admin session, same origin and res
             async maybeSingle() {
               if (!filters.every((match) => match(fixture.retryRow)))
                 return { data: null };
+              if (!changes) return { data: { ...fixture.retryRow } };
               Object.assign(fixture.retryRow, changes);
               return { data: { user_id: fixture.retryRow.user_id } };
             },
@@ -166,6 +171,9 @@ test("admin mapping changes require an actual admin session, same origin and res
           },
           eq() {
             return q;
+          },
+          then(resolve) {
+            resolve({ data: table === "portal_users" ? [{ id: "viewer", name: "Viewer" }] : [] });
           },
           async maybeSingle() {
             return {
@@ -227,7 +235,7 @@ test("admin mapping changes require an actual admin session, same origin and res
         },
       ],
     });
-    const { POST } = await import(pathToFileURL(join(dir, "admin.mjs")));
+    const { GET, POST } = await import(pathToFileURL(join(dir, "admin.mjs")));
     const body = {
       companyId: "a",
       dashboardSlug: "report",
@@ -386,6 +394,66 @@ test("admin mapping changes require an actual admin session, same origin and res
       assert.equal(fixture.retryRow.invite_attempted_at, originalTime);
       assert.equal(fixture.retryRow.recovery_invite_attempted_at, recoveryTime);
       assert.equal(fixture.audits.filter((event) => event.action === "displayr_invitation_trace_requested").length, 1);
+    });
+
+    await t.test("a verified repair queues one scoped retry without exposing approval details", async () => {
+      const action = {
+        action: "retry_repaired_invitation",
+        companyId: "b",
+        dashboardSlug: "report",
+        userId: "viewer",
+      };
+      const revision = fixture.plan.revision;
+      const groupId = fixture.plan.groupIds[0];
+      const verified = `invitation_repair_verified:${revision}:${groupId}`;
+      const recoveryTime = new Date().toISOString();
+      Object.assign(fixture.retryRow, {
+        reason: verified,
+        recovery_requested_at: recoveryTime,
+        recovery_invite_attempted_at: recoveryTime,
+        lease_id: null,
+        lease_until: null,
+      });
+      async function status() {
+        const response = await GET(new NextRequest(
+          "https://portal.ecofocusresearch.com/api/portal/admin/displayr/permissions?companyId=b&dashboardSlug=report",
+        ));
+        assert.equal(response.status, 200);
+        return (await response.json()).viewers[0].provisioning;
+      }
+
+      const initial = await status();
+      assert.equal(initial.canRetryRepairedInvitation, true);
+      assert.equal(initial.reason, "invitation_repair_verified");
+      assert.equal((await call({ ...action, dashboardSlug: "other" })).status, 409);
+      assert.equal((await call(action, "https://attacker.example")).status, 403);
+      fixture.retryRow.lease_id = "busy";
+      assert.equal((await call(action)).status, 409);
+      fixture.retryRow.lease_id = null;
+      fixture.retryRow.recovery_requested_at = "2000-01-01T00:00:00.000Z";
+      assert.equal((await status()).canRetryRepairedInvitation, false);
+      assert.equal((await call(action)).status, 409);
+      fixture.retryRow.recovery_requested_at = recoveryTime;
+      fixture.plan.revision = "c".repeat(64);
+      assert.equal((await status()).canRetryRepairedInvitation, false);
+      assert.equal((await call(action)).status, 409);
+      fixture.plan.revision = revision;
+
+      const originalTime = fixture.retryRow.invite_attempted_at;
+      const results = await Promise.all([call(action), call(action)]);
+      assert.deepEqual(results.map(({ status }) => status).sort(), [200, 409]);
+      assert.equal(fixture.retryRow.reason, `invitation_repair_requested:${revision}:${groupId}`);
+      assert.equal(fixture.retryRow.invite_attempted_at, originalTime);
+      assert.equal(fixture.retryRow.recovery_requested_at, recoveryTime);
+      assert.equal(fixture.retryRow.recovery_invite_attempted_at, recoveryTime);
+      const requested = await status();
+      assert.equal(requested.canRetryRepairedInvitation, false);
+      assert.equal(requested.reason, "invitation_repair_requested");
+      const events = fixture.audits.filter((event) => event.action === "displayr_repaired_invitation_retry_requested");
+      assert.equal(events.length, 1);
+      assert.equal(events[0].entityId, action.userId);
+      assert.equal(events[0].companyId, action.companyId);
+      assert.deepEqual(events[0].metadata, { dashboardSlug: action.dashboardSlug, revision, groupId });
     });
   } finally {
     delete globalThis.__permissionAdmin;

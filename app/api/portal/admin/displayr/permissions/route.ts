@@ -11,6 +11,12 @@ import {
   getDisplayrPermissionState,
 } from "@/lib/portal/displayr-permission-store";
 import { isAutomaticDisplayrUser, isDisplayrManagedUser } from "@/lib/portal/displayr-gateway-config";
+import {
+  invitationRepairReason,
+  invitationRepairWindowOpen,
+  matchesInvitationRepair,
+  parseInvitationRepair,
+} from "@/lib/portal/displayr-invitation-repair";
 import { provisioningEligible } from "@/lib/portal/displayr-provisioning-store";
 import { logPortalAdminAuditEvent } from "@/lib/portal/admin-audit";
 const headers = {
@@ -102,6 +108,7 @@ export async function GET(req: NextRequest) {
               getDisplayrPermissionState(userId),
             ]);
             const provisioning = onboarding.get(userId);
+            const repair = parseInvitationRepair(provisioning?.reason);
             const canManageInvitation =
               process.env.DISPLAYR_GATEWAY_ENABLED === "true" &&
               isAutomaticDisplayrUser(userId) &&
@@ -110,6 +117,14 @@ export async function GET(req: NextRequest) {
               plan.assignments.some(
                 (assignment) => assignment.companyId === companyId && assignment.dashboardSlug === dashboardSlug,
               );
+            const canRetryRepairedInvitation = Boolean(
+              provisioning &&
+              canManageInvitation &&
+              repair?.stage === "verified" &&
+              invitationRepairWindowOpen(provisioning) &&
+              matchesInvitationRepair(plan, repair) &&
+              await provisioningEligible(userId, { companyId, dashboardSlug }),
+            );
             return {
               userId,
               name: users.data.find((u) => u.id === userId)?.name || userId,
@@ -120,8 +135,9 @@ export async function GET(req: NextRequest) {
               provisioning: provisioning
                 ? {
                     stage: provisioning.stage,
-                    reason: provisioning.reason,
+                    reason: repair ? `invitation_repair_${repair.stage}` : provisioning.reason,
                     invitationAttempted: provisioning.invite_attempted_at !== null,
+                    canRetryRepairedInvitation,
                     canRetryInvitation:
                       canManageInvitation &&
                       provisioning.stage === "invitation_pending" &&
@@ -177,7 +193,12 @@ export async function POST(req: NextRequest) {
     return json({ error: "Invalid request." }, 400);
   }
   const { companyId, dashboardSlug } = body;
-  if (body.action === "retry_invitation" || body.action === "resume_expired_invitation" || body.action === "trace_invitation") {
+  if (
+    body.action === "retry_invitation" ||
+    body.action === "resume_expired_invitation" ||
+    body.action === "trace_invitation" ||
+    body.action === "retry_repaired_invitation"
+  ) {
     const resuming = body.action === "resume_expired_invitation";
     const tracing = body.action === "trace_invitation";
     const { userId } = body;
@@ -194,6 +215,57 @@ export async function POST(req: NextRequest) {
         return json({ error: "This viewer is not eligible for setup on this dashboard." }, 409);
       }
       const db = getServiceSupabase();
+      if (body.action === "retry_repaired_invitation") {
+        const { data: row, error: readError } = await db
+          .from("portal_displayr_provisioning")
+          .select("stage,reason,invite_attempted_at,activation_attempted_at,displayr_user_id,recovery_requested_at,recovery_invite_attempted_at,lease_id,lease_until")
+          .eq("user_id", userId)
+          .maybeSingle();
+        if (readError) throw new Error();
+        const repair = parseInvitationRepair(row?.reason);
+        const unavailable = () => json({ error: "The verified invitation retry is unavailable. Refresh this viewer’s status." }, 409);
+        if (
+          repair?.stage !== "verified" || !row ||
+          !invitationRepairWindowOpen(row) || row.lease_id !== null || row.lease_until !== null
+        ) return unavailable();
+
+        const plan = await getDisplayrPermissionPlan(userId);
+        if (
+          !matchesInvitationRepair(plan, repair) ||
+          !plan.assignments.some(
+            (assignment) => assignment.companyId === companyId && assignment.dashboardSlug === dashboardSlug,
+          )
+        ) return unavailable();
+
+        const now = new Date();
+        const { data, error } = await db
+          .from("portal_displayr_provisioning")
+          .update({ reason: invitationRepairReason("requested", repair), updated_at: now.toISOString() })
+          .eq("user_id", userId)
+          .eq("stage", "invitation_pending")
+          .eq("reason", invitationRepairReason("verified", repair))
+          .eq("invite_attempted_at", row.invite_attempted_at)
+          .eq("recovery_requested_at", row.recovery_requested_at)
+          .eq("recovery_invite_attempted_at", row.recovery_invite_attempted_at)
+          .gt("recovery_requested_at", new Date(now.getTime() - invitationWindowMs).toISOString())
+          .is("activation_attempted_at", null)
+          .is("displayr_user_id", null)
+          .is("lease_id", null)
+          .is("lease_until", null)
+          .select("user_id")
+          .maybeSingle();
+        if (error) throw new Error();
+        if (!data) return unavailable();
+        await logPortalAdminAuditEvent({
+          access,
+          action: "displayr_repaired_invitation_retry_requested",
+          title: "Retry with verified Displayr viewing group",
+          companyId,
+          entityId: userId,
+          metadata: { dashboardSlug, revision: repair.revision, groupId: repair.groupId },
+        });
+        return json({ ok: true });
+      }
       const now = new Date();
       let accepted: boolean;
       if (resuming) {

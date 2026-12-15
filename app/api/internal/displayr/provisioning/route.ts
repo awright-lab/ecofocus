@@ -13,6 +13,13 @@ import {
 } from "@/lib/portal/displayr-permission-store";
 import { permissionStatus } from "@/lib/portal/displayr-permissions";
 import { getProvisioningMailboxReader } from "@/lib/portal/displayr-mailbox-reader";
+import {
+  invitationRepairReason,
+  invitationRepairWindowMs,
+  invitationRepairWindowOpen,
+  matchesInvitationRepair,
+  parseInvitationRepair,
+} from "@/lib/portal/displayr-invitation-repair";
 const headers = {
   "Cache-Control": "no-store",
   "Referrer-Policy": "no-referrer",
@@ -25,6 +32,7 @@ const inspectionEnums = {
     "administrator_browser",
     "directory",
     "open_form",
+    "form_hydration",
     "prepare_form",
     "form_snapshot",
     "save_capture",
@@ -32,6 +40,7 @@ const inspectionEnums = {
   ]),
   directoryStatus: new Set(["absent", "invited", "active", "ambiguous", "unknown"]),
   encoding: new Set(["form", "multipart", "json", "other"]),
+  transport: new Set(["document", "xhr", "fetch", "other"]),
 };
 const inspectionFlags = [
   "bodyParsed",
@@ -41,11 +50,13 @@ const inspectionFlags = [
   "userTypePresent",
   "groupFieldPresent",
   "groupRequired",
+  "ajaxReady",
   "selectedGroupMatches",
   "duplicatesSafe",
   "csrfFieldPresent",
   "csrfHeaderPresent",
   "csrfCookiePresent",
+  "csrfCookieAttached",
   "xhr",
 ];
 
@@ -77,6 +88,11 @@ function sanitizeInvitationInspection(report: unknown) {
       value > 1000
     ) return null;
     safe[key] = value;
+  }
+  if (Object.hasOwn(input, "bootstrapStatus")) {
+    const status = input.bootstrapStatus;
+    if (typeof status !== "number" || !Number.isInteger(status) || status < 100 || status > 599) return null;
+    safe.bootstrapStatus = status;
   }
   return safe;
 }
@@ -157,11 +173,16 @@ export async function POST(req: NextRequest) {
           if (readError || !row) throw Error();
           const inspectInvitationForm = row.stage === "invitation_pending" &&
             row.reason === "invitation_trace_attempted";
-          const inspectionPlan = inspectInvitationForm
+          const repair = parseInvitationRepair(row.reason);
+          const requestedRepair = repair?.stage === "requested" && invitationRepairWindowOpen(row) ? repair : null;
+          const inspectionPlan = inspectInvitationForm || requestedRepair
             ? await getDisplayrPermissionPlan(user.id).catch(() => null)
             : null;
-          const invitationInspectionGroupId = inspectionPlan && !inspectionPlan.blocked &&
+          const invitationInspectionGroupId = inspectInvitationForm && inspectionPlan && !inspectionPlan.blocked &&
             inspectionPlan.groupIds.length === 1 ? inspectionPlan.groupIds[0] : null;
+          const invitationRepair = requestedRepair && inspectionPlan && matchesInvitationRepair(inspectionPlan, requestedRepair)
+            ? { groupId: requestedRepair.groupId, revision: requestedRepair.revision }
+            : null;
           return json({
             job: {
               userId: user.id,
@@ -175,9 +196,13 @@ export async function POST(req: NextRequest) {
               invitationAttempted: row.invite_attempted_at !== null,
               invitationRetryRequested:
                 row.reason === "invitation_retry_requested" ||
-                row.reason === "invitation_trace_requested",
+                row.reason === "invitation_trace_requested" || invitationRepair !== null,
               inspectInvitationForm,
-              ...(invitationInspectionGroupId ? { invitationInspectionGroupId } : {}),
+              ...(invitationInspectionGroupId && inspectionPlan ? {
+                invitationInspectionGroupId,
+                invitationInspectionRevision: inspectionPlan.revision,
+              } : {}),
+              ...(invitationRepair ? { invitationRepair } : {}),
               credential: openProvisioningCredential(row),
             },
           });
@@ -226,6 +251,34 @@ export async function POST(req: NextRequest) {
       }
       console.info("[displayr-provisioning] invitation form inspection " +
         JSON.stringify(variant ? { ...report, variant } : report));
+      if (variant === "verified_group" && report.stage === "captured" &&
+        report.directoryStatus === "absent" && report.ajaxReady === true && report.transport === "xhr" &&
+        report.xhr === true && report.bodyParsed === true && report.companyMatches === true &&
+        report.emailMatches === true && report.namePresent === true && report.userTypePresent === true &&
+        report.duplicatesSafe === true && report.selectedGroupMatches === true && report.groupCount === 1 &&
+        typeof body.groupId === "string" && typeof body.revision === "string" && invitationRepairWindowOpen(row)) {
+        const plan = await getDisplayrPermissionPlan(body.userId);
+        const approval = { revision: body.revision, groupId: body.groupId };
+        if (matchesInvitationRepair(plan, approval)) {
+          const now = Date.now();
+          const result = await db.from("portal_displayr_provisioning")
+            .update({ reason: invitationRepairReason("verified", approval), updated_at: new Date(now).toISOString() })
+            .eq("user_id", body.userId)
+            .eq("lease_id", body.leaseId)
+            .gt("lease_until", new Date(now).toISOString())
+            .eq("stage", "invitation_pending")
+            .eq("reason", "invitation_trace_attempted")
+            .not("invite_attempted_at", "is", null)
+            .not("recovery_invite_attempted_at", "is", null)
+            .gt("recovery_requested_at", new Date(now - invitationRepairWindowMs).toISOString())
+            .is("activation_attempted_at", null)
+            .is("displayr_user_id", null)
+            .select("user_id")
+            .maybeSingle();
+          if (result.error) throw Error();
+          if (result.data) console.info("[displayr-provisioning] repaired invitation ready for approval");
+        }
+      }
       return json({ accepted: true });
     }
     if (
@@ -238,6 +291,35 @@ export async function POST(req: NextRequest) {
       return rpc("portal_displayr_provisioning_identity", {
         p_displayr_user_id: body.displayrUserId,
       });
+    if (body.operation === "permit" && body.kind === "invite_repair") {
+      const repair = parseInvitationRepair(row.reason);
+      if (repair?.stage !== "requested" || !invitationRepairWindowOpen(row) ||
+        body.groupId !== repair.groupId || body.revision !== repair.revision) return json({ accepted: false });
+      const plan = await getDisplayrPermissionPlan(body.userId);
+      if (!matchesInvitationRepair(plan, repair)) return json({ accepted: false });
+      const now = Date.now();
+      const nowIso = new Date(now).toISOString();
+      const { data, error } = await db.from("portal_displayr_provisioning")
+        .update({ reason: invitationRepairReason("attempted", repair), updated_at: nowIso })
+        .eq("user_id", body.userId)
+        .eq("lease_id", body.leaseId)
+        .gt("lease_until", nowIso)
+        .eq("stage", "invitation_pending")
+        .eq("reason", row.reason)
+        .not("invite_attempted_at", "is", null)
+        .not("recovery_invite_attempted_at", "is", null)
+        .gt("recovery_requested_at", new Date(now - invitationRepairWindowMs).toISOString())
+        .is("activation_attempted_at", null)
+        .is("displayr_user_id", null)
+        .select("lease_until,recovery_requested_at")
+        .maybeSingle();
+      if (error) throw Error();
+      const decidedAt = Date.now();
+      const accepted = Boolean(data && Date.parse(data.lease_until) > decidedAt &&
+        Date.parse(data.recovery_requested_at) + invitationRepairWindowMs > decidedAt);
+      if (accepted) console.info("[displayr-provisioning] repaired invitation authorized");
+      return json({ accepted });
+    }
     if (body.operation === "permit" && body.kind === "invite_retry") {
       if (row.reason !== "invitation_trace_requested") {
         return await rpc("portal_displayr_provisioning_permit_invite_retry");
@@ -294,6 +376,9 @@ export async function POST(req: NextRequest) {
         since,
         companyId,
       );
+      if (parseInvitationRepair(row.reason)?.stage === "attempted") {
+        console.info("[displayr-provisioning] repaired invitation found in provisioning mailbox");
+      }
       return json({ status: "verified", link });
     }
     if (body.operation === "transition") {
