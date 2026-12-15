@@ -27,6 +27,7 @@ export function createProvisioningWorker({
     throw Error("Invalid provisioning configuration");
   const legacyIds = [...viewers.keys()],
     managedIds = new Set();
+  const inspectedInvitationForms = new Set();
   let running = false;
   async function request(body) {
     const response = await send(url, {
@@ -79,6 +80,7 @@ export function createProvisioningWorker({
             leaseId: job.leaseId,
             ...extra,
           });
+        let invitationMissing = false;
         const result = await advanceProvisioning(job, {
           eligible: async () => (await call("eligible")).eligible === true,
           store: {
@@ -92,7 +94,11 @@ export function createProvisioningWorker({
           inspectAccount: browser.inspect,
           invite: (credential, authorizeSubmission) =>
             browser.invite({ ...credential, fullName: job.fullName }, authorizeSubmission),
-          findInvitation: () => call("invitation"),
+          findInvitation: async () => {
+            const invitation = await call("invitation");
+            invitationMissing = invitation.status === "none";
+            return invitation;
+          },
           activate: (credential) => activate({ ...credential, companyId }),
           verifyLogin: async (credential) => {
             try {
@@ -123,6 +129,26 @@ export function createProvisioningWorker({
         // rejects ready until that current revision is verified.
         if (result.reason === "permissions_pending")
           await call("transition", { stage: "ready" });
+        if (
+          result.status === "waiting" &&
+          invitationMissing &&
+          job.inspectInvitationForm === true &&
+          !inspectedInvitationForms.has(job.userId)
+        ) {
+          inspectedInvitationForms.add(job.userId);
+          try {
+            const diagnostic = await browser.inspectInvitationSubmission({
+              email: job.credential.email,
+              fullName: job.fullName,
+            });
+            console.info(
+              "[displayr-provisioning] invitation form inspected",
+              JSON.stringify(diagnostic),
+            );
+          } catch {
+            console.warn("[displayr-provisioning] invitation form inspection unavailable");
+          }
+        }
         return { status: result.status };
       } finally {
         if (job)

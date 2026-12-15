@@ -27,7 +27,8 @@ test("complete worker flow persists identity, loads dynamic credentials, synchro
     active = false,
     verified = false,
     claimed = false,
-    formAvailable = false;
+    formAvailable = false,
+    formInspected = false;
   const request = async (_url, init) => {
     const b = JSON.parse(init.body);
     calls.push(b);
@@ -92,6 +93,9 @@ test("complete worker flow persists identity, loads dynamic credentials, synchro
         assert(!invited);
         invited = true;
       },
+      inspectInvitationSubmission: async () => {
+        formInspected = true;
+      },
     },
     activate: async () => {
       active = true;
@@ -118,13 +122,106 @@ test("complete worker flow persists identity, loads dynamic credentials, synchro
   await worker.tick();
   assert.equal(job.stage, "invitation_pending");
   assert(invited);
+  job.inspectInvitationForm = true;
   await worker.tick();
   assert.equal(job.stage, "ready");
   assert(verified);
+  assert.equal(formInspected, false);
   assert(viewers.has("legacy"));
   assert.equal(
     calls.filter((c) => c.operation === "permit" && c.kind === "invite").length,
     1,
+  );
+});
+test("a spent traced invitation is inspected once after the mailbox check", async (t) => {
+  const info = t.mock.method(console, "info", () => {});
+  const events = [];
+  const job = {
+    userId: "fixture-viewer",
+    fullName: "Fixture Viewer",
+    leaseId: "fixture-lease",
+    createdAt: "2026-09-29",
+    stage: "invitation_pending",
+    invitationAttempted: true,
+    invitationRetryRequested: false,
+    inspectInvitationForm: true,
+    credential: { email: "fixture@example.org", password: "fixture-password" },
+  };
+  const diagnostic = {
+    encoding: "form",
+    bodyParsed: true,
+    companyMatches: true,
+    emailMatches: true,
+    namePresent: true,
+    userTypePresent: false,
+    groupFieldPresent: false,
+    groupCount: 0,
+    groupRequired: false,
+    initialGroupCount: 1,
+    csrfFieldPresent: true,
+    csrfHeaderPresent: false,
+    csrfCookiePresent: false,
+    xhr: true,
+  };
+  const worker = createProvisioningWorker({
+    endpoint: "https://portal.example/api/internal/displayr/provisioning",
+    secret: "x".repeat(32),
+    viewers: new Map(),
+    viewerIds: {},
+    broker: { invalidate: () => {} },
+    companyId: "984256",
+    send: async (_url, { body }) => {
+      const { operation } = JSON.parse(body);
+      events.push(operation);
+      switch (operation) {
+        case "credentials":
+          return Response.json({ records: [] });
+        case "claim":
+          return Response.json({ job });
+        case "eligible":
+          return Response.json({ eligible: true });
+        case "invitation":
+          return Response.json({ status: "none" });
+        case "release":
+          return Response.json({ accepted: true });
+        default:
+          assert.fail(`Unexpected worker operation: ${operation}`);
+      }
+    },
+    browser: {
+      invite: async () => {
+        events.push("invite");
+        assert.fail("An inspection cannot send an invite");
+      },
+      inspectInvitationSubmission: async (input) => {
+        events.push("inspect");
+        assert.deepEqual(input, {
+          email: job.credential.email,
+          fullName: job.fullName,
+        });
+        return diagnostic;
+      },
+    },
+  });
+
+  assert.deepEqual(await worker.tick(), { status: "waiting" });
+  assert.deepEqual(await worker.tick(), { status: "waiting" });
+  assert.deepEqual(events, [
+    "credentials",
+    "claim",
+    "eligible",
+    "invitation",
+    "inspect",
+    "release",
+    "credentials",
+    "claim",
+    "eligible",
+    "invitation",
+    "release",
+  ]);
+  assert.deepEqual(
+    info.mock.calls.map((call) => call.arguments),
+    [["[displayr-provisioning] invitation form inspected", JSON.stringify(diagnostic)]],
   );
 });
 test("a failed credential refresh preserves working identities and does not claim a job", async () => {

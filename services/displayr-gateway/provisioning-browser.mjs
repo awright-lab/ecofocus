@@ -3,6 +3,46 @@ import { prepareDisplayrInvitation } from "./invitation-form.mjs";
 const origin = "https://app.displayr.com";
 const isInvitationRequest = (request) =>
   request.method() === "POST" && request.url() === origin + "/User/AjaxNewUser";
+const csrfName = /[cx]srf|anti.?forgery|verificationtoken/i;
+
+async function inspectInvitationRequest(request, { companyId, email }) {
+  const headers = request.headers();
+  const contentType = headers["content-type"] ?? "";
+  const mediaType = contentType.split(";")[0].trim().toLowerCase();
+  let encoding = "other";
+  if (mediaType === "application/x-www-form-urlencoded") encoding = "form";
+  if (mediaType === "multipart/form-data") encoding = "multipart";
+  if (mediaType === "application/json") encoding = "json";
+
+  const body = request.postDataBuffer();
+  const fields = body && body.length <= 16_384 && ["form", "multipart"].includes(encoding)
+    ? await new Request(request.url(), {
+      method: "POST",
+      headers: { "content-type": contentType },
+      body,
+    }).formData().catch(() => null)
+    : null;
+  const hasValue = (name) =>
+    fields?.getAll(name).some((value) => typeof value === "string" && value.trim()) ?? false;
+  const matches = (name, expected) => {
+    const values = fields?.getAll(name) ?? [];
+    return values.length === 1 && values[0] === expected;
+  };
+
+  return {
+    encoding,
+    bodyParsed: fields !== null,
+    companyMatches: matches("company_id", companyId),
+    emailMatches: matches("txtEmail", email),
+    namePresent: hasValue("txtName"),
+    userTypePresent: hasValue("cboUserType"),
+    groupFieldPresent: fields?.has("cboGroupMembership") ?? false,
+    groupCount: fields?.getAll("cboGroupMembership").filter((value) => typeof value === "string" && value.trim()).length ?? 0,
+    csrfFieldPresent: fields ? Array.from(fields.keys()).some((key) => csrfName.test(key) && hasValue(key)) : false,
+    csrfHeaderPresent: Object.keys(headers).some((name) => csrfName.test(name) && Boolean(headers[name])),
+    xhr: headers["x-requested-with"]?.toLowerCase() === "xmlhttprequest",
+  };
+}
 export function createProvisioningBrowser({
   chromium,
   authenticateAdmin,
@@ -32,6 +72,13 @@ export function createProvisioningBrowser({
           url = new URL(req.url());
         if (invitation && !attempted && isInvitationRequest(req)) {
           attempted = true;
+          if (invitation.inspect) {
+            try {
+              return await invitation.inspect(req);
+            } finally {
+              await route.abort().catch(() => {});
+            }
+          }
           const allowed = await invitation.authorize().catch(() => false);
           if (!allowed) {
             invitation.observe(null);
@@ -64,8 +111,8 @@ export function createProvisioningBrowser({
           : "browser_request_failed";
       });
       page.setDefaultTimeout(12000);
-      return await action(page, (authorize, observe) => {
-        invitation = { authorize, observe };
+      return await action(page, (handlers) => {
+        invitation = handlers;
       }, submission);
     } catch {
       throw Error("Displayr provisioning browser unavailable");
@@ -73,9 +120,52 @@ export function createProvisioningBrowser({
       await browser?.close().catch(() => {});
     }
   }
+  async function openInvitationForm(page) {
+    await page.goto(`${origin}/User?company_id=${companyId}`, {
+      waitUntil: "domcontentloaded",
+    });
+    await page.locator("#btnSave").waitFor({ state: "visible" });
+  }
+
+  function prepareInvitation(page, { email, fullName }) {
+    return prepareDisplayrInvitation(page, {
+      companyId,
+      email,
+      fullName,
+      groups: [],
+      notes: "Managed EcoFocus portal viewer",
+    });
+  }
+
   return {
     inspect: (email) =>
       withAdmin((page) => inspectCompanyDirectory(page, { companyId, email })),
+    inspectInvitationSubmission: (details) =>
+      withAdmin(async (page, arm) => {
+        await openInvitationForm(page);
+        const group = await page.locator("#cboGroupMembershipSelect").evaluate((select) => ({
+          groupRequired: select.required,
+          initialGroupCount: select.selectedOptions.length,
+        }));
+        const csrfCookiePresent = (await page.context().cookies(origin + "/User/AjaxNewUser"))
+          .some((cookie) => csrfName.test(cookie.name));
+        await prepareInvitation(page, details);
+        const captured = Promise.withResolvers();
+        // This branch always aborts the invitation POST at the browser boundary.
+        arm({
+          inspect: async (request) => captured.resolve(await inspectInvitationRequest(
+            request, { companyId, email: details.email },
+          ).catch(() => null)),
+        });
+        const [request] = await Promise.allSettled([
+          page.waitForRequest(isInvitationRequest),
+          page.locator("#btnSave").click({ noWaitAfter: true }),
+        ]);
+        if (request.status === "rejected") throw Error("Invitation request unavailable");
+        const shape = await captured.promise;
+        if (!shape) throw Error("Invitation request inspection unavailable");
+        return { ...shape, ...group, csrfCookiePresent };
+      }),
     invite: ({ email, fullName }, authorizeSubmission) =>
       withAdmin(async (page, arm, submission) => {
         // Recheck just before creation; never reuse a stale absent result.
@@ -85,17 +175,8 @@ export function createProvisioningBrowser({
         });
         if (account.status !== "absent")
           throw Error("Existing or unknown identity");
-        await page.goto(`${origin}/User?company_id=${companyId}`, {
-          waitUntil: "domcontentloaded",
-        });
-        await page.locator("#btnSave").waitFor({ state: "visible" });
-        await prepareDisplayrInvitation(page, {
-          companyId,
-          email,
-          fullName,
-          groups: [],
-          notes: "Managed EcoFocus portal viewer",
-        });
+        await openInvitationForm(page);
+        await prepareInvitation(page, { email, fullName });
         // Start with zero report groups. Permission sync grants only current assignments
         // after successful activation and independent credential verification.
         const attempt = Promise.withResolvers();
@@ -103,11 +184,14 @@ export function createProvisioningBrowser({
           (response) => ({ response }),
           (error) => ({ error }),
         );
-        arm(authorizeSubmission, (request) => {
-          // The portal's authorization round trips precede Displayr's response window.
-          attempt.resolve(request
-            ? page.waitForResponse((response) => response.request() === request)
-            : null);
+        arm({
+          authorize: authorizeSubmission,
+          observe: (request) => {
+            // The portal's authorization round trips precede Displayr's response window.
+            attempt.resolve(request
+              ? page.waitForResponse((response) => response.request() === request)
+              : null);
+          },
         });
         const [request, click] = await Promise.allSettled([
           page.waitForRequest(isInvitationRequest),

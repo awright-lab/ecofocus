@@ -309,3 +309,32 @@ test("existing viewer or changed creation form prevents writes", async () => {
     assert.equal(f.writes(), 0);
   }
 });
+
+test("an invitation form inspection captures field presence and blocks the POST", async () => {
+  const inspectedForm = form().replace(
+    "</form>",
+    '<input type="hidden" name="csrf" value="fixture-secret"></form>',
+  );
+  const f = fixture(directory(), inspectedForm);
+  assert.deepEqual(
+    await f.adapter.inspectInvitationSubmission({ email, fullName: "Fixture viewer" }),
+    {
+      encoding: "form",
+      bodyParsed: true,
+      companyMatches: true,
+      emailMatches: true,
+      namePresent: true,
+      userTypePresent: true,
+      groupFieldPresent: false,
+      groupCount: 0,
+      groupRequired: false,
+      initialGroupCount: 2,
+      csrfFieldPresent: true,
+      csrfHeaderPresent: false,
+      csrfCookiePresent: false,
+      xhr: false,
+    },
+  );
+  assert.equal(f.postAttempts(), 1);
+  assert.equal(f.writes(), 0);
+});
