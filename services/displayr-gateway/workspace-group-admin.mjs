@@ -216,7 +216,7 @@ export function createWorkspaceGroupAdmin({
             new URL(link.href).searchParams.has(groupIdParameter))
         );
       const controls = [...document.querySelectorAll("a[href]")].filter((link) =>
-        /^\+?\s*new group$/i.test(link.textContent.trim()) && parse(link).pathname === newGroupPath
+        /^\+?\s*new (?:user )?group$/i.test(link.textContent.trim()) && parse(link).pathname === newGroupPath
       );
       if (tables.length !== 1 || controls.length !== 1) return null;
       const table = tables[0];
@@ -274,20 +274,22 @@ export function createWorkspaceGroupAdmin({
       const explore = unique(selectors.explore);
       const company = unique(selectors.company);
       const id = unique(selectors.groupId);
-      const members = unique(selectors.members);
+      const memberSections = [...document.querySelectorAll(selectors.members)];
+      const [members] = memberSections;
       if (
         !(name instanceof HTMLInputElement) || name.type !== "text" ||
         (!(notes instanceof HTMLTextAreaElement) && !(notes instanceof HTMLInputElement && notes.type === "text")) ||
         !(explore instanceof HTMLInputElement) || explore.type !== "checkbox" ||
         (selectors.company && company?.value !== companyId) ||
         (groupId && selectors.groupId && id?.value !== groupId) ||
-        !members || members.querySelector(".dataTables_paginate, .dt-paging, .pagination, [aria-label*='pagination' i], a[rel='next']")
+        memberSections.length > 1 || (groupId && !members) ||
+        members?.querySelector(".dataTables_paginate, .dt-paging, .pagination, [aria-label*='pagination' i], a[rel='next']")
       ) return null;
       return {
         name: name.value,
         notes: notes.value,
         exploreEnabled: explore.checked,
-        membersCount: members.querySelectorAll(selectors.memberRow).length,
+        membersCount: members?.querySelectorAll(selectors.memberRow).length ?? 0,
       };
     }, { selectors, companyId, groupId });
   }

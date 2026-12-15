@@ -36,7 +36,7 @@ const contract = {
   },
 };
 
-function fixture({ changeNameOnSubmit = false, extraField = false } = {}) {
+function fixture({ changeNameOnSubmit = false, extraField = false, missingEditMembers = false } = {}) {
   const groups = [
     { id: "1", name: "Administrators", notes: "", exploreEnabled: true, membersCount: 1 },
     { id: "2", name: "Create/Edit Documents", notes: "", exploreEnabled: false, membersCount: 0 },
@@ -53,20 +53,23 @@ function fixture({ changeNameOnSubmit = false, extraField = false } = {}) {
       <thead><tr><th>Name</th><th></th></tr></thead>
       <tbody>${rows.join("")}</tbody>
     </table>
-    <a href="${groupPath}?company_id=${companyId}">+ New Group</a>`;
+    <a href="${groupPath}?company_id=${companyId}">+ New User Group</a>`;
   }
 
   function form(group) {
-    return `<form method="post" action="${createPath}">
+    return `${group ? "" : "<h1>New User Group</h1>"}<form method="post" action="${createPath}">
       <input id="company" name="fixtureCompany" type="hidden" value="${companyId}">
+      <label for="name">Group</label>
       <input id="name" name="fixtureName" value="${group?.name ?? ""}">
+      <label for="notes">Notes</label>
       <textarea id="notes" name="fixtureNotes">${group?.notes ?? ""}</textarea>
-      <input id="explore" name="fixtureExplore" type="checkbox" ${group?.exploreEnabled !== false ? "checked" : ""}>
+      <input id="explore" name="fixtureExplore" type="checkbox" ${group?.exploreEnabled ? "checked" : ""}>
+      <label for="explore">Users in this group can Explore</label>
       <input name="fixtureToken" type="hidden" value="token">
       ${extraField ? '<input name="unexpected" type="hidden" value="x">' : ""}
       <button id="save" type="submit">Save</button>
     </form>
-    <section id="members">${'<div class="member">fixture</div>'.repeat(group?.membersCount ?? 0)}</section>
+    ${group && !missingEditMembers ? `<section id="members">${'<div class="member">fixture</div>'.repeat(group.membersCount)}</section>` : ""}
     ${changeNameOnSubmit
       ? '<script>document.querySelector("form").onsubmit = () => { document.querySelector("#name").value = "Unexpected name"; };</script>'
       : ""}`;
@@ -187,4 +190,10 @@ test("a denied permit blocks the write and an accepted permit creates one verifi
     id: "99", name: "Pilot", notes, exploreEnabled: false, membersCount: 0,
   });
   assert.equal(writes.length, 1);
+});
+
+test("the edit page must expose a members section to verify a saved group", async () => {
+  const { admin, writes } = fixture({ missingEditMembers: true });
+  await assert.rejects(admin.readGroup("1"), /browser unavailable/);
+  assert.deepEqual(writes, []);
 });
