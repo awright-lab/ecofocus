@@ -1,0 +1,190 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { chromium } from "playwright";
+import { createWorkspaceGroupAdmin } from "../workspace-group-admin.mjs";
+
+const origin = "https://app.displayr.com";
+const companyId = "123";
+const notes = "EcoFocus portal workspace group db3a2e3b-6616-4201-b4e9-fc41010956ea";
+const groupPath = "/FixtureGroup";
+const createPath = "/FixtureGroup/Create";
+const contract = {
+  groupPath,
+  groupIdParameter: "group_id",
+  groupCompanyInUrl: true,
+  newGroupPath: groupPath,
+  newGroupCompanyInUrl: true,
+  createPath,
+  createCompanyInUrl: false,
+  selectors: {
+    groupTable: "#groups",
+    name: "#name",
+    notes: "#notes",
+    explore: "#explore",
+    save: "#save",
+    company: "#company",
+    members: "#members",
+    memberRow: ".member",
+  },
+  payload: {
+    company: "fixtureCompany",
+    name: "fixtureName",
+    notes: "fixtureNotes",
+    explore: "fixtureExplore",
+    exploreOff: [],
+    tokenFields: ["fixtureToken"],
+  },
+};
+
+function fixture({ changeNameOnSubmit = false, extraField = false } = {}) {
+  const groups = [
+    { id: "1", name: "Administrators", notes: "", exploreEnabled: true, membersCount: 1 },
+    { id: "2", name: "Create/Edit Documents", notes: "", exploreEnabled: false, membersCount: 0 },
+    { id: "3", name: "View Documents", notes: "", exploreEnabled: false, membersCount: 0 },
+  ];
+  const writes = [];
+  const expires = Math.floor(Date.now() / 1000) * 1000 + 120_000;
+
+  function directory() {
+    const rows = groups.map(({ id, name }) =>
+      `<tr><td><a href="${groupPath}?company_id=${companyId}&amp;group_id=${id}">${name}</a></td><td><a href="/Delete">Delete</a></td></tr>`
+    );
+    return `<table id="groups">
+      <thead><tr><th>Name</th><th></th></tr></thead>
+      <tbody>${rows.join("")}</tbody>
+    </table>
+    <a href="${groupPath}?company_id=${companyId}">+ New Group</a>`;
+  }
+
+  function form(group) {
+    return `<form method="post" action="${createPath}">
+      <input id="company" name="fixtureCompany" type="hidden" value="${companyId}">
+      <input id="name" name="fixtureName" value="${group?.name ?? ""}">
+      <textarea id="notes" name="fixtureNotes">${group?.notes ?? ""}</textarea>
+      <input id="explore" name="fixtureExplore" type="checkbox" ${group?.exploreEnabled !== false ? "checked" : ""}>
+      <input name="fixtureToken" type="hidden" value="token">
+      ${extraField ? '<input name="unexpected" type="hidden" value="x">' : ""}
+      <button id="save" type="submit">Save</button>
+    </form>
+    <section id="members">${'<div class="member">fixture</div>'.repeat(group?.membersCount ?? 0)}</section>
+    ${changeNameOnSubmit
+      ? '<script>document.querySelector("form").onsubmit = () => { document.querySelector("#name").value = "Unexpected name"; };</script>'
+      : ""}`;
+  }
+
+  const fakeChromium = {
+    async launch(launchOptions) {
+      const browser = await chromium.launch(launchOptions);
+      const createContext = browser.newContext.bind(browser);
+      browser.newContext = async (options) => {
+        const context = await createContext(options);
+        const addCookies = context.addCookies.bind(context);
+        context.addCookies = async (cookies) => {
+          assert.deepEqual(cookies.map((cookie) => cookie.expires), [expires / 1000, -1]);
+          await addCookies(cookies);
+        };
+
+        // Fulfill only requests the adapter explicitly forwards. No live network is used.
+        const installRoute = context.route.bind(context);
+        context.route = (pattern, guard) => installRoute(pattern, (route) => guard({
+          request: () => route.request(),
+          abort: () => route.abort(),
+          async fetch(fetchOptions) {
+            const request = route.request();
+            const url = new URL(request.url());
+            if (request.method() === "POST") {
+              const fields = Object.fromEntries(new URLSearchParams(request.postData()));
+              writes.push({ url: url.href, fields, fetchOptions });
+              groups.push({
+                id: "99",
+                name: fields.fixtureName,
+                notes: fields.fixtureNotes,
+                exploreEnabled: "fixtureExplore" in fields,
+                membersCount: 0,
+              });
+              return { ok: () => true, body: "<p>Saved</p>" };
+            }
+            assert.equal(request.method(), "GET");
+            assert.equal(url.origin, origin);
+            assert.equal(url.searchParams.get("company_id"), companyId);
+            const body = url.pathname === "/MyAccount"
+              ? directory()
+              : form(groups.find(({ id }) => id === url.searchParams.get("group_id")));
+            return { ok: () => true, body };
+          },
+          fulfill: ({ response }) => route.fulfill({ contentType: "text/html", body: response.body }),
+        }));
+        return context;
+      };
+      return browser;
+    },
+  };
+  const admin = createWorkspaceGroupAdmin({
+    chromium: fakeChromium,
+    authenticateAdmin: async () => [
+      { name: "fixture-session", value: "fixture", domain: "app.displayr.com", path: "/", secure: true, expires },
+      { name: "fixture-ephemeral", value: "fixture", domain: "app.displayr.com", path: "/", secure: true },
+    ],
+    companyId,
+    executablePath: process.env.TEST_CHROME_PATH,
+    contract,
+  });
+  return { admin, writes };
+}
+
+test("an existing group name, altered name, and unexpected payload all stop before a permit or write", async () => {
+  for (const [name, options] of [
+    ["VIEW Documents", {}],
+    ["Pilot", { changeNameOnSubmit: true }],
+    ["Pilot", { extraField: true }],
+  ]) {
+    const { admin, writes } = fixture(options);
+    let permits = 0;
+    await assert.rejects(admin.createGroup({
+      name,
+      notes,
+      authorizeSubmission: async () => {
+        permits += 1;
+        return true;
+      },
+    }), options.changeNameOnSubmit || options.extraField ? { code: "group_form_unavailable" } : undefined);
+    assert.equal(permits, 0);
+    assert.deepEqual(writes, []);
+  }
+});
+
+test("a denied permit blocks the write and an accepted permit creates one verified empty group", async () => {
+  const { admin, writes } = fixture();
+  assert.equal((await admin.listGroups()).length, 3);
+  assert.equal((await admin.readGroup("1")).membersCount, 1);
+
+  await assert.rejects(admin.createGroup({ name: "Pilot", notes, authorizeSubmission: async () => false }));
+  assert.deepEqual(writes, []);
+
+  let permits = 0;
+  await admin.createGroup({
+    name: "Pilot",
+    notes,
+    authorizeSubmission: async () => {
+      assert.deepEqual(writes, []);
+      permits += 1;
+      return true;
+    },
+  });
+  assert.equal(permits, 1);
+  assert.equal(writes.length, 1);
+  assert.equal(writes[0].url, origin + createPath);
+  assert.equal(writes[0].fetchOptions.maxRedirects, 0);
+  assert.equal(writes[0].fetchOptions.maxRetries, 0);
+  assert.deepEqual(writes[0].fields, {
+    fixtureCompany: companyId,
+    fixtureName: "Pilot",
+    fixtureNotes: notes,
+    fixtureToken: "token",
+  });
+  assert.deepEqual((await admin.listGroups()).at(-1), { id: "99", name: "Pilot" });
+  assert.deepEqual(await admin.readGroup("99"), {
+    id: "99", name: "Pilot", notes, exploreEnabled: false, membersCount: 0,
+  });
+  assert.equal(writes.length, 1);
+});

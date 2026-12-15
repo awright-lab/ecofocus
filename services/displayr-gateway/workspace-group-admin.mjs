@@ -1,0 +1,358 @@
+import { companyDirectoryUrl } from "./account-directory.mjs";
+
+const origin = "https://app.displayr.com";
+const numericId = /^[1-9][0-9]{0,15}$/;
+const ownerNotes = /^EcoFocus portal workspace group [a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}$/;
+const timeout = 12_000;
+const staticOrigins = new Set([
+  origin,
+  "https://static-assets.prod.displayr.com",
+  "https://displayr-app-image.displayr.com",
+  "https://widget-cdn.displayr.com",
+]);
+const staticTypes = {
+  script: [/\.(?:js|mjs)$/i, /^(?:(?:application|text)\/(?:x-)?javascript)\b/i],
+  stylesheet: [/\.css$/i, /^text\/css\b/i],
+  image: [/\.(?:svg|png|jpe?g|gif|webp|avif|ico)$/i, /^image\//i],
+  font: [/\.(?:woff2?|ttf|otf)$/i, /^(?:font\/|application\/(?:x-)?(?:font-|octet-stream))/i],
+};
+
+function formUnavailable() {
+  const error = new Error("Displayr workspace group form unavailable");
+  error.code = "group_form_unavailable";
+  return error;
+}
+
+function normalizeName(value) {
+  return value.normalize("NFKC").trim().replace(/\s+/gu, " ").toLowerCase();
+}
+
+function livePath(path) {
+  return typeof path === "string" &&
+    /^\/[a-z0-9_-]+(?:\/[a-z0-9_-]+)*\/?$/i.test(path) &&
+    !/\b(?:delete|remove|resetpassword|logout)\b/i.test(path);
+}
+
+function staticType(request, url) {
+  const kind = request.resourceType();
+  const rule = staticTypes[kind];
+  const bundle = ["script", "stylesheet"].includes(kind) &&
+    /^\/(?:bundles(?:\/[a-z0-9_-]+)+|content\/css)$/i.test(url.pathname);
+  if (
+    request.method() !== "GET" ||
+    !rule ||
+    !staticOrigins.has(url.origin) ||
+    url.username ||
+    url.password ||
+    !/^\/[a-z0-9_./@-]{1,320}$/i.test(url.pathname) ||
+    (!rule[0].test(url.pathname) && !bundle) ||
+    (url.origin === origin &&
+      !/^\/(?:scripts?|css|js|content|assets?|static|bundles|dist|build|images?|img|fonts?|lib|resources|vendor)(?:\/|$)/i.test(url.pathname)) ||
+    ![...url.searchParams].every(([key, value]) =>
+      /^(?:v|ver|version|hash|rev|cache|cachebust|t|ts|cb|_)$/i.test(key) && /^[a-z0-9_.-]{1,128}$/i.test(value)
+    )
+  ) return null;
+  return rule[1];
+}
+
+async function matchesPayload(request, fields, tokenFields) {
+  const contentType = request.headers()["content-type"] || "";
+  const mediaType = contentType.split(";")[0].trim().toLowerCase();
+  const body = request.postDataBuffer();
+  if (!body || body.length > 16_384 ||
+    !["application/x-www-form-urlencoded", "multipart/form-data"].includes(mediaType)) return false;
+  const form = await new Request(request.url(), {
+    method: "POST",
+    headers: { "content-type": contentType },
+    body,
+  }).formData().catch(() => null);
+  if (!form || [...form.keys()].some((key) => !fields.has(key) && !tokenFields.has(key))) return false;
+  return [...fields].every(([name, expected]) => {
+    const actual = form.getAll(name);
+    return actual.length === expected.length && actual.every((value, index) => value === expected[index]);
+  }) && [...tokenFields].every((name) => {
+    const values = form.getAll(name);
+    return values.length === 1 && typeof values[0] === "string" && Boolean(values[0].trim());
+  });
+}
+
+export function createWorkspaceGroupAdmin({
+  chromium,
+  authenticateAdmin,
+  companyId,
+  executablePath,
+  contract,
+}) {
+  const directoryUrl = companyDirectoryUrl(companyId);
+  const groupPath = contract?.groupPath;
+  const groupIdParameter = contract?.groupIdParameter;
+  const selectors = contract?.selectors;
+  const payload = contract?.payload;
+  if (
+    !livePath(groupPath) ||
+    !livePath(contract?.newGroupPath) ||
+    !livePath(contract?.createPath) ||
+    typeof groupIdParameter !== "string" ||
+    !/^[a-z][a-z0-9_]{0,63}$/i.test(groupIdParameter) ||
+    groupIdParameter === "company_id" ||
+    !["groupCompanyInUrl", "newGroupCompanyInUrl", "createCompanyInUrl"].every((key) => typeof contract[key] === "boolean") ||
+    ((!contract.groupCompanyInUrl || !contract.newGroupCompanyInUrl) && !selectors?.company) ||
+    !["name", "notes", "explore", "save", "members", "memberRow"].every((key) => typeof selectors?.[key] === "string" && selectors[key]) ||
+    (!contract.createCompanyInUrl && !payload?.company) ||
+    !payload?.name || !payload?.notes || !payload?.explore ||
+    !Array.isArray(payload.exploreOff) ||
+    payload.exploreOff.some((value) => typeof value !== "string")
+  ) throw new Error("Invalid Displayr workspace group contract");
+  const fixedFields = new Map(Object.entries(payload.fields || {}));
+  const boundFields = [payload.company, payload.name, payload.notes, payload.explore].filter(Boolean);
+  const tokenFields = new Set(payload.tokenFields || []);
+  if (
+    [...fixedFields.values()].some((values) =>
+      !Array.isArray(values) || values.some((value) => typeof value !== "string")
+    ) ||
+    [...boundFields, ...fixedFields.keys(), ...tokenFields].some((name) => typeof name !== "string" || !name) ||
+    new Set([...boundFields, ...fixedFields.keys(), ...tokenFields]).size !== boundFields.length + fixedFields.size + tokenFields.size
+  ) throw new Error("Invalid Displayr workspace group payload contract");
+
+  function pageUrl(path, includeCompany) {
+    const url = new URL(path, origin);
+    if (includeCompany) url.searchParams.set("company_id", companyId);
+    return url;
+  }
+  const postUrl = pageUrl(contract.createPath, contract.createCompanyInUrl).href;
+
+  async function withAdmin(action) {
+    let browser;
+    try {
+      const cookies = await authenticateAdmin();
+      browser = await chromium.launch({
+        headless: true,
+        ...(executablePath ? { executablePath } : {}),
+      });
+      const context = await browser.newContext({ serviceWorkers: "block" });
+      await context.addCookies(cookies.map((cookie) => ({
+        ...cookie,
+        expires: cookie.expires ? cookie.expires / 1000 : -1,
+      })));
+      await context.routeWebSocket("**/*", (socket) => socket.close());
+      const page = await context.newPage();
+      page.setDefaultTimeout(timeout);
+      let allowedNavigation;
+      let write;
+      await context.route("**/*", async (route) => {
+        const request = route.request();
+        try {
+          const url = new URL(request.url());
+          if (["GET", "HEAD"].includes(request.method()) && url.href === allowedNavigation &&
+            request.isNavigationRequest() && request.frame() === page.mainFrame()) {
+            const response = await route.fetch({ maxRedirects: 0, maxRetries: 0, timeout });
+            if (response.ok()) return await route.fulfill({ response });
+          }
+          const staticContentType = staticType(request, url);
+          if (staticContentType) {
+            const headers = url.origin === origin
+              ? request.headers()
+              : { ...request.headers(), cookie: "", authorization: "", referer: origin };
+            const response = await route.fetch({ headers, maxRedirects: 0, maxRetries: 0, timeout });
+            if (response.ok() && staticContentType.test(response.headers()["content-type"] ?? "")) {
+              return await route.fulfill({ response });
+            }
+          }
+          if (write && !write.observed && request.method() === "POST" &&
+            url.href === postUrl && page.url() === write.source &&
+            request.frame() === page.mainFrame()) {
+            write.observed = true;
+            try {
+              if (!await matchesPayload(request, write.fields, tokenFields)) {
+                write.result.resolve("form");
+              } else if (await write.authorizeSubmission() === true) {
+                // Follow no redirects and never retry the vendor submission.
+                const response = await route.fetch({ maxRedirects: 0, maxRetries: 0, timeout });
+                if (response.ok()) {
+                  await route.fulfill({ response });
+                  write.result.resolve("accepted");
+                  return;
+                }
+                write.result.resolve("uncertain");
+              } else {
+                write.result.resolve("denied");
+              }
+            } catch {
+              write.result.resolve("uncertain");
+            }
+          }
+        } catch {
+          // Only the verified routes and observed write may proceed.
+        }
+        await route.abort().catch(() => {});
+      });
+
+      async function open(url) {
+        allowedNavigation = url;
+        try {
+          const response = await page.goto(url, { waitUntil: "load", timeout });
+          if (!response?.ok() || page.url() !== url) throw new Error("Displayr page unavailable");
+        } finally {
+          allowedNavigation = null;
+        }
+      }
+
+      return await action({ page, open, arm: (candidate) => { write = candidate; } });
+    } catch (error) {
+      if (error?.code === "group_form_unavailable") throw formUnavailable();
+      throw new Error("Displayr workspace group browser unavailable");
+    } finally {
+      await browser?.close().catch(() => {});
+    }
+  }
+
+  async function directory({ page, open }) {
+    await open(directoryUrl);
+    const data = await page.evaluate(({ groupPath, groupIdParameter, selectors, newGroupPath }) => {
+      const parse = (link) => new URL(link.href, document.baseURI);
+      const tables = [...document.querySelectorAll(selectors.groupTable || "table")]
+        .filter((table) => table instanceof HTMLTableElement &&
+          [...table.querySelectorAll("a[href]")].some((link) => new URL(link.href).pathname === groupPath &&
+            new URL(link.href).searchParams.has(groupIdParameter))
+        );
+      const controls = [...document.querySelectorAll("a[href]")].filter((link) =>
+        /^\+?\s*new group$/i.test(link.textContent.trim()) && parse(link).pathname === newGroupPath
+      );
+      if (tables.length !== 1 || controls.length !== 1) return null;
+      const table = tables[0];
+      const wrapper = table.closest(".dataTables_wrapper, .dt-container") || table.parentElement;
+      const pagination = ".dataTables_paginate, .dt-paging, .pagination, [aria-label*='pagination' i], a[rel='next'], input[type='search']";
+      if (wrapper?.querySelector(pagination)) return null;
+      const [header, ...rows] = [...table.rows];
+      if (!header || header.cells[0]?.tagName !== "TH" ||
+        header.cells[0].textContent.trim().toLowerCase() !== "name") return null;
+      const groups = [];
+      for (const row of rows) {
+        const cell = row.cells[0];
+        if (cell?.tagName !== "TD") return null;
+        const links = [...cell.querySelectorAll("a[href]")];
+        if (links.length !== 1 || !links[0].textContent.trim()) return null;
+        groups.push({ href: parse(links[0]).href, name: links[0].textContent.trim() });
+      }
+      return { groups, createHref: parse(controls[0]).href };
+    }, { groupPath, groupIdParameter, selectors, newGroupPath: contract.newGroupPath });
+    if (!data) throw new Error("Displayr workspace group directory unavailable");
+
+    const expectedNewGroup = pageUrl(contract.newGroupPath, contract.newGroupCompanyInUrl);
+    if (data.createHref !== expectedNewGroup.href) throw new Error("Displayr create group link unavailable");
+    const ids = new Set();
+    const names = new Set();
+    const groups = data.groups.map(({ href, name }) => {
+      const link = new URL(href);
+      const id = link.searchParams.get(groupIdParameter);
+      const keys = [groupIdParameter, ...(contract.groupCompanyInUrl ? ["company_id"] : [])];
+      if (!id || !numericId.test(id) || ids.has(id) || link.origin !== origin ||
+        link.pathname !== groupPath || link.hash || link.username || link.password ||
+        [...link.searchParams.keys()].length !== keys.length ||
+        !keys.every((key) => link.searchParams.getAll(key).length === 1) ||
+        (contract.groupCompanyInUrl && link.searchParams.get("company_id") !== companyId)) {
+        throw new Error("Unverified Displayr workspace group link");
+      }
+      ids.add(id);
+      names.add(normalizeName(name));
+      return { id, name, href };
+    });
+    if (!["administrators", "create/edit documents", "view documents"].every((name) => names.has(name))) {
+      throw new Error("Incomplete Displayr workspace group directory");
+    }
+    return { groups, createHref: data.createHref };
+  }
+
+  async function inspectForm(page, groupId) {
+    return page.evaluate(({ selectors, companyId, groupId }) => {
+      const unique = (selector) => {
+        const nodes = selector ? [...document.querySelectorAll(selector)] : [];
+        return nodes.length === 1 ? nodes[0] : null;
+      };
+      const name = unique(selectors.name);
+      const notes = unique(selectors.notes);
+      const explore = unique(selectors.explore);
+      const company = unique(selectors.company);
+      const id = unique(selectors.groupId);
+      const members = unique(selectors.members);
+      if (
+        !(name instanceof HTMLInputElement) || name.type !== "text" ||
+        (!(notes instanceof HTMLTextAreaElement) && !(notes instanceof HTMLInputElement && notes.type === "text")) ||
+        !(explore instanceof HTMLInputElement) || explore.type !== "checkbox" ||
+        (selectors.company && company?.value !== companyId) ||
+        (groupId && selectors.groupId && id?.value !== groupId) ||
+        !members || members.querySelector(".dataTables_paginate, .dt-paging, .pagination, [aria-label*='pagination' i], a[rel='next']")
+      ) return null;
+      return {
+        name: name.value,
+        notes: notes.value,
+        exploreEnabled: explore.checked,
+        membersCount: members.querySelectorAll(selectors.memberRow).length,
+      };
+    }, { selectors, companyId, groupId });
+  }
+
+  return {
+    listGroups: () => withAdmin(async (session) =>
+      (await directory(session)).groups.map(({ id, name }) => ({ id, name }))
+    ),
+
+    readGroup: (groupId) => withAdmin(async (session) => {
+      if (typeof groupId !== "string" || !numericId.test(groupId)) throw new Error("Invalid Displayr group");
+      const { groups } = await directory(session);
+      const match = groups.find(({ id }) => id === groupId);
+      if (!match) throw new Error("Displayr group disappeared");
+      await session.open(match.href);
+      const result = await inspectForm(session.page, groupId);
+      if (!result || normalizeName(result.name) !== normalizeName(match.name)) {
+        throw new Error("Displayr workspace group readback unavailable");
+      }
+      return { id: groupId, ...result };
+    }),
+
+    createGroup: ({ name, notes, authorizeSubmission }) => withAdmin(async (session) => {
+      if (typeof name !== "string" || !name || name !== name.trim() || name.length > 200 ||
+        typeof notes !== "string" || !ownerNotes.test(notes) || typeof authorizeSubmission !== "function") {
+        throw new Error("Invalid Displayr group creation inputs");
+      }
+      const { groups, createHref } = await directory(session);
+      if (groups.some((group) => normalizeName(group.name) === normalizeName(name))) {
+        throw new Error("Displayr group name already taken");
+      }
+      await session.open(createHref);
+      const { page } = session;
+      const before = await inspectForm(page);
+      const save = page.locator(selectors.save);
+      if (!before || before.name.trim() || before.notes.trim() || before.membersCount !== 0 ||
+        await save.count() !== 1 || !await save.isVisible()) throw formUnavailable();
+      await page.locator(selectors.name).fill(name);
+      await page.locator(selectors.notes).fill(notes);
+      await page.locator(selectors.explore).uncheck();
+      const prepared = await inspectForm(page);
+      if (!prepared || prepared.name !== name || prepared.notes !== notes || prepared.exploreEnabled || prepared.membersCount !== 0) {
+        throw formUnavailable();
+      }
+
+      const fields = new Map(fixedFields);
+      if (payload.company) fields.set(payload.company, [companyId]);
+      fields.set(payload.name, [name]);
+      fields.set(payload.notes, [notes]);
+      fields.set(payload.explore, payload.exploreOff);
+      const result = Promise.withResolvers();
+      session.arm({ source: createHref, fields, authorizeSubmission, result });
+      let timer;
+      const deadline = new Promise((resolve) => {
+        timer = setTimeout(() => resolve("uncertain"), 33_000);
+        timer.unref();
+      });
+      try {
+        await save.click({ noWaitAfter: true });
+        const outcome = await Promise.race([result.promise, deadline]);
+        if (outcome === "form") throw formUnavailable();
+        if (outcome !== "accepted") throw new Error("Displayr workspace group creation unconfirmed");
+      } finally {
+        clearTimeout(timer);
+      }
+    }),
+  };
+}

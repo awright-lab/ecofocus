@@ -1,6 +1,7 @@
 import { createProvisioningWorker } from "./provisioning-worker.mjs";
 import { createProvisioningBrowser } from "./provisioning-browser.mjs";
-import { createWorkspaceGroupBrowser } from "./workspace-group-browser.mjs";
+import { createWorkspaceGroupAdmin } from "./workspace-group-admin.mjs";
+import { createWorkspaceGroupWorker } from "./workspace-group-worker.mjs";
 import { activateViewer } from "./activate-viewer.mjs";
 import { chromium } from "playwright";
 import {
@@ -173,7 +174,7 @@ try {
   if (process.env.DISPLAYR_PERMISSION_SYNC_ENABLED === "true") {
     const email = process.env.DISPLAYR_SYNC_ADMIN_EMAIL;
     const password = process.env.DISPLAYR_SYNC_ADMIN_PASSWORD;
-    let updateGroups, provisioningBrowser, inspectWorkspaceGroupForm;
+    let updateGroups, provisioningBrowser, workspaceGroups;
     if (email && password) {
       if (
         [...viewers.values()].some(
@@ -190,12 +191,6 @@ try {
       const adminBroker = createSessionBroker({
         authenticate: adminAuthenticate,
       });
-      inspectWorkspaceGroupForm = createWorkspaceGroupBrowser({
-        chromium,
-        authenticateAdmin: () => adminBroker.getCookies("administrator"),
-        companyId: process.env.DISPLAYR_SYNC_COMPANY_ID,
-        executablePath: process.env.DISPLAYR_CHROMIUM_PATH,
-      });
       provisioningBrowser = createProvisioningBrowser({
         chromium,
         authenticateAdmin: () => adminBroker.getCookies("administrator"),
@@ -208,6 +203,27 @@ try {
         companyId: process.env.DISPLAYR_SYNC_COMPANY_ID,
         executablePath: process.env.DISPLAYR_CHROMIUM_PATH,
       });
+      const groupFormContract = process.env.DISPLAYR_WORKSPACE_GROUP_FORM_CONTRACT;
+      if (groupFormContract) {
+        try {
+          const companyId = process.env.DISPLAYR_SYNC_COMPANY_ID;
+          const browser = createWorkspaceGroupAdmin({
+            chromium,
+            authenticateAdmin: () => adminBroker.getCookies("administrator"),
+            companyId,
+            executablePath: process.env.DISPLAYR_CHROMIUM_PATH,
+            contract: JSON.parse(groupFormContract),
+          });
+          workspaceGroups = createWorkspaceGroupWorker({
+            endpoint: new URL("/api/internal/displayr/workspace-groups", portalOrigin).href,
+            secret: process.env.DISPLAYR_PERMISSION_SYNC_SECRET,
+            companyId,
+            browser,
+          });
+        } catch {
+          console.warn("[displayr-workspace-groups] Group form configuration unavailable");
+        }
+      }
     }
     delete process.env.DISPLAYR_SYNC_ADMIN_PASSWORD;
     const viewerIds = JSON.parse(
@@ -234,7 +250,6 @@ try {
             viewerIds,
             broker,
             browser: provisioningBrowser,
-            inspectWorkspaceGroupForm,
             companyId: process.env.DISPLAYR_SYNC_COMPANY_ID,
             activate: ({ invitation, password, companyId }) =>
               activateViewer({
@@ -271,6 +286,11 @@ try {
           .catch(() =>
             console.warn("[displayr-permissions] synchronization unavailable"),
           );
+        if (workspaceGroups) {
+          await workspaceGroups.tick().catch(() =>
+            console.warn("[displayr-workspace-groups] synchronization unavailable"),
+          );
+        }
       } finally {
         ticking = false;
       }
