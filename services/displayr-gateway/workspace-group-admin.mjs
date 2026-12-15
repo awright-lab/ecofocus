@@ -114,6 +114,7 @@ export function createWorkspaceGroupAdmin({
   const groupIdParameter = contract?.groupIdParameter;
   const selectors = contract?.selectors;
   const payload = contract?.payload;
+  const builtInContract = contract === displayrGroupForm;
   if (
     (withCompanySession != null && typeof withCompanySession !== "function") ||
     !livePath(groupPath) ||
@@ -420,9 +421,15 @@ export function createWorkspaceGroupAdmin({
       await save.count() !== 1 || !await save.isVisible()) throw formUnavailable();
     await page.locator(selectors.name).fill(name);
     await page.locator(selectors.notes).fill(notes);
-    await page.locator(selectors.explore).check();
+    const explore = page.locator(selectors.explore);
+    if (builtInContract) {
+      await explore.evaluate((checkbox) => { if (!checkbox.checked) checkbox.click(); });
+    } else {
+      await explore.check();
+    }
     const prepared = await inspectForm(page);
-    if (!prepared || prepared.name !== name || prepared.notes !== notes || !prepared.exploreEnabled || prepared.membersCount !== 0) {
+    if (page.url() !== createHref || !prepared || prepared.name !== name || prepared.notes !== notes ||
+      !prepared.exploreEnabled || prepared.membersCount !== 0 || (builtInContract && !await save.isEnabled())) {
       throw formUnavailable();
     }
 
@@ -439,7 +446,25 @@ export function createWorkspaceGroupAdmin({
       timer.unref();
     });
     try {
-      await save.click({ noWaitAfter: true });
+      if (builtInContract) {
+        // The built-in form's request is verified independently of its Save handler.
+        const body = [...fields].flatMap(([key, values]) => values.map((value) => [key, value]));
+        const dispatched = await page.evaluate(({ source, endpoint, body }) => {
+          if (location.href !== source) return false;
+          void fetch(endpoint, {
+            method: "POST",
+            mode: "same-origin",
+            credentials: "same-origin",
+            redirect: "error",
+            headers: { "X-Requested-With": "XMLHttpRequest" },
+            body: new URLSearchParams(body),
+          }).catch(() => {});
+          return true;
+        }, { source: createHref, endpoint: postUrl, body });
+        if (!dispatched) throw formUnavailable();
+      } else {
+        await save.click({ noWaitAfter: true });
+      }
       const outcome = await Promise.race([result.promise, deadline]);
       if (outcome === "form") throw formUnavailable();
       if (outcome !== "accepted") throw new Error("Displayr workspace group creation unconfirmed");

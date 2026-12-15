@@ -47,6 +47,8 @@ function fixture({
   attached = false,
   sessionCompanyId = companyId,
   visibleSearch = false,
+  builtIn = false,
+  saveDisabled = false,
 } = {}) {
   const groups = [
     { id: "1", name: "Administrators", notes: "", exploreEnabled: true, membersCount: 1 },
@@ -54,10 +56,12 @@ function fixture({
     { id: "3", name: "View Documents", notes: "", exploreEnabled: false, membersCount: 0 },
   ];
   const writes = [];
+  const attempts = [];
   const reads = [];
   const navigations = [];
   let sessions = 0;
   const expires = Math.floor(Date.now() / 1000) * 1000 + 120_000;
+  const groupPath = builtIn ? "/Group" : contract.groupPath;
 
   function directory(delayLink = false) {
     const rows = groups.map(({ id, name }) =>
@@ -74,6 +78,12 @@ function fixture({
   }
 
   function form() {
+    if (builtIn) return `<h1>New User Group</h1><form id="group-form">
+      <input id="group_title" type="text">
+      <textarea id="group_notes"></textarea>
+      <input id="chkCanExplore" type="checkbox" hidden>
+      <button type="button" data-testid="group-save-button" ${saveDisabled ? "disabled" : ""}>Save</button>
+    </form>`;
     return `<h1>New User Group</h1><form method="post" action="${createPath}">
       <input id="company" name="fixtureCompany" type="hidden" value="${companyId}">
       <label for="name">Group</label>
@@ -139,7 +149,16 @@ function fixture({
         // Fulfill only requests the adapter explicitly forwards. No live network is used.
         const installRoute = context.route.bind(context);
         context.route = (pattern, guard) => installRoute(pattern, (route) => guard({
-          request: () => route.request(),
+          request: () => {
+            const request = route.request();
+            if (builtIn && request.method() === "POST") attempts.push({
+              url: request.url(),
+              headers: request.headers(),
+              fields: Array.from(new URLSearchParams(request.postData())),
+              type: request.resourceType(),
+            });
+            return request;
+          },
           abort: () => route.abort(),
           async fetch(fetchOptions) {
             const request = route.request();
@@ -149,9 +168,9 @@ function fixture({
               writes.push({ url: url.href, fields, fetchOptions });
               groups.push({
                 id: "99",
-                name: fields.fixtureName,
-                notes: fields.fixtureNotes,
-                exploreEnabled: "fixtureExplore" in fields,
+                name: builtIn ? fields.txtName : fields.fixtureName,
+                notes: builtIn ? fields.txtNotes : fields.fixtureNotes,
+                exploreEnabled: builtIn ? fields.chkCanExplore === "true" : "fixtureExplore" in fields,
                 membersCount: 0,
               });
               return { ok: () => true, body: "<p>Saved</p>" };
@@ -165,7 +184,7 @@ function fixture({
             const body = url.pathname === "/MyAccount" ? directory() : form();
             return { ok: () => true, body };
           },
-          fulfill: ({ response }) => route.fulfill({ contentType: "text/html", body: response.body }),
+          fulfill: ({ response }) => route.fulfill({ contentType: "text/html; charset=utf-8", body: response.body }),
         }));
         return context;
       };
@@ -178,7 +197,7 @@ function fixture({
       const context = await browser.newContext({ serviceWorkers: "block" });
       const page = await context.newPage();
       const preloadedDirectory = (route) => route.request().url() === directoryUrl
-        ? route.fulfill({ contentType: "text/html", body: directory(true) })
+        ? route.fulfill({ contentType: "text/html; charset=utf-8", body: directory(true) })
         : route.abort();
       await page.route("**/*", preloadedDirectory);
       await page.goto(directoryUrl);
@@ -197,11 +216,11 @@ function fixture({
     withCompanySession,
     companyId,
     executablePath: process.env.TEST_CHROME_PATH,
-    contract: withoutMemberSelectors
+    contract: builtIn ? undefined : withoutMemberSelectors
       ? { ...contract, selectors: { ...contract.selectors, members: undefined, memberRow: undefined } }
       : contract,
   });
-  return { admin, reads, writes, navigations, getSessionCount: () => sessions };
+  return { admin, attempts, reads, writes, navigations, getSessionCount: () => sessions };
 }
 
 test("a name collision or a changed submission stops before a permit or write", async () => {
@@ -314,4 +333,50 @@ test("an attached job requires the right company and a complete group directory"
     assert.deepEqual(writes, []);
     assert.deepEqual(navigations, []);
   }
+});
+
+test("the built-in form sends only the checked Explore payload through the permit guard", async () => {
+  const { admin, attempts, writes } = fixture({ builtIn: true, attached: true });
+  const name = "Pilot & Café + survey";
+  const expected = [
+    ["company_id", companyId],
+    ["txtName", name],
+    ["txtNotes", notes],
+    ["chkCanExplore", "true"],
+  ];
+  let permits = 0;
+  await assert.rejects(admin.withJob((session) => session.createGroup({
+    name,
+    notes,
+    authorizeSubmission: async () => {
+      permits += 1;
+      assert.deepEqual(writes, []);
+      return false;
+    },
+  })), /browser unavailable/);
+  assert.equal(permits, 1);
+  assert.deepEqual(writes, []);
+  assert.equal(attempts.length, 1);
+  assert.equal(attempts[0].url, `${origin}/Group/AjaxNewGroup`);
+  assert.equal(attempts[0].type, "fetch");
+  assert.equal(attempts[0].headers["x-requested-with"], "XMLHttpRequest");
+  assert.match(attempts[0].headers["content-type"], /^application\/x-www-form-urlencoded\b/);
+  assert.deepEqual(attempts[0].fields, expected);
+
+  await admin.withJob(async (session) => {
+    await session.createGroup({ name, notes, authorizeSubmission: async () => true });
+    assert.deepEqual(await session.readGroup("99"), {
+      id: "99", name, notes, exploreEnabled: true, membersCount: 0,
+    });
+  });
+  assert.equal(attempts.length, 2);
+  assert.equal(writes.length, 1);
+  assert.deepEqual(writes[0].fields, Object.fromEntries(expected));
+
+  const blocked = fixture({ builtIn: true, attached: true, saveDisabled: true });
+  await assert.rejects(blocked.admin.createGroup({
+    name, notes, authorizeSubmission: async () => { assert.fail("Disabled Save cannot authorize creation"); },
+  }), { code: "group_form_unavailable" });
+  assert.deepEqual(blocked.attempts, []);
+  assert.deepEqual(blocked.writes, []);
 });
