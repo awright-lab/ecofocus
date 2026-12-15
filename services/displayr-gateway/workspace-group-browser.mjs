@@ -1,7 +1,10 @@
 import { companyDirectoryUrl, isCompanyDirectory } from "./account-directory.mjs";
 
 const origin = "https://app.displayr.com";
-const pathPattern = /^\/(?:MyAccount|Account|Company|Settings|CompanySettings|Group|Groups|UserGroup|UserGroups|EditGroup|NewGroup|AjaxNewGroup|AjaxEditGroup|AjaxSaveGroup|New|Edit|Save)(?:\/(?:Account|Company|Settings|Group|Groups|UserGroup|UserGroups|EditGroup|NewGroup|AjaxNewGroup|AjaxEditGroup|AjaxSaveGroup|New|Edit|Save))*\/?$/i;
+const pathPattern = /^\/(?:MyAccount|Account|Company|Settings|CompanySettings|Group|Groups|UserGroup|UserGroups|(?:Edit|New|Add)(?:User)?Group|AjaxNewGroup|AjaxEditGroup|AjaxSaveGroup|New|Add|Edit|Save)(?:\/(?:Account|Company|Settings|Group|Groups|UserGroup|UserGroups|(?:Edit|New|Add)(?:User)?Group|AjaxNewGroup|AjaxEditGroup|AjaxSaveGroup|New|Add|Edit|Save))*\/?$/i;
+const groupLinkPath = /^\/(?:[a-z]+\/){0,3}[a-z]+\/?$/i;
+const groupLinkSegment = /^(?:myaccount|account|company|settings|companysettings|user|users|admin|administration|new|add|edit|view|list|manage|directory|permissions|access|save|(?:ajax|get|list|load|add|new|edit|create|manage|view|save)?(?:user|company|account)?groups?(?:directory|settings|membership|management|members|permissions|list|details|edit|new|add)?)$/i;
+const newGroupPath = /^\/(?:(?:New|Add)(?:User)?Group|(?:User)?Group|(?:User)?Groups?\/(?:New|Add))\/?$/i;
 const namePattern = /^(?!.*[0-9]{3})(?=[A-Za-z_][A-Za-z0-9_.\[\]-]{0,63}$)(?:id|tab|return(?:Url)?|redir|action|mode|submit|save|cancel|.*(?:company|group|name|description|note|explor|member|role|permission|user|access|csrf|xsrf|forgery|verificationtoken|visibility|filter|search).*)$/i;
 const groupIdPattern = /^(?:id|group_?id|user_?group_?id)$/i;
 const numberId = /^[1-9][0-9]{0,15}$/;
@@ -34,7 +37,7 @@ function assetType(url, request) {
 
 function groupReadWithoutCompany(url) {
   return url.origin === origin && !url.username && !url.password &&
-    /^\/(?:Groups?|UserGroups?|EditGroup|NewGroup)(?:\/(?:New|Edit))?\/?$/i.test(url.pathname) &&
+    /^\/(?:Groups?|UserGroups?|(?:Edit|New|Add)(?:User)?Group)(?:\/(?:New|Add|Edit))?\/?$/i.test(url.pathname) &&
     url.searchParams.size <= 1 &&
     [...url.searchParams].every(([key, value]) => groupIdPattern.test(key) && numberId.test(value));
 }
@@ -60,8 +63,11 @@ function routeShape(url) {
 }
 
 function structure(page, companyId) {
-  return page.evaluate(({ origin, companyId, paths, names, idNames, numbers, elevatedGroupIds }) => {
+  return page.evaluate(({ origin, companyId, paths, hintPath, hintSegment, newPath, names, idNames, numbers, elevatedGroupIds }) => {
     const pathPattern = new RegExp(paths, "i");
+    const hintPathPattern = new RegExp(hintPath, "i");
+    const hintSegmentPattern = new RegExp(hintSegment, "i");
+    const newPathPattern = new RegExp(newPath, "i");
     const namePattern = new RegExp(names, "i");
     const groupIdPattern = new RegExp(idNames, "i");
     const numberId = new RegExp(numbers);
@@ -71,29 +77,46 @@ function structure(page, companyId) {
     function locationFor(href) {
       try {
         const url = new URL(href, document.baseURI);
-        if (url.origin === origin && !url.username && !url.password && pathPattern.test(url.pathname)) return url;
+        if (url.origin === origin && !url.username && !url.password) return url;
       } catch {
         return null;
       }
       return null;
     }
     function shape(url) {
-      return url && {
+      return url && pathPattern.test(url.pathname) ? {
         path: url.pathname,
         parameterNames: [...new Set([...url.searchParams.keys()].filter(safeName))].sort().slice(0, 12),
-      };
+      } : null;
     }
     const links = [...document.querySelectorAll("a[href]")];
     const editRoutes = [];
+    const groupRelatedLinks = [];
+    const newGroupLinkIndexes = [];
     let editLinkIndex = -1;
+    let protectedNewUserPresent = false;
     for (const [index, link] of links.entries()) {
-      if (!visible(link)) continue;
       const url = locationFor(link.href);
       const companyValues = url?.searchParams.getAll("company_id") ?? [];
       if (!url || companyValues.length > 1 || (companyValues.length === 1 && companyValues[0] !== companyId)) continue;
+      const linkVisible = visible(link);
+      const groupsTab = /^(?:user)?groups?$/i.test(url.searchParams.get("tab") ?? "") || /^#(?:user)?groups?$/i.test(url.hash);
+      if ((/group/i.test(url.pathname) || groupsTab) && hintPathPattern.test(url.pathname) &&
+        url.pathname.split("/").filter(Boolean).every((part) => hintSegmentPattern.test(part))) {
+        const parameterNames = [...new Set([...url.searchParams.keys()].filter(safeName))].sort().slice(0, 12);
+        const hint = groupRelatedLinks.find((entry) => entry.path === url.pathname && entry.parameterNames.join() === parameterNames.join());
+        if (hint) hint.visible ||= linkVisible;
+        else if (groupRelatedLinks.length < 12) groupRelatedLinks.push({ path: url.pathname, parameterNames, visible: linkVisible });
+      }
+      if (!linkVisible) continue;
+      if (url.pathname === "/User" && companyValues.length === 1 && url.searchParams.size === 1 && !url.hash) protectedNewUserPresent = true;
+      const linkName = (link.getAttribute("aria-label") || link.textContent || "").trim();
+      if (newGroupLinkIndexes.length < 100 && newPathPattern.test(url.pathname) && url.searchParams.size === companyValues.length &&
+        !/^(?:manage )?(?:user )?groups$/i.test(linkName)) newGroupLinkIndexes.push(index);
       const ids = [...url.searchParams.entries()].filter(([key]) => groupIdPattern.test(key));
       if (ids.length !== 1 || !numberId.test(ids[0][1]) || !/group/i.test(url.pathname)) continue;
       const route = shape(url);
+      if (!route) continue;
       if (editRoutes.length < 4 && !editRoutes.some((entry) => JSON.stringify(entry) === JSON.stringify(route))) {
         editRoutes.push(route);
       }
@@ -133,6 +156,12 @@ function structure(page, companyId) {
     return {
       editRoutes,
       editLinkIndex,
+      groupRelatedLinks,
+      newGroupLinkIndexes,
+      protectedNewUserPresent,
+      groupHeadingPresent: [...document.querySelectorAll('h1,h2,h3,h4,h5,h6,[role="heading"],legend')].some((heading) =>
+        visible(heading) && /^(?:manage )?(?:user )?groups?(?: management)?$/i.test((heading.textContent ?? "").trim()),
+      ),
       location: shape(locationFor(location.href)),
       form: save ? {
         action: action ? shape(locationFor(action)) : null,
@@ -143,6 +172,7 @@ function structure(page, companyId) {
     };
   }, {
     origin, companyId, paths: pathPattern.source, names: namePattern.source,
+    hintPath: groupLinkPath.source, hintSegment: groupLinkSegment.source, newPath: newGroupPath.source,
     idNames: groupIdPattern.source, numbers: numberId.source, elevatedGroupIds,
   });
 }
@@ -172,6 +202,7 @@ export function createWorkspaceGroupBrowser({ chromium, authenticateAdmin, compa
     const report = {
       stage: "browser", directoryHttpStatus: null, directoryScopeVerified: false,
       groupsControlCount: 0, newGroupControlCount: 0,
+      groupRelatedLinks: [], groupHeadingPresent: false, protectedNewUserPresent: false,
       editRoutes: [], newGroupRoute: null, form: null, editForm: null,
     };
     let browser;
@@ -182,8 +213,8 @@ export function createWorkspaceGroupBrowser({ chromium, authenticateAdmin, compa
       await context.addCookies(cookies.map((cookie) => ({ ...cookie, expires: cookie.expires ? cookie.expires / 1000 : -1 })));
       await context.routeWebSocket("**/*", (socket) => socket.close());
       const page = await context.newPage();
-      const newGroupControl = controls(page, /^(?:\+\s*)?new group$/i);
-      const groupsControl = controls(page, /^groups$/i);
+      const newGroupControl = controls(page, /^(?:\+\s*)?(?:new|add) (?:a )?(?:user )?group$/i);
+      const groupsControl = controls(page, /^(?:manage )?(?:user )?groups$/i);
       const saveControl = controls(page, /^save(?: group)?$/i);
       let permittedUnscopedUrl = null;
       let assetCount = 0;
@@ -225,26 +256,40 @@ export function createWorkspaceGroupBrowser({ chromium, authenticateAdmin, compa
         await page.waitForLoadState("domcontentloaded", { timeout });
         return verified(new URL(page.url()));
       }
+      function appendDirectoryHints(snapshot) {
+        report.editRoutes = snapshot.editRoutes;
+        report.groupHeadingPresent ||= snapshot.groupHeadingPresent;
+        report.protectedNewUserPresent ||= snapshot.protectedNewUserPresent;
+        for (const hint of snapshot.groupRelatedLinks) {
+          const existing = report.groupRelatedLinks.find((entry) => entry.path === hint.path && entry.parameterNames.join() === hint.parameterNames.join());
+          if (existing) existing.visible ||= hint.visible;
+          else if (report.groupRelatedLinks.length < 12) report.groupRelatedLinks.push(hint);
+        }
+      }
       async function openGroupSettings(record) {
         permittedUnscopedUrl = null;
         const response = await page.goto(directoryUrl, { waitUntil: "domcontentloaded", timeout });
         if (!response?.ok() || !isCompanyDirectory(new URL(page.url()), companyId)) return null;
         if (record) report.directoryScopeVerified = true;
         await newGroupControl.available.or(groupsControl.available).first().waitFor({ state: "visible", timeout }).catch(() => {});
+        let snapshot = await structure(page, companyId);
         let newGroup = await newGroupControl.find();
         const groups = await groupsControl.find();
         const groupsCount = await groups.count();
         if (record) {
           report.groupsControlCount = Math.min(groupsCount, 99);
-          report.editRoutes = (await structure(page, companyId)).editRoutes;
+          appendDirectoryHints(snapshot);
         }
-        if (await newGroup.count() === 0 && groupsCount === 1) {
+        if (await newGroup.count() === 0 && snapshot.newGroupLinkIndexes.length === 0 && groupsCount === 1) {
           if (!await clickScoped(groups, await controlLink(groups))) return null;
           await newGroupControl.available.first().waitFor({ state: "visible", timeout }).catch(() => {});
           newGroup = await newGroupControl.find();
-          if (record) report.editRoutes = (await structure(page, companyId)).editRoutes;
+          snapshot = await structure(page, companyId);
+          if (record) appendDirectoryHints(snapshot);
         }
-        const newGroupCount = await newGroup.count();
+        const namedCount = await newGroup.count();
+        const newGroupCount = namedCount || snapshot.newGroupLinkIndexes.length;
+        if (namedCount === 0 && newGroupCount === 1) newGroup = page.locator("a[href]").nth(snapshot.newGroupLinkIndexes[0]);
         if (record) report.newGroupControlCount = Math.min(newGroupCount, 99);
         if (!verified(new URL(page.url())) || newGroupCount !== 1) return null;
         return newGroup;
