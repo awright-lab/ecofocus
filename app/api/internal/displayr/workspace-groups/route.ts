@@ -32,7 +32,7 @@ function readFormStructure(value: unknown) {
 }
 
 function readGroupFormInspection(report: any) {
-  const stages = ["browser", "directory", "form_get", "form", "submit"];
+  const stages = ["browser", "directory", "form_get", "form", "submit", "adapter"];
   if (!report || !stages.includes(report.stage)) return null;
 
   const identifier = (value: unknown): value is string =>
@@ -48,6 +48,7 @@ function readGroupFormInspection(report: any) {
   const directory = report.directory;
   const form = report.form;
   const submission = report.submit;
+  const adapter = report.adapter;
   const fields = Array.isArray(form?.fields) ? form.fields.slice(0, 32).filter(Boolean).map((field: any) => ({
     name: identifier(field.name) ? field.name : "",
     id: identifier(field.id) ? field.id : "",
@@ -82,6 +83,9 @@ function readGroupFormInspection(report: any) {
       scopeVerified: form.scopeVerified === true,
       headingPresent: form.headingPresent === true,
       savePresent: form.savePresent === true,
+      draftFound: form.draftFound === true,
+      exploreChecked: form.exploreChecked === true,
+      saveEnabled: form.saveEnabled === true,
       method: ["get", "post", "dialog", "none", "other"].includes(form.method) ? form.method : "other",
       action: route(form.action),
       structure: readFormStructure(form.structure),
@@ -97,6 +101,11 @@ function readGroupFormInspection(report: any) {
       exploreOn: submission.exploreOn === true,
       fieldNames,
       fixedDefaults,
+    } : null,
+    adapter: adapter ? {
+      directoryAvailable: adapter.directoryAvailable === true,
+      groupReadbackVerified: adapter.groupReadbackVerified === true,
+      checkedSubmissionMatched: adapter.checkedSubmissionMatched === true,
     } : null,
   };
 }
