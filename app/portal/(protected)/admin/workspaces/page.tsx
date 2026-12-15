@@ -23,6 +23,7 @@ import {
   getPortalUsageAllowanceByCompany,
 } from "@/lib/portal/data";
 import { buildPortalMetadata } from "@/lib/portal/metadata";
+import { getServiceSupabase } from "@/lib/supabase/server";
 import { formatDate } from "@/lib/utils";
 
 type AdminWorkspaceView = "overview" | "create" | "users" | "access" | "billing" | "invoices" | "recovery";
@@ -57,6 +58,19 @@ function formatStatusLabel(value?: string | null) {
   return value ? value.replace(/_/g, " ") : "not set";
 }
 
+async function getWorkspaceDisplayrGroup(workspaceId: string) {
+  try {
+    const { data } = await getServiceSupabase()
+      .from("portal_displayr_workspace_groups")
+      .select("stage,reserved_name,displayr_group_id")
+      .eq("workspace_id", workspaceId)
+      .maybeSingle();
+    return data;
+  } catch {
+    return null;
+  }
+}
+
 export default async function AdminWorkspacesPage({
   searchParams,
 }: {
@@ -84,6 +98,7 @@ export default async function AdminWorkspacesPage({
           selectedTeamMembers,
           accessEmailLogs,
           assignedUsers,
+          displayrGroup,
         ] = await Promise.all([
           selectedView === "create" ? getPortalDashboardCatalog() : [],
           selectedCompany && selectedView !== "create" ? getPortalSubscriptionByCompany(selectedCompanyId) : null,
@@ -100,6 +115,8 @@ export default async function AdminWorkspacesPage({
           }) : [],
           selectedCompany && selectedView === "users"
             ? getPortalAssignedUsersByCompany(selectedCompanyId).catch(() => null) : [],
+          selectedCompany && selectedView === "overview" && process.env.DISPLAYR_WORKSPACE_GROUPS_ENABLED === "true"
+            ? getWorkspaceDisplayrGroup(selectedCompanyId) : null,
         ]);
         const selectedActiveDashboardConfigs = selectedDashboardConfigs.filter(
           (config) => config.isActive && config.displayrEmbedUrl,
@@ -228,7 +245,7 @@ export default async function AdminWorkspacesPage({
                     </Link>
                   ) : null}
                 </div>
-                <dl className="grid divide-y divide-slate-200 border-y border-slate-200 bg-slate-50/60 sm:grid-cols-3 sm:divide-x sm:divide-y-0">
+                <dl className={`grid divide-y divide-slate-200 border-y border-slate-200 bg-slate-50/60 sm:divide-x sm:divide-y-0 ${displayrGroup ? "sm:grid-cols-4" : "sm:grid-cols-3"}`}>
                   <div className="px-5 py-3 sm:px-6">
                     <dt className="text-sm text-slate-600">Seats used</dt>
                     <dd className="mt-1 text-lg font-semibold tabular-nums text-slate-950">
@@ -244,6 +261,23 @@ export default async function AdminWorkspacesPage({
                     <dt className="text-sm text-slate-600">Billing status</dt>
                     <dd className="mt-1 text-lg font-semibold capitalize text-slate-950">{formatStatusLabel(effectiveBillingStatus)}</dd>
                   </div>
+                  {displayrGroup && (
+                    <div className="min-w-0 px-5 py-3 sm:px-6">
+                      <dt className="text-sm text-slate-600">Displayr group</dt>
+                      <dd className="mt-1 break-words text-lg font-semibold text-slate-950">
+                        {displayrGroup.stage === "ready"
+                          ? displayrGroup.reserved_name
+                          : displayrGroup.stage === "needs_attention"
+                            ? "Needs review"
+                            : "Pending"}
+                      </dd>
+                      {displayrGroup.stage === "ready" && displayrGroup.displayr_group_id && (
+                        <dd className="mt-1 text-xs text-slate-600">
+                          Group ID {displayrGroup.displayr_group_id}
+                        </dd>
+                      )}
+                    </div>
+                  )}
                 </dl>
                 <ul className="divide-y divide-slate-200">
                   {[

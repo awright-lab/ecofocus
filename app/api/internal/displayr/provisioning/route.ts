@@ -79,70 +79,6 @@ function sanitizeInvitationInspection(report: unknown) {
   return safe;
 }
 
-function sanitizeGroupFormProbe(report: any) {
-  if (!report || !["browser", "directory", "groups", "new_group", "form"].includes(report.stage)) {
-    return null;
-  }
-  const identifier = (value: unknown): value is string =>
-    typeof value === "string" && /^[A-Za-z_][A-Za-z0-9_.-]{0,63}$/.test(value);
-  const route = (value: any) =>
-    typeof value?.path === "string" &&
-    /group/i.test(value.path) &&
-    /^\/(?:[A-Za-z]+\/)*[A-Za-z]+\/?$/.test(value.path) &&
-    value.path.length <= 100
-      ? {
-        path: value.path,
-        parameterNames: Array.isArray(value.parameterNames)
-          ? value.parameterNames.filter(identifier).slice(0, 12)
-          : [],
-      }
-      : null;
-  const form = (value: any) =>
-    value && ["get", "post", "dialog", "none", "other"].includes(value.method)
-      ? {
-        method: value.method,
-        action: route(value.action),
-        savePresent: value.savePresent === true,
-        fields: Array.isArray(value.fields)
-          ? value.fields.slice(0, 40).map((field: any) => ({
-            name: identifier(field?.name) ? field.name : "",
-            id: identifier(field?.id) ? field.id : "",
-            type: identifier(field?.type) ? field.type : "",
-            label: ["name", "notes", "explore", "members", "role", "permission", "other"].includes(field?.label)
-              ? field.label
-              : "other",
-            ...(typeof field?.checked === "boolean" ? { checked: field.checked } : {}),
-          }))
-          : [],
-      }
-      : null;
-  return {
-    stage: report.stage,
-    directoryHttpStatus: Number.isInteger(report.directoryHttpStatus) &&
-      report.directoryHttpStatus >= 100 && report.directoryHttpStatus <= 599
-      ? report.directoryHttpStatus : null,
-    directoryScopeVerified: report.directoryScopeVerified === true,
-    groupsControlCount: Number.isInteger(report.groupsControlCount) &&
-      report.groupsControlCount >= 0 && report.groupsControlCount <= 100
-      ? report.groupsControlCount : null,
-    newGroupControlCount: Number.isInteger(report.newGroupControlCount) &&
-      report.newGroupControlCount >= 0 && report.newGroupControlCount <= 100
-      ? report.newGroupControlCount : null,
-    groupHeadingPresent: report.groupHeadingPresent === true,
-    protectedNewUserPresent: report.protectedNewUserPresent === true,
-    groupRelatedLinks: Array.isArray(report.groupRelatedLinks)
-      ? report.groupRelatedLinks.slice(0, 12).flatMap((candidate: any) => {
-        const shape = route(candidate);
-        return shape ? [{ ...shape, visible: candidate.visible === true }] : [];
-      })
-      : [],
-    newGroupRoute: route(report.newGroupRoute),
-    editRoutes: Array.isArray(report.editRoutes) ? report.editRoutes.map(route).filter(Boolean).slice(0, 4) : [],
-    form: form(report.form),
-    editForm: form(report.editForm),
-  };
-}
-
 export async function POST(req: NextRequest) {
   const secret = process.env.DISPLAYR_PERMISSION_SYNC_SECRET || "",
     actual = Buffer.from(req.headers.get("authorization") || ""),
@@ -277,15 +213,6 @@ export async function POST(req: NextRequest) {
       const report = sanitizeInvitationInspection(body.report);
       if (!report) return json({ error: "Invalid inspection report" }, 400);
       console.info("[displayr-provisioning] invitation form inspection " + JSON.stringify(report));
-      return json({ accepted: true });
-    }
-    if (body.operation === "workspace_group_form_probe") {
-      if (row.stage !== "invitation_pending" || row.reason !== "invitation_trace_attempted") {
-        return json({ error: "Group form inspection unavailable" }, 409);
-      }
-      const report = sanitizeGroupFormProbe(body.report);
-      if (!report) return json({ error: "Invalid group form inspection" }, 400);
-      console.info("[displayr-provisioning] workspace group form " + JSON.stringify(report));
       return json({ accepted: true });
     }
     if (

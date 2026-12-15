@@ -37,3 +37,24 @@ Reference: https://help.displayr.com/hc/en-us/articles/4403868947599-How-to-Mana
 - TypeScript, focused ESLint, and existing gateway service tests.
 
 No actual Displayr group changes are made by these tests.
+
+## Workspace group provisioning
+
+Manual workspace creation and portal checkout queue one Displayr group per new
+client or agency workspace. Railway waits for the workspace's primary admin
+membership, then checks the Displayr company group list. A name collision with
+an unrelated group produces a name such as `Example Co v2`. The portal stores
+the confirmed group ID and shows it in Manage workspaces.
+
+The group starts empty with Explore disabled. The worker verifies the group's
+ownership marker before recording its ID. If Save has an uncertain outcome,
+the next worker pass checks for that marker in Displayr. Report access remains
+managed through the verified Displayr dashboard mappings.
+
+Deploy the portal and the Railway worker, and apply
+`supabase/migrations/20261215202127_displayr_workspace_groups.sql`. Configure
+the verified Displayr group form contract in Railway with
+`DISPLAYR_WORKSPACE_GROUP_FORM_CONTRACT`. Enable
+`DISPLAYR_WORKSPACE_GROUPS_ENABLED=true` in the portal's production environment
+to let the worker claim jobs through the existing Displayr administrator
+connection.
