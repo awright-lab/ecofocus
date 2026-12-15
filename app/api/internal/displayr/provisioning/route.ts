@@ -118,6 +118,16 @@ function sanitizeGroupFormProbe(report: any) {
       : null;
   return {
     stage: report.stage,
+    directoryHttpStatus: Number.isInteger(report.directoryHttpStatus) &&
+      report.directoryHttpStatus >= 100 && report.directoryHttpStatus <= 599
+      ? report.directoryHttpStatus : null,
+    directoryScopeVerified: report.directoryScopeVerified === true,
+    groupsControlCount: Number.isInteger(report.groupsControlCount) &&
+      report.groupsControlCount >= 0 && report.groupsControlCount <= 100
+      ? report.groupsControlCount : null,
+    newGroupControlCount: Number.isInteger(report.newGroupControlCount) &&
+      report.newGroupControlCount >= 0 && report.newGroupControlCount <= 100
+      ? report.newGroupControlCount : null,
     newGroupRoute: route(report.newGroupRoute),
     editRoutes: Array.isArray(report.editRoutes) ? report.editRoutes.map(route).filter(Boolean).slice(0, 4) : [],
     form: form(report.form),
