@@ -53,9 +53,12 @@ function isCompanyLogin(url, companyId) {
 
 export function createBrowserAuthenticator({ chromium, viewers, executablePath, adminCompanyId, inspectCompanyPage }) {
   const directory = adminCompanyId === undefined ? null : companyDirectoryUrl(adminCompanyId);
-  return async userId => {
+  return async (userId, companyAction) => {
     const credentials = viewers.get(userId);
     if (!credentials) throw new Error('No Displayr viewer mapped');
+    if (companyAction !== undefined && (!directory || typeof companyAction !== 'function')) {
+      throw new Error('A verified Displayr company session is required');
+    }
     // A new browser/context prevents credentials, storage and saved work from
     // leaking across different viewer identities. No screenshots/tracing/state.
     let browser;
@@ -65,7 +68,7 @@ export function createBrowserAuthenticator({ chromium, viewers, executablePath, 
     try {
       browser = await chromium.launch({ headless: true, ...(executablePath ? { executablePath } : {}) });
       stage = 'browser_context';
-      const context = await browser.newContext(inspectCompanyPage ? { serviceWorkers: 'block' } : {});
+      const context = await browser.newContext(companyAction || inspectCompanyPage ? { serviceWorkers: 'block' } : {});
       page = await context.newPage();
       page.on('response', response => {
         const url = new URL(response.url());
@@ -103,6 +106,10 @@ export function createBrowserAuthenticator({ chromium, viewers, executablePath, 
           throw new Error('Unexpected Displayr company directory');
         }
       }
+      if (companyAction) {
+        stage = 'company_action';
+        return await companyAction({ page, context, companyId: adminCompanyId });
+      }
       stage = 'session_cookies';
       const cookies = (await context.cookies(origin + '/')).map(cookie => ({
         name: cookie.name, value: cookie.value, domain: cookie.domain, path: cookie.path, secure: cookie.secure,
@@ -113,6 +120,7 @@ export function createBrowserAuthenticator({ chromium, viewers, executablePath, 
       }
       return cookies;
     } catch (error) {
+      if (stage === 'company_action') throw error;
       // Playwright exceptions can include filled field values. Only fixed
       // stages and a timeout flag are safe to emit; never log the exception.
       console.error('[displayr-gateway] viewer sign-in failed', { stage, timeout: error?.name === 'TimeoutError' });

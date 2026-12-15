@@ -44,6 +44,60 @@ async function listVerifiedGroups(browser) {
   return groups;
 }
 
+async function processJob(job, browser, call) {
+  const notes = `EcoFocus portal workspace group ${job.ownerMarker}`;
+  let groups = await listVerifiedGroups(browser);
+  let groupName = job.reservedName;
+
+  if (!job.createAttempted) {
+    groupName = availableGroupName(job.workspaceName, groups, job.reservedNames);
+    let authorizationRequested = false;
+    let permitGranted = false;
+    try {
+      await browser.createGroup({
+        name: groupName,
+        notes,
+        authorizeSubmission: async () => {
+          if (authorizationRequested) return false;
+          authorizationRequested = true;
+          const result = await call("permit", { groupName });
+          permitGranted = result.accepted === true;
+          return permitGranted;
+        },
+      });
+    } catch (error) {
+      if (!authorizationRequested && error?.code === "group_form_unavailable") {
+        return await call("finish", { reason: "group_form_unavailable" });
+      }
+      // If the permit was spent, a later lease reconciles the reserved name.
+      return;
+    }
+    if (!permitGranted) return;
+    groups = await listVerifiedGroups(browser);
+  }
+
+  const normalizedGroupName = normalizedName(groupName);
+  const matches = groups.filter(({ name }) => normalizedName(name) === normalizedGroupName);
+  if (!matches.length) return;
+  if (matches.length > 1) {
+    return await call("finish", { reason: "group_ownership_unconfirmed" });
+  }
+
+  const group = await browser.readGroup(matches[0].id);
+  if (
+    group?.id !== matches[0].id ||
+    !isText(group.name) ||
+    normalizedName(group.name) !== normalizedGroupName ||
+    group.notes !== notes ||
+    group.exploreEnabled !== true ||
+    group.membersCount !== 0
+  ) {
+    return await call("finish", { reason: "group_ownership_unconfirmed" });
+  }
+
+  return await call("finish", { groupId: group.id, reason: null });
+}
+
 export function createWorkspaceGroupWorker({
   endpoint,
   secret,
@@ -112,57 +166,10 @@ export function createWorkspaceGroupWorker({
           leaseId: job.leaseId,
           ...extra,
         });
-        const notes = `EcoFocus portal workspace group ${job.ownerMarker}`;
-        let groups = await listVerifiedGroups(browser);
-        let groupName = job.reservedName;
-
-        if (!job.createAttempted) {
-          groupName = availableGroupName(job.workspaceName, groups, job.reservedNames);
-          let authorizationRequested = false;
-          let permitGranted = false;
-          try {
-            await browser.createGroup({
-              name: groupName,
-              notes,
-              authorizeSubmission: async () => {
-                if (authorizationRequested) return false;
-                authorizationRequested = true;
-                const result = await call("permit", { groupName });
-                permitGranted = result.accepted === true;
-                return permitGranted;
-              },
-            });
-          } catch (error) {
-            if (!authorizationRequested && error?.code === "group_form_unavailable") {
-              return await call("finish", { reason: "group_form_unavailable" });
-            }
-            // If the permit was spent, a later lease reconciles the reserved name.
-            return;
-          }
-          if (!permitGranted) return;
-          groups = await listVerifiedGroups(browser);
+        if (typeof browser.withJob === "function") {
+          return await browser.withJob((activeBrowser) => processJob(job, activeBrowser, call));
         }
-
-        const normalizedGroupName = normalizedName(groupName);
-        const matches = groups.filter(({ name }) => normalizedName(name) === normalizedGroupName);
-        if (!matches.length) return;
-        if (matches.length > 1) {
-          return await call("finish", { reason: "group_ownership_unconfirmed" });
-        }
-
-        const group = await browser.readGroup(matches[0].id);
-        if (
-          group?.id !== matches[0].id ||
-          !isText(group.name) ||
-          normalizedName(group.name) !== normalizedGroupName ||
-          group.notes !== notes ||
-          group.exploreEnabled !== true ||
-          group.membersCount !== 0
-        ) {
-          return await call("finish", { reason: "group_ownership_unconfirmed" });
-        }
-
-        return await call("finish", { groupId: group.id, reason: null });
+        return await processJob(job, browser, call);
       } finally {
         if (call) await call("release").catch(() => {});
         running = false;
