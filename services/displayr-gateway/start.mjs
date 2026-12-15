@@ -174,7 +174,7 @@ try {
   if (process.env.DISPLAYR_PERMISSION_SYNC_ENABLED === "true") {
     const email = process.env.DISPLAYR_SYNC_ADMIN_EMAIL;
     const password = process.env.DISPLAYR_SYNC_ADMIN_PASSWORD;
-    let updateGroups, provisioningBrowser, workspaceGroups, verifyGroupAdapter;
+    let updateGroups, provisioningBrowser, workspaceGroups;
     if (email && password) {
       if (
         [...viewers.values()].some(
@@ -182,18 +182,6 @@ try {
         )
       )
         throw new Error("Administrator must not be a managed viewer");
-      async function reportGroupFormInspection(report) {
-        const endpoint = new URL("/api/internal/displayr/workspace-groups", portalOrigin);
-        const secret = process.env.DISPLAYR_PERMISSION_SYNC_SECRET;
-        const response = await fetch(endpoint, {
-          method: "POST",
-          redirect: "error",
-          signal: AbortSignal.timeout(12_000),
-          headers: { Authorization: `Bearer ${secret}`, "Content-Type": "application/json" },
-          body: JSON.stringify({ operation: "inspect_form", report }),
-        });
-        if (!response.ok) console.warn("[displayr-workspace-groups] Form inspection could not be collected");
-      }
       const adminAuthenticate = createBrowserAuthenticator({
         chromium,
         viewers: new Map([["administrator", { email, password }]]),
@@ -203,37 +191,6 @@ try {
       const adminBroker = createSessionBroker({
         authenticate: adminAuthenticate,
       });
-      verifyGroupAdapter = async () => {
-        let scopeVerified = false;
-        const browser = createWorkspaceGroupAdmin({
-          chromium,
-          authenticateAdmin: () => adminBroker.getCookies("administrator"),
-          withCompanySession: (action) => adminAuthenticate("administrator", (session) => {
-            scopeVerified = true;
-            return action(session);
-          }),
-          companyId: process.env.DISPLAYR_SYNC_COMPANY_ID,
-          executablePath: process.env.DISPLAYR_CHROMIUM_PATH,
-        });
-        const adapter = { directoryAvailable: false, groupReadbackVerified: false, checkedSubmissionMatched: false };
-        await browser.withJob(async (job) => {
-          const groups = await job.listGroups();
-          adapter.directoryAvailable = true;
-          const sample = groups.find(({ name }) =>
-            !/^(?:administrators|create\/edit documents|view documents)$/i.test(name.trim()),
-          );
-          if (sample) adapter.groupReadbackVerified = Boolean(await job.readGroup(sample.id).catch(() => null));
-          await job.createGroup({
-            name: "EcoFocus form inspection example",
-            notes: "EcoFocus portal workspace group d1d59622-9ef1-4c04-a4b4-e2bc5070d25a",
-            authorizeSubmission: async () => {
-              adapter.checkedSubmissionMatched = true;
-              return false;
-            },
-          }).catch(() => {});
-        }).catch(() => {});
-        await reportGroupFormInspection({ stage: "adapter", adapter, directory: { scopeVerified } });
-      };
       provisioningBrowser = createProvisioningBrowser({
         chromium,
         authenticateAdmin: () => adminBroker.getCookies("administrator"),
@@ -247,26 +204,21 @@ try {
         executablePath: process.env.DISPLAYR_CHROMIUM_PATH,
       });
       const groupFormContract = process.env.DISPLAYR_WORKSPACE_GROUP_FORM_CONTRACT;
-      if (groupFormContract) {
-        try {
-          const companyId = process.env.DISPLAYR_SYNC_COMPANY_ID;
-          const browser = createWorkspaceGroupAdmin({
-            chromium,
-            authenticateAdmin: () => adminBroker.getCookies("administrator"),
-            withCompanySession: (action) => adminAuthenticate("administrator", action),
-            companyId,
-            executablePath: process.env.DISPLAYR_CHROMIUM_PATH,
-            contract: JSON.parse(groupFormContract),
-          });
-          workspaceGroups = createWorkspaceGroupWorker({
-            endpoint: new URL("/api/internal/displayr/workspace-groups", portalOrigin).href,
-            secret: process.env.DISPLAYR_PERMISSION_SYNC_SECRET,
-            companyId,
-            browser,
-          });
-        } catch {
-          console.warn("[displayr-workspace-groups] Group form configuration unavailable");
-        }
+      try {
+        const companyId = process.env.DISPLAYR_SYNC_COMPANY_ID;
+        const browser = createWorkspaceGroupAdmin({
+          companyId,
+          withCompanySession: (action) => adminAuthenticate("administrator", action),
+          contract: groupFormContract ? JSON.parse(groupFormContract) : undefined,
+        });
+        workspaceGroups = createWorkspaceGroupWorker({
+          endpoint: new URL("/api/internal/displayr/workspace-groups", portalOrigin).href,
+          secret: process.env.DISPLAYR_PERMISSION_SYNC_SECRET,
+          companyId,
+          browser,
+        });
+      } catch {
+        console.warn("[displayr-workspace-groups] Group form configuration unavailable");
       }
     }
     delete process.env.DISPLAYR_SYNC_ADMIN_PASSWORD;
@@ -333,13 +285,6 @@ try {
         if (workspaceGroups) {
           await workspaceGroups.tick().catch(() =>
             console.warn("[displayr-workspace-groups] synchronization unavailable"),
-          );
-        }
-        if (verifyGroupAdapter) {
-          const verify = verifyGroupAdapter;
-          verifyGroupAdapter = null;
-          await verify().catch(() =>
-            console.warn("[displayr-workspace-groups] Authenticated form inspection unavailable"),
           );
         }
       } finally {
