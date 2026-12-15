@@ -62,7 +62,7 @@ function fixture({ job: jobOverrides, groups = [] } = {}) {
       assert.equal(await authorizeSubmission(), true);
       assert.equal(await authorizeSubmission(), false);
       submissions.push({ name, notes });
-      groups.push({ id: "88", name, notes, exploreEnabled: false, membersCount: 0 });
+      groups.push({ id: "88", name, notes, exploreEnabled: true, membersCount: 0 });
     },
   };
   const worker = createWorkspaceGroupWorker({ endpoint, secret, companyId, browser, send });
@@ -114,7 +114,7 @@ test("after an uncertain write, waits for the same group to appear without anoth
     id: "90",
     name: job.reservedName,
     notes: ownedNotes,
-    exploreEnabled: false,
+    exploreEnabled: true,
     membersCount: 0,
   });
   await worker.tick();
@@ -124,12 +124,12 @@ test("after an uncertain write, waits for the same group to appear without anoth
   assert.equal(calls.find(({ operation }) => operation === "finish").groupId, "90");
 });
 
-test("reconciliation requires an unambiguous group with its exact marker, Explore off, and no members", async (t) => {
-  const owned = { id: "90", name: "Market Insights", notes: ownedNotes, exploreEnabled: false, membersCount: 0 };
+test("reconciliation requires an unambiguous group with its exact marker, Explore on, and no members", async (t) => {
+  const owned = { id: "90", name: "Market Insights", notes: ownedNotes, exploreEnabled: true, membersCount: 0 };
   const scenarios = [
     ["unrelated marker", [{ ...owned, notes: "Someone else's group" }]],
     ["marker in a longer note", [{ ...owned, notes: `Review: ${ownedNotes}` }]],
-    ["Explore enabled", [{ ...owned, exploreEnabled: true }]],
+    ["Explore disabled", [{ ...owned, exploreEnabled: false }]],
     ["group has members", [{ ...owned, membersCount: 1 }]],
     ["ambiguous name", [owned, { ...owned, id: "91", name: "market insights" }]],
   ];

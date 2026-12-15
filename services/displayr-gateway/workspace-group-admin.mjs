@@ -100,8 +100,8 @@ export function createWorkspaceGroupAdmin({
     !["name", "notes", "explore", "save", "members", "memberRow"].every((key) => typeof selectors?.[key] === "string" && selectors[key]) ||
     (!contract.createCompanyInUrl && !payload?.company) ||
     !payload?.name || !payload?.notes || !payload?.explore ||
-    !Array.isArray(payload.exploreOff) ||
-    payload.exploreOff.some((value) => typeof value !== "string")
+    !Array.isArray(payload.exploreOn) || !payload.exploreOn.length ||
+    payload.exploreOn.some((value) => typeof value !== "string")
   ) throw new Error("Invalid Displayr workspace group contract");
   const fixedFields = new Map(Object.entries(payload.fields || {}));
   const boundFields = [payload.company, payload.name, payload.notes, payload.explore].filter(Boolean);
@@ -329,9 +329,9 @@ export function createWorkspaceGroupAdmin({
         await save.count() !== 1 || !await save.isVisible()) throw formUnavailable();
       await page.locator(selectors.name).fill(name);
       await page.locator(selectors.notes).fill(notes);
-      await page.locator(selectors.explore).uncheck();
+      await page.locator(selectors.explore).check();
       const prepared = await inspectForm(page);
-      if (!prepared || prepared.name !== name || prepared.notes !== notes || prepared.exploreEnabled || prepared.membersCount !== 0) {
+      if (!prepared || prepared.name !== name || prepared.notes !== notes || !prepared.exploreEnabled || prepared.membersCount !== 0) {
         throw formUnavailable();
       }
 
@@ -339,7 +339,7 @@ export function createWorkspaceGroupAdmin({
       if (payload.company) fields.set(payload.company, [companyId]);
       fields.set(payload.name, [name]);
       fields.set(payload.notes, [notes]);
-      fields.set(payload.explore, payload.exploreOff);
+      fields.set(payload.explore, payload.exploreOn);
       const result = Promise.withResolvers();
       session.arm({ source: createHref, fields, authorizeSubmission, result });
       let timer;

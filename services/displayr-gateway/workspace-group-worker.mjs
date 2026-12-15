@@ -156,7 +156,7 @@ export function createWorkspaceGroupWorker({
           !isText(group.name) ||
           normalizedName(group.name) !== normalizedGroupName ||
           group.notes !== notes ||
-          group.exploreEnabled !== false ||
+          group.exploreEnabled !== true ||
           group.membersCount !== 0
         ) {
           return await call("finish", { reason: "group_ownership_unconfirmed" });

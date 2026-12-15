@@ -31,12 +31,12 @@ const contract = {
     name: "fixtureName",
     notes: "fixtureNotes",
     explore: "fixtureExplore",
-    exploreOff: [],
+    exploreOn: ["on"],
     tokenFields: ["fixtureToken"],
   },
 };
 
-function fixture({ changeNameOnSubmit = false, extraField = false, missingEditMembers = false } = {}) {
+function fixture({ changeNameOnSubmit = false, clearExploreOnSubmit = false, extraField = false, missingEditMembers = false } = {}) {
   const groups = [
     { id: "1", name: "Administrators", notes: "", exploreEnabled: true, membersCount: 1 },
     { id: "2", name: "Create/Edit Documents", notes: "", exploreEnabled: false, membersCount: 0 },
@@ -72,6 +72,9 @@ function fixture({ changeNameOnSubmit = false, extraField = false, missingEditMe
     ${group && !missingEditMembers ? `<section id="members">${'<div class="member">fixture</div>'.repeat(group.membersCount)}</section>` : ""}
     ${changeNameOnSubmit
       ? '<script>document.querySelector("form").onsubmit = () => { document.querySelector("#name").value = "Unexpected name"; };</script>'
+      : ""}
+    ${clearExploreOnSubmit
+      ? '<script>document.querySelector("form").onsubmit = () => { document.querySelector("#explore").checked = false; };</script>'
       : ""}`;
   }
 
@@ -135,11 +138,12 @@ function fixture({ changeNameOnSubmit = false, extraField = false, missingEditMe
   return { admin, writes };
 }
 
-test("an existing group name, altered name, and unexpected payload all stop before a permit or write", async () => {
-  for (const [name, options] of [
-    ["VIEW Documents", {}],
-    ["Pilot", { changeNameOnSubmit: true }],
-    ["Pilot", { extraField: true }],
+test("a name collision or a changed submission stops before a permit or write", async () => {
+  for (const [name, options, expectedError] of [
+    ["VIEW Documents", {}, undefined],
+    ["Pilot", { changeNameOnSubmit: true }, { code: "group_form_unavailable" }],
+    ["Pilot", { clearExploreOnSubmit: true }, { code: "group_form_unavailable" }],
+    ["Pilot", { extraField: true }, { code: "group_form_unavailable" }],
   ]) {
     const { admin, writes } = fixture(options);
     let permits = 0;
@@ -150,13 +154,13 @@ test("an existing group name, altered name, and unexpected payload all stop befo
         permits += 1;
         return true;
       },
-    }), options.changeNameOnSubmit || options.extraField ? { code: "group_form_unavailable" } : undefined);
+    }), expectedError);
     assert.equal(permits, 0);
     assert.deepEqual(writes, []);
   }
 });
 
-test("a denied permit blocks the write and an accepted permit creates one verified empty group", async () => {
+test("an accepted permit creates one empty group and verifies Explore is checked", async () => {
   const { admin, writes } = fixture();
   assert.equal((await admin.listGroups()).length, 3);
   assert.equal((await admin.readGroup("1")).membersCount, 1);
@@ -183,11 +187,12 @@ test("a denied permit blocks the write and an accepted permit creates one verifi
     fixtureCompany: companyId,
     fixtureName: "Pilot",
     fixtureNotes: notes,
+    fixtureExplore: "on",
     fixtureToken: "token",
   });
   assert.deepEqual((await admin.listGroups()).at(-1), { id: "99", name: "Pilot" });
   assert.deepEqual(await admin.readGroup("99"), {
-    id: "99", name: "Pilot", notes, exploreEnabled: false, membersCount: 0,
+    id: "99", name: "Pilot", notes, exploreEnabled: true, membersCount: 0,
   });
   assert.equal(writes.length, 1);
 });
