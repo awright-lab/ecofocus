@@ -27,7 +27,6 @@ function staticResponseType(request, url) {
   const bundle = ["script", "stylesheet"].includes(resource) && /^\/(?:bundles(?:\/[a-z0-9_-]+)+|content\/css)$/i.test(url.pathname);
   if (request.method() !== "GET" || !media || !staticOrigins.has(url.origin) || url.username || url.password ||
     !/^\/[a-z0-9_./@-]{1,320}$/i.test(url.pathname) || (!media[0].test(url.pathname) && !bundle) ||
-    (url.origin === origin && !/^\/(?:scripts?|css|js|content|assets?|static|bundles|dist|build|images?|img|fonts?|lib|resources|vendor)\//i.test(url.pathname)) ||
     ![...url.searchParams].every(([key, value]) => /^(?:v|ver|version|hash|rev|cache|cachebust|t|ts|cb|_)$/i.test(key) && /^[a-z0-9_.-]{1,128}$/i.test(value))) return null;
   return media[1];
 }
@@ -195,6 +194,8 @@ async function inspectGroupPage({ page, context, companyId, fromAuthenticatedDir
     let sealed = false;
     let capture = false;
     let assetCount = 0;
+    let blockedScripts = 0;
+    let blockedReads = 0;
     await context.route("**/*", async (route) => {
       const request = route.request();
       try {
@@ -231,6 +232,10 @@ async function inspectGroupPage({ page, context, companyId, fromAuthenticatedDir
       } catch {
         // Report only sanitized, finite outcomes, with no browser errors.
       }
+      if (!sealed && request.method() === "GET" && report.stage === "form_get") {
+        blockedReads = Math.min(blockedReads + 1, 1000);
+        if (request.resourceType() === "script") blockedScripts = Math.min(blockedScripts + 1, 1000);
+      }
       await route.abort().catch(() => {});
     });
     await context.routeWebSocket("**/*", (socket) => socket.close());
@@ -247,14 +252,44 @@ async function inspectGroupPage({ page, context, companyId, fromAuthenticatedDir
     if (directory.scopeVerified) Object.assign(directory, await inspectDirectory(page, companyId).catch(() => ({})));
     report.stage = "form_get";
     outboundNavigation = formUrl;
-    const response = await page.goto(formUrl, { referer: directoryUrl, waitUntil: "domcontentloaded", timeout });
+    let response;
+    if (fromAuthenticatedDirectory) {
+      const create = page.getByRole("link", { name: /^(?:\+\s*)?new (?:user )?group$/i }).filter({ visible: true });
+      if (await create.count() !== 1 || !await create.evaluate((link, expected) => link.href === expected && !link.download, formUrl)) return report;
+      await create.evaluate((link) => { if (link.target) link.target = "_self"; });
+      const observedResponse = page.waitForResponse((candidate) =>
+        candidate.url() === formUrl && candidate.request().isNavigationRequest(), { timeout },
+      ).catch(() => null);
+      await create.click({ noWaitAfter: true, timeout });
+      response = await observedResponse;
+      await page.waitForURL(formUrl, { waitUntil: "domcontentloaded", timeout }).catch(() => {});
+    } else {
+      response = await page.goto(formUrl, { referer: directoryUrl, waitUntil: "domcontentloaded", timeout });
+    }
     if (response) form.httpStatus = response.status();
-    form.scopeVerified = response?.ok() === true && page.url() === formUrl;
+    form.scopeVerified = response?.ok() === true && !response.request().redirectedFrom() && page.url() === formUrl;
     if (!form.scopeVerified) return report;
     await page.getByText(/^new user group$/i).first().waitFor({ state: "visible", timeout }).catch(() => {});
     report.stage = "form";
     const { draft, saveIndex, ...controls } = await inspectControls(page);
     Object.assign(form, controls);
+    const structure = await page.evaluate(() => {
+      const maxCount = (count) => Math.min(count, 1000);
+      const inputs = [...document.querySelectorAll("input,textarea,select,button")];
+      const body = (document.body?.innerText || "").slice(0, 12000);
+      const group = /\b(?:new|edit)\s+(?:user\s+)?group\b/i;
+      return {
+        forms: maxCount(document.forms.length),
+        controls: maxCount(inputs.length),
+        visibleControls: maxCount(inputs.filter((node) => node.getClientRects().length && getComputedStyle(node).visibility === "visible").length),
+        iframes: maxCount(document.querySelectorAll("iframe").length),
+        titleHasGroup: group.test(document.title),
+        bodyHasGroup: group.test(body),
+        accessDenied: /access denied|forbidden|not authori[sz]ed|permission denied/i.test(body),
+        bodyHasLogin: Boolean(document.querySelector('input[type="password"]')) && /(?:sign|log) in/i.test(body),
+      };
+    });
+    form.structure = { ...structure, blockedScripts, blockedReads };
     if (draft && context.pages().length === 1 && context.serviceWorkers().length === 0) {
       // Seal every request before any example is put in the document.
       sealed = true;
