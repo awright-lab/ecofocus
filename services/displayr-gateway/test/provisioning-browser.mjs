@@ -1,4 +1,5 @@
 import { test } from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
 import { createProvisioningBrowser } from "../provisioning-browser.mjs";
@@ -142,6 +143,23 @@ test("creation rechecks absence and submits exactly once with zero groups", asyn
     return true;
   });
   assert.equal(authorizations, 1);
+  assert.equal(f.writes(), 1);
+});
+test("the invitation response timeout starts after the intercepted POST receives its permit", async () => {
+  const f = fixture(directory(), form(), { responseTimeout: 500 });
+  let authorizations = 0;
+  const result = await f.adapter.invite(
+    { email, fullName: "Fixture viewer" },
+    async () => {
+      authorizations++;
+      await delay(750);
+      assert.equal(f.writes(), 0);
+      return true;
+    },
+  );
+  assert.deepEqual(result, { submitted: true });
+  assert.equal(authorizations, 1);
+  assert.equal(f.postAttempts(), 1);
   assert.equal(f.writes(), 1);
 });
 test("a second POST cannot obtain authorization while the first is awaiting its permit", async () => {

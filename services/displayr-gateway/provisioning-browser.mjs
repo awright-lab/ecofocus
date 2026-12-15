@@ -1,6 +1,8 @@
 import { inspectCompanyDirectory } from "./account-directory.mjs";
 import { prepareDisplayrInvitation } from "./invitation-form.mjs";
 const origin = "https://app.displayr.com";
+const isInvitationRequest = (request) =>
+  request.method() === "POST" && request.url() === origin + "/User/AjaxNewUser";
 export function createProvisioningBrowser({
   chromium,
   authenticateAdmin,
@@ -22,22 +24,21 @@ export function createProvisioningBrowser({
           expires: c.expires ? c.expires / 1000 : -1,
         })),
       );
-      let authorizeInvitation,
-        attempted = false;
+      let invitation;
+      let attempted = false;
       const submission = { request: null, forwardFailed: false, networkFailure: null };
       await context.route("**/*", async (route) => {
         const req = route.request(),
           url = new URL(req.url());
-        if (
-          authorizeInvitation &&
-          !attempted &&
-          req.method() === "POST" &&
-          url.href === origin + "/User/AjaxNewUser"
-        ) {
+        if (invitation && !attempted && isInvitationRequest(req)) {
           attempted = true;
-          const allowed = await authorizeInvitation().catch(() => false);
-          if (!allowed) return route.abort();
+          const allowed = await invitation.authorize().catch(() => false);
+          if (!allowed) {
+            invitation.observe(null);
+            return route.abort();
+          }
           submission.request = req;
+          invitation.observe(req);
           try {
             return await route.continue();
           } catch {
@@ -63,8 +64,8 @@ export function createProvisioningBrowser({
           : "browser_request_failed";
       });
       page.setDefaultTimeout(12000);
-      return await action(page, (authorizeSubmission) => {
-        authorizeInvitation = authorizeSubmission;
+      return await action(page, (authorize, observe) => {
+        invitation = { authorize, observe };
       }, submission);
     } catch {
       throw Error("Displayr provisioning browser unavailable");
@@ -97,19 +98,28 @@ export function createProvisioningBrowser({
         });
         // Start with zero report groups. Permission sync grants only current assignments
         // after successful activation and independent credential verification.
-        arm(authorizeSubmission);
-        const response = page.waitForResponse(
-          (r) => r.request() === submission.request,
+        const attempt = Promise.withResolvers();
+        const outcome = attempt.promise.then(
+          (response) => ({ response }),
+          (error) => ({ error }),
         );
-        const [result, click] = await Promise.allSettled([
-          response,
+        arm(authorizeSubmission, (request) => {
+          // The portal's authorization round trips precede Displayr's response window.
+          attempt.resolve(request
+            ? page.waitForResponse((response) => response.request() === request)
+            : null);
+        });
+        const [request, click] = await Promise.allSettled([
+          page.waitForRequest(isInvitationRequest),
           page.locator("#btnSave").click({ noWaitAfter: true }),
         ]);
-        if (result.status === "rejected") {
+        if (request.status === "rejected") throw Error("Invitation request unavailable");
+        const { response, error } = await outcome;
+        if (!response) {
           if (submission.request) {
             console.warn("[displayr-provisioning] invitation submission failed", {
               stage: "response_wait",
-              responseTimedOut: result.reason?.name === "TimeoutError",
+              responseTimedOut: error?.name === "TimeoutError",
               saveTimedOut: click.status === "rejected" && click.reason?.name === "TimeoutError",
               forwardFailed: submission.forwardFailed,
               networkFailure: submission.networkFailure,
@@ -117,7 +127,7 @@ export function createProvisioningBrowser({
           }
           throw Error("Invitation response unavailable");
         }
-        const status = result.value.status();
+        const status = response.status();
         if (status < 200 || status >= 300) {
           console.warn("[displayr-provisioning] invitation submission failed", {
             stage: "http_response",
