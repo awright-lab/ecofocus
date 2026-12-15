@@ -183,6 +183,18 @@ try {
         )
       )
         throw new Error("Administrator must not be a managed viewer");
+      async function reportGroupFormInspection(report) {
+        const endpoint = new URL("/api/internal/displayr/workspace-groups", portalOrigin);
+        const secret = process.env.DISPLAYR_PERMISSION_SYNC_SECRET;
+        const response = await fetch(endpoint, {
+          method: "POST",
+          redirect: "error",
+          signal: AbortSignal.timeout(12_000),
+          headers: { Authorization: `Bearer ${secret}`, "Content-Type": "application/json" },
+          body: JSON.stringify({ operation: "inspect_form", report }),
+        });
+        if (!response.ok) console.warn("[displayr-workspace-groups] Form inspection could not be collected");
+      }
       let inspectedCompanyPage = false;
       const adminAuthenticate = createBrowserAuthenticator({
         chromium,
@@ -193,22 +205,38 @@ try {
           if (inspectedCompanyPage) return;
           inspectedCompanyPage = true;
           const report = await inspectAuthenticatedWorkspaceGroupForm(session);
-          const endpoint = new URL("/api/internal/displayr/workspace-groups", portalOrigin);
-          const secret = process.env.DISPLAYR_PERMISSION_SYNC_SECRET;
-          const response = await fetch(endpoint, {
-            method: "POST",
-            redirect: "error",
-            signal: AbortSignal.timeout(12_000),
-            headers: { Authorization: `Bearer ${secret}`, "Content-Type": "application/json" },
-            body: JSON.stringify({ operation: "inspect_form", report }),
-          });
-          if (!response.ok) console.warn("[displayr-workspace-groups] Form inspection could not be collected");
+          await reportGroupFormInspection(report);
         },
       });
       const adminBroker = createSessionBroker({
         authenticate: adminAuthenticate,
       });
-      void adminBroker.getCookies("administrator").catch(() =>
+      void adminBroker.getCookies("administrator").then(async () => {
+        const browser = createWorkspaceGroupAdmin({
+          chromium,
+          authenticateAdmin: () => adminBroker.getCookies("administrator"),
+          companyId: process.env.DISPLAYR_SYNC_COMPANY_ID,
+          executablePath: process.env.DISPLAYR_CHROMIUM_PATH,
+        });
+        const adapter = { directoryAvailable: false, groupReadbackVerified: false, checkedSubmissionMatched: false };
+        const groups = await browser.listGroups().catch(() => null);
+        adapter.directoryAvailable = Boolean(groups);
+        const sample = groups?.find(({ name }) =>
+          !/^(?:administrators|create\/edit documents|view documents)$/i.test(name.trim()),
+        );
+        if (sample) adapter.groupReadbackVerified = Boolean(await browser.readGroup(sample.id).catch(() => null));
+        if (groups) {
+          await browser.createGroup({
+            name: "EcoFocus form inspection example",
+            notes: "EcoFocus portal workspace group d1d59622-9ef1-4c04-a4b4-e2bc5070d25a",
+            authorizeSubmission: async () => {
+              adapter.checkedSubmissionMatched = true;
+              return false;
+            },
+          }).catch(() => {});
+        }
+        await reportGroupFormInspection({ stage: "adapter", adapter });
+      }).catch(() =>
         console.warn("[displayr-workspace-groups] Authenticated form inspection unavailable"),
       );
       provisioningBrowser = createProvisioningBrowser({

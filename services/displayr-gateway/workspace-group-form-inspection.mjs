@@ -112,12 +112,19 @@ async function inspectDirectory(page, companyId) {
 }
 
 async function inspectPilotReadback(page, context, companyId) {
-  const pilotGroupId = "2981029";
-  const expectedLink = `${origin}/Group?company_id=${companyId}&group_id=${pilotGroupId}`;
-  const linkNames = await page.locator('a[href*="group_id="]').evaluateAll((links, expected) => links
-    .filter((link) => link.href === expected && link.getClientRects().length)
-    .map((link) => link.textContent?.trim()), expectedLink);
-  if (linkNames.length !== 1 || !linkNames[0]) return null;
+  const candidate = await page.locator('a[href*="group_id="]').evaluateAll((links, { origin, companyId }) => {
+    const builtIns = new Set(["administrators", "create/edit documents", "view documents"]);
+    for (const link of links) {
+      const url = new URL(link.href);
+      const id = url.searchParams.get("group_id");
+      const name = link.textContent?.trim();
+      if (link.getClientRects().length && name && !builtIns.has(name.toLowerCase()) &&
+        url.origin === origin && url.pathname === "/Group" && url.searchParams.size === 2 &&
+        url.searchParams.get("company_id") === companyId && /^[1-9][0-9]{0,15}$/.test(id || "")) return { id, name };
+    }
+    return null;
+  }, { origin, companyId });
+  if (!candidate) return null;
   const get = async (path, search) => {
     const url = new URL(path, origin);
     url.search = new URLSearchParams(search).toString();
@@ -129,13 +136,13 @@ async function inspectPilotReadback(page, context, companyId) {
     return { status: response.status(), json };
   };
   const [details, membership] = await Promise.all([
-    get("/Group/GetGroupDetails", { company_id: companyId, group_id: pilotGroupId }),
-    get("/Group/AjaxGetGroupMembers", { group_id: pilotGroupId }),
+    get("/Group/GetGroupDetails", { company_id: companyId, group_id: candidate.id }),
+    get("/Group/AjaxGetGroupMembers", { group_id: candidate.id }),
   ]);
   return {
     detailsHttpStatus: details.status,
     membersHttpStatus: membership.status,
-    nameMatches: details.json?.Name === linkNames[0],
+    nameMatches: details.json?.Name === candidate.name,
     notesPresent: typeof details.json?.Notes === "string" || details.json?.Notes === null,
     explorePresent: typeof details.json?.CanExplore === "boolean",
     membersArray: Array.isArray(membership.json?.members),
@@ -185,7 +192,7 @@ async function inspectControls(page) {
       if (control.id === "group_notes" || labels.some((value) => /^notes$/i.test(value ?? ""))) label = "notes";
       if (control.id === "chkCanExplore" || labels.some((value) => /^users in this group can explore$/i.test(value ?? ""))) label = "explore";
       fields.push({ name, id, type, label, ...(["checkbox", "radio"].includes(type) ? { checked: control.checked } : {}) });
-      if (visible(control) && ["group", "notes", "explore"].includes(label)) {
+      if ((visible(control) || control.id === "chkCanExplore") && ["group", "notes", "explore"].includes(label)) {
         if (Object.hasOwn(draft, label)) draft[label] = null;
         else if ((label === "group" && type === "text" && !control.value.trim()) ||
           (label === "notes" && ["textarea", "text"].includes(type) && !control.value.trim()) ||
@@ -233,7 +240,8 @@ async function inspectGroupPage({ page, context, companyId, fromAuthenticatedDir
       try {
         const url = new URL(request.url());
         if (sealed) {
-          if (capture && !report.submit && request.frame() === page.mainFrame() && (request.isNavigationRequest() || ["xhr", "fetch"].includes(request.resourceType()))) {
+          if (capture && !report.submit && request.method() === "POST" && url.origin === origin &&
+            url.pathname === "/Group/AjaxNewGroup" && request.frame() === page.mainFrame()) {
             const submission = await submissionShape(request, companyId);
             if (submission && !report.submit) {
               report.submit = submission;
@@ -328,16 +336,21 @@ async function inspectGroupPage({ page, context, companyId, fromAuthenticatedDir
       };
     });
     form.structure = { ...structure, blockedScripts, blockedReads };
+    form.draftFound = Boolean(draft);
     if (draft && context.pages().length === 1 && context.serviceWorkers().length === 0) {
       // Seal every request before any example is put in the document.
       sealed = true;
       const fields = page.locator("input,textarea,select");
       await fields.nth(draft.group).fill(draftName, { timeout });
       await fields.nth(draft.notes).fill(draftNotes, { timeout });
-      await fields.nth(draft.explore).check({ timeout });
+      const explore = fields.nth(draft.explore);
+      await explore.evaluate((checkbox) => { if (!checkbox.checked) checkbox.click(); });
+      form.exploreChecked = await explore.isChecked();
+      const save = page.locator('button,input[type="submit"],input[type="button"],a,[role="button"]').nth(saveIndex);
+      form.saveEnabled = await save.isEnabled();
+      if (!form.exploreChecked) return report;
       capture = true;
       const waited = new Promise((resolve) => { waitTimer = setTimeout(resolve, timeout); });
-      const save = page.locator('button,input[type="submit"],input[type="button"],a,[role="button"]').nth(saveIndex);
       await Promise.all([save.click({ timeout }).catch(() => {}), Promise.race([observed.promise, waited])]);
       if (report.submit) report.stage = "submit";
     }
