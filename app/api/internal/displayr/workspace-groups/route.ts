@@ -69,6 +69,12 @@ function readGroupFormInspection(report: any) {
       scopeVerified: directory.scopeVerified === true,
       editRoutes: Array.isArray(directory.editRoutes) ? directory.editRoutes.slice(0, 5).map(route).filter(Boolean) : [],
       newGroupRoute: route(directory.newGroupRoute),
+      layout: directory.layout ? {
+        groupTables: Number.isInteger(directory.layout.groupTables) && directory.layout.groupTables >= 0 ? Math.min(directory.layout.groupTables, 20) : null,
+        builtIns: Number.isInteger(directory.layout.builtIns) && directory.layout.builtIns >= 0 ? Math.min(directory.layout.builtIns, 3) : null,
+        nameHeaderPresent: directory.layout.nameHeaderPresent === true,
+        filterPresent: directory.layout.filterPresent === true,
+      } : null,
       readback: directory.readback ? {
         detailsHttpStatus: status(directory.readback.detailsHttpStatus),
         membersHttpStatus: status(directory.readback.membersHttpStatus),
