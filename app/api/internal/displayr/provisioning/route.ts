@@ -394,7 +394,8 @@ export async function POST(req: NextRequest) {
         if (repairAttempted) {
           const reason = error instanceof MailboxReadError || error instanceof InvitationVerificationError
             ? error.reason : "unavailable";
-          console.warn("[displayr-provisioning] repaired invitation mailbox check failed " + JSON.stringify({ step, reason }));
+          const linkCheck = error instanceof InvitationVerificationError ? error.linkCheck : undefined;
+          console.warn("[displayr-provisioning] repaired invitation mailbox check failed " + JSON.stringify({ step, reason, linkCheck }));
         }
         throw error;
       }

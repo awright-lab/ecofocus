@@ -11,26 +11,35 @@ const PARAMETERS = new Set([
   "redir",
 ]);
 
+type LinkFailure = "input" | "url" | "destination" | "unexpected_parameter" | "duplicate_parameter" |
+  "invitation_id" | "license_id" | "signup_id" | "analytics_id" | "admin_flag" | "redirect" | "files_redirect";
+
+export class InvitationLinkError extends Error {
+  readonly reason: LinkFailure;
+
+  constructor(reason: LinkFailure) {
+    super("Invalid Displayr invitation link");
+    this.reason = reason;
+  }
+}
+
 /** Structural validation only: does not authenticate mail, bind a recipient, or visit the URL. */
 export function inspectDisplayrInvitationLink(
   raw: string,
   expectedCompanyId: string,
 ) {
-  const reject = (): never => {
-    throw new Error("Invalid Displayr invitation link");
-  };
   if (
     typeof raw !== "string" ||
     raw.length > 8192 ||
     /[\s\\]/.test(raw) ||
     !/^[1-9][0-9]{0,15}$/.test(expectedCompanyId)
   )
-    return reject();
+    throw new InvitationLinkError("input");
   let url: URL;
   try {
     url = new URL(raw);
   } catch {
-    return reject();
+    throw new InvitationLinkError("url");
   }
   if (
     url.origin !== ORIGIN ||
@@ -39,25 +48,25 @@ export function inspectDisplayrInvitationLink(
     url.password ||
     url.hash
   )
-    return reject();
+    throw new InvitationLinkError("destination");
   for (const key of url.searchParams.keys()) {
-    if (!PARAMETERS.has(key) || url.searchParams.getAll(key).length !== 1)
-      return reject();
+    if (!PARAMETERS.has(key)) throw new InvitationLinkError("unexpected_parameter");
+    if (url.searchParams.getAll(key).length !== 1) throw new InvitationLinkError("duplicate_parameter");
   }
-  for (const key of ["iid", "lid", "sid"]) {
-    if (!UUID.test(url.searchParams.get(key) || "")) return reject();
+  for (const [key, reason] of [["iid", "invitation_id"], ["lid", "license_id"], ["sid", "signup_id"]] as const) {
+    if (!UUID.test(url.searchParams.get(key) || "")) throw new InvitationLinkError(reason);
   }
   if (
     url.searchParams.has("ajs_aid") &&
     !UUID.test(url.searchParams.get("ajs_aid") || "")
   )
-    return reject();
+    throw new InvitationLinkError("analytics_id");
   if (url.searchParams.get("signed_up_by_company_admin") !== "True")
-    return reject();
+    throw new InvitationLinkError("admin_flag");
   const redirect = url.searchParams.get("redir");
   // Accept only the observed relative destination, never an arbitrary post-activation redirect.
   if (redirect !== `/MyReports?company_id=${expectedCompanyId}`)
-    return reject();
+    throw new InvitationLinkError(redirect === `/Files?company_id=${expectedCompanyId}` ? "files_redirect" : "redirect");
   return {
     origin: ORIGIN,
     path: PATH,

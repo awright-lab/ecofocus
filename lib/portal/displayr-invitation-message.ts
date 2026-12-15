@@ -1,4 +1,4 @@
-import { inspectDisplayrInvitationLink } from "./displayr-invitation-link";
+import { InvitationLinkError, inspectDisplayrInvitationLink } from "./displayr-invitation-link";
 export type GmailPart = {
   mimeType?: string;
   filename?: string;
@@ -11,10 +11,12 @@ type InvitationVerificationFailure = "message_fields" | "sender_authentication" 
 
 export class InvitationVerificationError extends Error {
   readonly reason: InvitationVerificationFailure;
+  readonly linkCheck?: InvitationLinkError["reason"];
 
-  constructor(reason: InvitationVerificationFailure) {
+  constructor(reason: InvitationVerificationFailure, linkCheck?: InvitationLinkError["reason"]) {
     super("Invitation verification failed");
     this.reason = reason;
+    this.linkCheck = linkCheck;
   }
 }
 
@@ -71,7 +73,7 @@ export function extractVerifiedInvitation(
       const body = Buffer.from(part.body.data, "base64url");
       bytes += body.length;
       if (bytes > 1_000_000) throw new InvitationVerificationError("message_body");
-      text.push(body.toString("utf8").replace(/&amp;/g, "&"));
+      text.push(body.toString("utf8").replace(/&(?:amp|#0*38|#x0*26);/gi, "&"));
     }
     for (const child of part.parts || []) visit(child, depth + 1);
   };
@@ -84,8 +86,8 @@ export function extractVerifiedInvitation(
       try {
         inspectDisplayrInvitationLink(match[0], expected.companyId);
         links.add(new URL(match[0]).href);
-      } catch {
-        throw new InvitationVerificationError("invitation_link");
+      } catch (error) {
+        throw new InvitationVerificationError("invitation_link", error instanceof InvitationLinkError ? error.reason : undefined);
       }
     }
   if (links.size !== 1) throw new InvitationVerificationError("invitation_link_count");

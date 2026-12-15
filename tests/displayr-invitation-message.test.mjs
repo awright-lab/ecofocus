@@ -34,6 +34,11 @@ test("authenticated invitation must match recipient and company", () =>
     extractVerifiedInvitation(fixture(), expected, Date.parse("2026-09-30")),
     link,
   ));
+test("Gmail HTML may encode Displayr query separators as numeric entities", () => {
+  const message = fixture();
+  message.payload.body.data = Buffer.from(`<a href="${link.replaceAll("&", "&#38;")}">Accept</a>`).toString("base64url");
+  assert.equal(extractVerifiedInvitation(message, expected), link);
+});
 test("wrong identity, stale mail, untrusted authentication and ambiguous links are rejected", () => {
   for (const mutate of [
     (m) => (m.payload.headers[1].value = "other@example.org"),
@@ -64,7 +69,7 @@ test("wrong identity, stale mail, untrusted authentication and ambiguous links a
       { ...expected, companyId: "123" },
       Date.parse("2026-09-30"),
     ),
-    { message: "Invitation verification failed", reason: "invitation_link" },
+    { message: "Invitation verification failed", reason: "invitation_link", linkCheck: "redirect" },
   );
   const unverified = fixture();
   unverified.payload.headers[3].value = "mx.google.com; dkim=fail; dmarc=fail";
