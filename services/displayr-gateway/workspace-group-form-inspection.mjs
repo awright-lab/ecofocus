@@ -12,7 +12,7 @@ const tokenKey = /(?:csrf|xsrf|forgery|verification|token|secret|password|sessio
 const fixedValue = new Set(["", "0", "1", "true", "false", "True", "False"]);
 const groupPath = /^\/(?:Group|UserGroup|MyAccount|Company)(?:\/(?:(?:Ajax)?(?:New|Add|Create|Edit|Update|Save)(?:User)?Group|(?:Ajax)?(?:New|Add|Create|Edit|Update|Save)|Groups?))?\/?$/i;
 const staticMedia = {
-  script: [/\.(?:js|mjs)$/i, /^(?:application|text)\/(?:x-)?javascript\b/i],
+  script: [/\.(?:js|mjs)$/i, /^(?:application|text)\/(?:x-)?(?:java|ecma)script\b/i],
   stylesheet: [/\.css$/i, /^text\/css\b/i],
   font: [/\.(?:woff2?|ttf|otf)$/i, /^(?:font\/|application\/(?:x-)?(?:font-|octet-stream))/i],
   image: [/\.(?:svg|png|jpe?g|gif|webp|avif|ico)$/i, /^image\//i],
@@ -29,6 +29,14 @@ function staticResponseType(request, url) {
     !/^\/[a-z0-9_./@-]{1,320}$/i.test(url.pathname) || (!media[0].test(url.pathname) && !bundle) ||
     ![...url.searchParams].every(([key, value]) => /^(?:v|ver|version|hash|rev|cache|cachebust|t|ts|cb|_)$/i.test(key) && /^[a-z0-9_.-]{1,128}$/i.test(value))) return null;
   return media[1];
+}
+
+function displayrFormAssetType(request, url) {
+  const type = request.resourceType();
+  if (request.method() !== "GET" || !["script", "stylesheet"].includes(type) ||
+    url.protocol !== "https:" || url.port || url.username || url.password ||
+    !/^(?:[a-z0-9-]+\.)+displayr\.com$/i.test(url.hostname)) return null;
+  return staticMedia[type][1];
 }
 
 function routeShape(url) {
@@ -217,10 +225,11 @@ async function inspectGroupPage({ page, context, companyId, fromAuthenticatedDir
           (url.href === directoryUrl ? directory : form).httpStatus = response.status();
           if (response.ok()) return await route.fulfill({ response });
         } else if (assetCount < 80) {
-          const media = staticResponseType(request, url);
+          const knownAsset = staticResponseType(request, url);
+          const media = knownAsset ?? (report.stage === "form_get" ? displayrFormAssetType(request, url) : null);
           if (media) {
             assetCount++;
-            if (fromAuthenticatedDirectory && url.origin === origin) return await route.continue();
+            if (knownAsset && fromAuthenticatedDirectory && url.origin === origin) return await route.continue();
             const headers = { ...request.headers(), referer: origin };
             if (url.origin !== origin) Object.assign(headers, { cookie: "", authorization: "" });
             const response = await route.fetch({ headers, maxRedirects: 0, timeout });
