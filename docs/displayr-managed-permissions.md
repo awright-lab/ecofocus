@@ -54,10 +54,9 @@ mappings. Displayr's Explore mode gives members access to all the data within
 a document they can open. [Displayr group permissions](https://help.displayr.com/hc/en-us/articles/4403868947599-How-to-Manage-User-Groups-and-Permissions-in-Displayr)
 
 Deploy the portal and the Railway worker, and apply
-`supabase/migrations/20261215202127_displayr_workspace_groups.sql`. Configure
-the verified Displayr group form contract in Railway with
-`DISPLAYR_WORKSPACE_GROUP_FORM_CONTRACT`. Set `payload.exploreOn` to the exact
-values Displayr submits for the checked checkbox. Enable
+`supabase/migrations/20261215202127_displayr_workspace_groups.sql`. Railway
+uses the default Displayr group form with the existing administrator connection.
+For a verified form override, set `DISPLAYR_WORKSPACE_GROUP_FORM_CONTRACT` in
+Railway with the exact checked values in `payload.exploreOn`. Enable
 `DISPLAYR_WORKSPACE_GROUPS_ENABLED=true` in the portal's production environment
-to let the worker claim jobs through the existing Displayr administrator
-connection.
+to let the worker claim jobs.
