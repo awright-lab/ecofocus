@@ -1,5 +1,6 @@
 import { createProvisioningWorker } from "./provisioning-worker.mjs";
 import { createProvisioningBrowser } from "./provisioning-browser.mjs";
+import { createWorkspaceGroupBrowser } from "./workspace-group-browser.mjs";
 import { activateViewer } from "./activate-viewer.mjs";
 import { chromium } from "playwright";
 import {
@@ -172,7 +173,7 @@ try {
   if (process.env.DISPLAYR_PERMISSION_SYNC_ENABLED === "true") {
     const email = process.env.DISPLAYR_SYNC_ADMIN_EMAIL;
     const password = process.env.DISPLAYR_SYNC_ADMIN_PASSWORD;
-    let updateGroups, provisioningBrowser;
+    let updateGroups, provisioningBrowser, inspectWorkspaceGroupForm;
     if (email && password) {
       if (
         [...viewers.values()].some(
@@ -188,6 +189,12 @@ try {
       });
       const adminBroker = createSessionBroker({
         authenticate: adminAuthenticate,
+      });
+      inspectWorkspaceGroupForm = createWorkspaceGroupBrowser({
+        chromium,
+        authenticateAdmin: () => adminBroker.getCookies("administrator"),
+        companyId: process.env.DISPLAYR_SYNC_COMPANY_ID,
+        executablePath: process.env.DISPLAYR_CHROMIUM_PATH,
       });
       provisioningBrowser = createProvisioningBrowser({
         chromium,
@@ -227,6 +234,7 @@ try {
             viewerIds,
             broker,
             browser: provisioningBrowser,
+            inspectWorkspaceGroupForm,
             companyId: process.env.DISPLAYR_SYNC_COMPANY_ID,
             activate: ({ invitation, password, companyId }) =>
               activateViewer({

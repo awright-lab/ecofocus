@@ -7,6 +7,7 @@ export function createProvisioningWorker({
   viewerIds,
   broker,
   browser,
+  inspectWorkspaceGroupForm,
   activate,
   authenticateViewer,
   synchronize,
@@ -28,6 +29,7 @@ export function createProvisioningWorker({
   const legacyIds = [...viewers.keys()],
     managedIds = new Set();
   const invitationInspections = new Map();
+  const workspaceGroupFormProbes = new Map();
   let running = false;
   async function request(body) {
     const response = await send(url, {
@@ -157,6 +159,20 @@ export function createProvisioningWorker({
             inspection.reported = collection?.accepted === true;
             if (!inspection.reported) {
               console.warn("[displayr-provisioning] invitation form inspection report unavailable");
+            }
+          }
+          if (inspectWorkspaceGroupForm) {
+            if (!workspaceGroupFormProbes.has(job.userId)) {
+              const report = await inspectWorkspaceGroupForm().catch(() => null);
+              workspaceGroupFormProbes.set(job.userId, { report, reported: false });
+              if (report) console.info("[displayr-provisioning] workspace group form probed", JSON.stringify(report));
+              else console.warn("[displayr-provisioning] workspace group form probe unavailable");
+            }
+            const probe = workspaceGroupFormProbes.get(job.userId);
+            if (probe.report && !probe.reported) {
+              const collection = await call("workspace_group_form_probe", { report: probe.report }).catch(() => null);
+              probe.reported = collection?.accepted === true;
+              if (!probe.reported) console.warn("[displayr-provisioning] workspace group form probe report unavailable");
             }
           }
         }
