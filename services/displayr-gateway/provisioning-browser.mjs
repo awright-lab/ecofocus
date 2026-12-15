@@ -24,6 +24,7 @@ export function createProvisioningBrowser({
       );
       let authorizeInvitation,
         attempted = false;
+      const submission = { request: null, forwardFailed: false, networkFailure: null };
       await context.route("**/*", async (route) => {
         const req = route.request(),
           url = new URL(req.url());
@@ -35,7 +36,14 @@ export function createProvisioningBrowser({
         ) {
           attempted = true;
           const allowed = await authorizeInvitation().catch(() => false);
-          return allowed ? route.continue() : route.abort();
+          if (!allowed) return route.abort();
+          submission.request = req;
+          try {
+            return await route.continue();
+          } catch {
+            submission.forwardFailed = true;
+            return route.abort().catch(() => {});
+          }
         }
         if (
           !["GET", "HEAD"].includes(req.method()) ||
@@ -47,10 +55,17 @@ export function createProvisioningBrowser({
         return route.continue();
       });
       const page = await context.newPage();
+      page.on("requestfailed", (request) => {
+        if (request !== submission.request) return;
+        const failure = request.failure()?.errorText;
+        submission.networkFailure = /^net::ERR_[A-Z0-9_]{1,64}$/.test(failure ?? "")
+          ? failure
+          : "browser_request_failed";
+      });
       page.setDefaultTimeout(12000);
       return await action(page, (authorizeSubmission) => {
         authorizeInvitation = authorizeSubmission;
-      });
+      }, submission);
     } catch {
       throw Error("Displayr provisioning browser unavailable");
     } finally {
@@ -61,7 +76,7 @@ export function createProvisioningBrowser({
     inspect: (email) =>
       withAdmin((page) => inspectCompanyDirectory(page, { companyId, email })),
     invite: ({ email, fullName }, authorizeSubmission) =>
-      withAdmin(async (page, arm) => {
+      withAdmin(async (page, arm, submission) => {
         // Recheck just before creation; never reuse a stale absent result.
         const account = await inspectCompanyDirectory(page, {
           companyId,
@@ -84,17 +99,34 @@ export function createProvisioningBrowser({
         // after successful activation and independent credential verification.
         arm(authorizeSubmission);
         const response = page.waitForResponse(
-          (r) =>
-            r.url() === origin + "/User/AjaxNewUser" &&
-            r.request().method() === "POST",
+          (r) => r.request() === submission.request,
         );
-        const [result] = await Promise.all([
+        const [result, click] = await Promise.allSettled([
           response,
-          page.locator("#btnSave").click(),
+          page.locator("#btnSave").click({ noWaitAfter: true }),
         ]);
-        if (result.status() >= 400) throw Error("Invitation submission failed");
-        // HTTP success is not proof of creation; the mailbox and next directory read
-        // independently reconcile the outcome. Never log response text or form values.
+        if (result.status === "rejected") {
+          if (submission.request) {
+            console.warn("[displayr-provisioning] invitation submission failed", {
+              stage: "response_wait",
+              responseTimedOut: result.reason?.name === "TimeoutError",
+              saveTimedOut: click.status === "rejected" && click.reason?.name === "TimeoutError",
+              forwardFailed: submission.forwardFailed,
+              networkFailure: submission.networkFailure,
+            });
+          }
+          throw Error("Invitation response unavailable");
+        }
+        const status = result.value.status();
+        if (status < 200 || status >= 300) {
+          console.warn("[displayr-provisioning] invitation submission failed", {
+            stage: "http_response",
+            status,
+          });
+          throw Error("Invitation submission failed");
+        }
+        // The mailbox and directory confirm account creation independently.
+        console.info("[displayr-provisioning] invitation HTTP response received", { status });
         return { submitted: true };
       }),
   };

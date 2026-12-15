@@ -10,7 +10,15 @@ const directory = (rows = "", invitation = "", extra = "") =>
   `<table>${member("existing@example.org")}${rows}</table><table><tr><th>Email</th><th>Invited By</th><th>Last Sent</th></tr>${invitation}</table><a href="/User?company_id=984256">New User</a>${extra}`;
 const form = () =>
   `<form method="post" action="/User/AjaxNewUser"><input type="hidden" id="txtCompanyID" name="company_id" value="984256"><input type="hidden" id="txtDuplicatesOK" name="duplicates_ok" value="false"><input type="hidden" id="cboUserType" name="cboUserType" value="fixture-viewer"><input id="txtName" name="txtName" type="text"><input id="txtEmail" name="txtEmail" type="email"><textarea id="txtNotes" name="txtNotes"></textarea><select id="cboGroupMembershipSelect" name="cboGroupMembership" multiple><option value="2981029" selected>Dummy 2 Corp</option><option value="2886364" selected>Administrators</option></select><input type="submit" id="btnSave" value="Save"></form>`;
-function fixture(html, formHtml = form(), { responseTimeout } = {}) {
+function fixture(
+  html,
+  formHtml = form(),
+  {
+    responseTimeout,
+    respondToPost = (route) => route.fulfill({ status: 200, body: "Saved" }),
+    saveError,
+  } = {},
+) {
   let writes = 0;
   let postAttempts = 0;
   let notifySecondPost;
@@ -24,13 +32,29 @@ function fixture(html, formHtml = form(), { responseTimeout } = {}) {
       browser.newContext = async (options) => {
         const context = await newContext(options),
           route = context.route.bind(context);
-        if (responseTimeout) {
+        if (responseTimeout || saveError) {
           const newPage = context.newPage.bind(context);
           context.newPage = async () => {
             const page = await newPage();
-            const waitForResponse = page.waitForResponse.bind(page);
-            page.waitForResponse = (predicate) =>
-              waitForResponse(predicate, { timeout: responseTimeout });
+            if (responseTimeout) {
+              const waitForResponse = page.waitForResponse.bind(page);
+              page.waitForResponse = (predicate) =>
+                waitForResponse(predicate, { timeout: responseTimeout });
+            }
+            if (saveError) {
+              const locate = page.locator.bind(page);
+              page.locator = (selector, options) => {
+                const locator = locate(selector, options);
+                if (selector === "#btnSave") {
+                  const click = locator.click.bind(locator);
+                  locator.click = async (options) => {
+                    await click(options);
+                    throw saveError;
+                  };
+                }
+                return locator;
+              };
+            }
             return page;
           };
         }
@@ -51,7 +75,7 @@ function fixture(html, formHtml = form(), { responseTimeout } = {}) {
                   assert.deepEqual(data.getAll("cboGroupMembership"), []);
                   assert.equal(data.get("company_id"), "984256");
                   assert.equal(data.get("duplicates_ok"), "false");
-                  return r.fulfill({ status: 200, body: "Saved" });
+                  return respondToPost(r);
                 }
                 if (url.pathname === "/MyAccount") {
                   assert.equal(url.searchParams.get("tab"), "company");
@@ -167,6 +191,87 @@ test("an ordinary click without a POST spends no permit and a refused permit pre
   assert.equal(refused.postAttempts(), 1);
   assert.equal(authorizations, 1);
   assert.equal(refused.writes(), 0);
+});
+test("a rejected invitation POST logs the HTTP status without the response body", async (t) => {
+  const warn = t.mock.method(console, "warn", () => {});
+  const f = fixture(directory(), form(), {
+    respondToPost: (route) =>
+      route.fulfill({ status: 403, body: `Private rejection for ${email}` }),
+  });
+  await assert.rejects(
+    f.adapter.invite({ email, fullName: "Fixture viewer" }, async () => true),
+  );
+  assert.deepEqual(
+    warn.mock.calls.map((call) => call.arguments),
+    [
+      [
+        "[displayr-provisioning] invitation submission failed",
+        { stage: "http_response", status: 403 },
+      ],
+    ],
+  );
+  assert.equal(f.postAttempts(), 1);
+  assert.equal(f.writes(), 1);
+});
+test("an admitted AJAX POST without a response logs a response timeout separately from Save", async (t) => {
+  const warn = t.mock.method(console, "warn", () => {});
+  const ajaxForm = `${form()}<script>
+    document.querySelector('form').addEventListener('submit', event => {
+      event.preventDefault();
+      const form = event.currentTarget;
+      fetch(form.action, { method: 'POST', body: new URLSearchParams(new FormData(form)) }).catch(() => {});
+    });
+  </script>`;
+  const f = fixture(directory(), ajaxForm, {
+    responseTimeout: 2500,
+    respondToPost: () => {},
+  });
+  await assert.rejects(
+    f.adapter.invite({ email, fullName: "Fixture viewer" }, async () => true),
+  );
+  assert.deepEqual(
+    warn.mock.calls.map((call) => call.arguments),
+    [
+      [
+        "[displayr-provisioning] invitation submission failed",
+        {
+          stage: "response_wait",
+          responseTimedOut: true,
+          saveTimedOut: false,
+          forwardFailed: false,
+          networkFailure: null,
+        },
+      ],
+    ],
+  );
+  assert.equal(f.postAttempts(), 1);
+  assert.equal(f.writes(), 1);
+});
+test("a successful invitation response is retained when Save reports a later error", async (t) => {
+  const warn = t.mock.method(console, "warn", () => {});
+  const info = t.mock.method(console, "info", () => {});
+  const f = fixture(directory(), form(), {
+    saveError: Error("Fixture Save finished with a later error"),
+  });
+  assert.deepEqual(
+    await f.adapter.invite(
+      { email, fullName: "Fixture viewer" },
+      async () => true,
+    ),
+    { submitted: true },
+  );
+  assert.equal(warn.mock.callCount(), 0);
+  assert.deepEqual(
+    info.mock.calls.map((call) => call.arguments),
+    [
+      [
+        "[displayr-provisioning] invitation HTTP response received",
+        { status: 200 },
+      ],
+    ],
+  );
+  assert.equal(f.postAttempts(), 1);
+  assert.equal(f.writes(), 1);
 });
 test("existing viewer or changed creation form prevents writes", async () => {
   for (const [html, body] of [
