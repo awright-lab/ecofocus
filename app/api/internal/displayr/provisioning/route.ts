@@ -30,7 +30,7 @@ const inspectionEnums = {
     "save_capture",
     "captured",
   ]),
-  directoryStatus: new Set(["absent", "invited", "active", "unknown"]),
+  directoryStatus: new Set(["absent", "invited", "active", "ambiguous", "unknown"]),
   encoding: new Set(["form", "multipart", "json", "other"]),
 };
 const inspectionFlags = [
@@ -41,6 +41,8 @@ const inspectionFlags = [
   "userTypePresent",
   "groupFieldPresent",
   "groupRequired",
+  "selectedGroupMatches",
+  "duplicatesSafe",
   "csrfFieldPresent",
   "csrfHeaderPresent",
   "csrfCookiePresent",
@@ -153,6 +155,13 @@ export async function POST(req: NextRequest) {
             .eq("lease_id", claim.data)
             .single();
           if (readError || !row) throw Error();
+          const inspectInvitationForm = row.stage === "invitation_pending" &&
+            row.reason === "invitation_trace_attempted";
+          const inspectionPlan = inspectInvitationForm
+            ? await getDisplayrPermissionPlan(user.id).catch(() => null)
+            : null;
+          const invitationInspectionGroupId = inspectionPlan && !inspectionPlan.blocked &&
+            inspectionPlan.groupIds.length === 1 ? inspectionPlan.groupIds[0] : null;
           return json({
             job: {
               userId: user.id,
@@ -167,9 +176,8 @@ export async function POST(req: NextRequest) {
               invitationRetryRequested:
                 row.reason === "invitation_retry_requested" ||
                 row.reason === "invitation_trace_requested",
-              inspectInvitationForm:
-                row.stage === "invitation_pending" &&
-                row.reason === "invitation_trace_attempted",
+              inspectInvitationForm,
+              ...(invitationInspectionGroupId ? { invitationInspectionGroupId } : {}),
               credential: openProvisioningCredential(row),
             },
           });
@@ -212,7 +220,12 @@ export async function POST(req: NextRequest) {
       ) return json({ error: "Inspection unavailable" }, 409);
       const report = sanitizeInvitationInspection(body.report);
       if (!report) return json({ error: "Invalid inspection report" }, 400);
-      console.info("[displayr-provisioning] invitation form inspection " + JSON.stringify(report));
+      const variant = body.variant;
+      if (variant !== undefined && !["empty_group", "verified_group"].includes(variant)) {
+        return json({ error: "Invalid inspection variant" }, 400);
+      }
+      console.info("[displayr-provisioning] invitation form inspection " +
+        JSON.stringify(variant ? { ...report, variant } : report));
       return json({ accepted: true });
     }
     if (

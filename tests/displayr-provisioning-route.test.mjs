@@ -118,7 +118,7 @@ test("provisioning requires a private worker, current lease, eligibility and per
                 : a.path.endsWith("displayr-provisioning-store")
                   ? 'export const provisioningEnabled=()=>globalThis.__provisionRoute.enabled;export const provisioningEligible=async()=>globalThis.__provisionRoute.eligible;export const ensureProvisioning=async()=>{};export const openProvisioningCredential=()=>{const fixture=globalThis.__provisionRoute;if(!fixture.fixtureCredential)throw Error("Unexpected credential read");return fixture.fixtureCredential};'
                   : a.path.endsWith("displayr-permission-store")
-                    ? 'export const getDisplayrPermissionPlan=async()=>({revision:"r",blocked:false});export const getDisplayrPermissionState=async()=>globalThis.__provisionRoute.state;'
+                    ? 'export const getDisplayrPermissionPlan=async()=>({revision:"r",blocked:false,groupIds:["2981029"]});export const getDisplayrPermissionState=async()=>globalThis.__provisionRoute.state;'
                     : 'export const getProvisioningMailboxReader=async()=>{throw Error("Unexpected mailbox read")};',
             }));
           },
@@ -332,6 +332,7 @@ test("provisioning requires a private worker, current lease, eligibility and per
         const spent = await (await call(claim)).json();
         assert.equal(spent.job.invitationRetryRequested, false);
         assert.equal(spent.job.inspectInvitationForm, true);
+        assert.equal(spent.job.invitationInspectionGroupId, "2981029");
 
         f.row.stage = "activation_pending";
         const activation = await (await call(claim)).json();
