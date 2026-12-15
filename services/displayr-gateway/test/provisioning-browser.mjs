@@ -7,12 +7,44 @@ const email =
   "displayr-provisioning+" + "a".repeat(32) + "@ecofocusworldwide.com";
 const origin = "https://app.displayr.com";
 const directoryUrl = `${origin}/MyAccount?company_id=984256&tab=company`;
+const bootstrapUrl = `${origin}/User/CurrentUserInfo?company_id=984256`;
+const inviteUrl = `${origin}/User/AjaxNewUser`;
 const member = (address, id = "9") =>
   `<tr><td><a href="/User?company_id=984256&user_id=${id}">Viewer</a></td><td>${address}</td></tr>`;
 const directory = (rows = "", invitation = "", extra = "") =>
   `<table>${member("existing@example.org")}${rows}</table><table><tr><th>Email</th><th>Invited By</th><th>Last Sent</th></tr>${invitation}</table><a href="/User?company_id=984256">New User</a>${extra}`;
-const form = () =>
-  `<form method="post" action="/User/AjaxNewUser"><input type="hidden" id="txtCompanyID" name="company_id" value="984256"><input type="hidden" id="txtDuplicatesOK" name="duplicates_ok" value="false"><input type="hidden" id="cboUserType" name="cboUserType" value="fixture-viewer"><input id="txtName" name="txtName" type="text"><input id="txtEmail" name="txtEmail" type="email"><textarea id="txtNotes" name="txtNotes"></textarea><select id="cboGroupMembershipSelect" name="cboGroupMembership" multiple><option value="2981029" selected>Dummy 2 Corp</option><option value="2886364" selected>Administrators</option></select><input type="submit" id="btnSave" value="Save"></form>`;
+const form = ({ bootstrap = false, native = false } = {}) =>
+  `<form id="administer-user-form" method="post" action="/User/AjaxNewUser"><input type="hidden" id="txtCompanyID" name="company_id" value="984256"><input type="hidden" id="txtDuplicatesOK" name="duplicates_ok" value="false"><input type="hidden" id="cboUserType" name="cboUserType" value="fixture-viewer"><input id="txtName" name="txtName" type="text"><input id="txtEmail" name="txtEmail" type="email"><textarea id="txtNotes" name="txtNotes"></textarea><select id="cboGroupMembershipSelect" name="cboGroupMembership" multiple><option value="2981029" selected>Dummy 2 Corp</option><option value="2886364" selected>Administrators</option></select><input type="submit" id="btnSave" value="Save"></form><script>
+    (() => {
+      const form = document.getElementById("administer-user-form");
+      window.fixtureSend = (target, fields = new URLSearchParams(new FormData(target)), headers = {}) => {
+        const request = new XMLHttpRequest();
+        request.open("POST", target.action);
+        request.setRequestHeader("X-Requested-With", "XMLHttpRequest");
+        for (const [name, value] of Object.entries(headers)) request.setRequestHeader(name, value);
+        request.send(fields);
+      };
+      const initialize = () => {
+        const submit = (event) => {
+          if (event.target !== form || event.defaultPrevented || ${native}) return;
+          event.preventDefault();
+          window.fixtureSend(form);
+        };
+        const click = () => {};
+        document.addEventListener("submit", submit);
+        form.addEventListener("click", click);
+        window.jQuery = { _data: (element, key) => element === form && key === "events" ? {
+          submit: [{ namespace: "form-plugin", handler: submit }],
+          click: [{ namespace: "form-plugin", handler: click }],
+        } : undefined };
+      };
+      if (${bootstrap}) {
+        fetch(${JSON.stringify(bootstrapUrl)}, { method: "POST", body: "not bodyless" }).catch(() => {});
+        fetch(${JSON.stringify(bootstrapUrl)}, { method: "POST" })
+          .then((response) => response.json()).then(initialize).catch(() => {});
+      } else initialize();
+    })();
+  </script>`;
 function fixture(
   html,
   formHtml = form(),
@@ -20,6 +52,8 @@ function fixture(
     responseTimeout,
     requestTimeout,
     attached,
+    bootstrapDelay = 0,
+    csrfCookie = false,
     respondToPost = (route) => route.fulfill({ status: 200, body: "Saved" }),
     saveError,
   } = {},
@@ -27,6 +61,8 @@ function fixture(
   let writes = 0;
   let postAttempts = 0;
   let directoryReloads = 0;
+  let bootstrapReads = 0;
+  const repairedWrites = [];
   let notifySecondPost;
   const secondPost = new Promise((resolve) => {
     notifySecondPost = resolve;
@@ -71,19 +107,47 @@ function fixture(
         }
         context.route = async (pattern, guard) =>
           route(pattern, async (r) => {
-            if (r.request().method() === "POST" && ++postAttempts === 2)
+            const bootstrap = r.request().url() === bootstrapUrl;
+            if (!bootstrap && r.request().method() === "POST" && ++postAttempts === 2)
               notifySecondPost();
             const htmlResponse = new URL(r.request().url()).pathname === "/MyAccount" ? html : formHtml;
             return guard({
               request: () => r.request(),
               abort: () => r.abort(),
               async fetch(options) {
-                assert.equal(r.request().method(), "GET");
                 assert.equal(options.maxRedirects, 0);
+                assert.equal(options.maxRetries, 0);
+                if (bootstrap) {
+                  const request = r.request();
+                  assert.equal(request.method(), "POST");
+                  assert.equal(request.resourceType(), "fetch");
+                  assert.equal(request.postDataBuffer()?.length ?? 0, 0);
+                  bootstrapReads += 1;
+                  await delay(bootstrapDelay);
+                  const contentType = "application/json; charset=utf-8";
+                  return {
+                    ok: () => true,
+                    status: () => 200,
+                    headers: () => ({ "content-type": contentType }),
+                    json: async () => ({}),
+                    contentType,
+                    html: "{}",
+                  };
+                }
+                if (r.request().url() === inviteUrl && r.request().method() === "POST") {
+                  writes += 1;
+                  assert.equal(options.headers, undefined);
+                  repairedWrites.push({
+                    fields: [...new URLSearchParams(r.request().postData())],
+                    xhr: r.request().headers()["x-requested-with"],
+                  });
+                  return { ok: () => true, status: () => 200, html: "Saved" };
+                }
+                assert.equal(r.request().method(), "GET");
                 if (r.request().url() === directoryUrl) directoryReloads += 1;
                 return { ok: () => true, html: htmlResponse };
               },
-              fulfill: ({ response }) => r.fulfill({ contentType: "text/html; charset=utf-8", body: response.html }),
+              fulfill: ({ response }) => r.fulfill({ contentType: response.contentType ?? "text/html; charset=utf-8", body: response.html }),
               continue: async () => {
                 const req = r.request(),
                   url = new URL(req.url());
@@ -117,6 +181,9 @@ function fixture(
         const browser = await fake.launch({ headless: true, executablePath: process.env.TEST_CHROME_PATH });
         try {
           const context = await browser.newContext({ serviceWorkers: "block" });
+          if (csrfCookie) await context.addCookies([{
+            name: "XSRF-TOKEN", value: "fixture-private-cookie", domain: "app.displayr.com", path: "/", secure: true,
+          }]);
           const page = await context.newPage();
           const preload = (route) => route.request().url() === directoryUrl
             ? route.fulfill({ contentType: "text/html; charset=utf-8", body: html })
@@ -135,6 +202,8 @@ function fixture(
     writes: () => writes,
     postAttempts: () => postAttempts,
     directoryReloads: () => directoryReloads,
+    bootstrapReads: () => bootstrapReads,
+    repairedWrites,
     secondPost,
   };
 }
@@ -202,9 +271,8 @@ test("a second POST cannot obtain authorization while the first is awaiting its 
     document.querySelector('form').addEventListener('submit', event => {
       event.preventDefault();
       const submittedForm = event.currentTarget;
-      const request = { method: 'POST', body: new URLSearchParams(new FormData(submittedForm)) };
-      fetch(submittedForm.action, request).catch(() => {});
-      fetch(submittedForm.action, request).catch(() => {});
+      window.fixtureSend(submittedForm);
+      window.fixtureSend(submittedForm);
     });
   </script>`;
   const f = fixture(directory(), duplicateSubmission);
@@ -272,7 +340,7 @@ test("an admitted AJAX POST without a response logs a response timeout separatel
     document.querySelector('form').addEventListener('submit', event => {
       event.preventDefault();
       const form = event.currentTarget;
-      fetch(form.action, { method: 'POST', body: new URLSearchParams(new FormData(form)) }).catch(() => {});
+      window.fixtureSend(form);
     });
   </script>`;
   const f = fixture(directory(), ajaxForm, {
@@ -357,7 +425,9 @@ test("an invitation form inspection captures field presence and blocks the POST"
       encoding: "form",
       stage: "captured",
       directoryStatus: "absent",
+      ajaxReady: true,
       bodyParsed: true,
+      transport: "xhr",
       companyMatches: true,
       emailMatches: true,
       namePresent: true,
@@ -371,7 +441,8 @@ test("an invitation form inspection captures field presence and blocks the POST"
       csrfFieldPresent: true,
       csrfHeaderPresent: false,
       csrfCookiePresent: false,
-      xhr: false,
+      csrfCookieAttached: false,
+      xhr: true,
     },
   );
   assert.equal(f.postAttempts(), 1);
@@ -397,7 +468,7 @@ test("form inspection retains the prepared fields when Save emits no request", a
 });
 
 test("the authenticated dry run captures zero or one exact group and aborts every POST", async () => {
-  const ajaxForm = `${form().replace(' value="2981029" selected>Dummy 2 Corp</option>', ' value="7">Other</option>')}
+  const ajaxForm = `${form({ bootstrap: true }).replace(' value="2981029" selected>Dummy 2 Corp</option>', ' value="7">Other</option>')}
     <script>
       const form = document.querySelector('form');
       setTimeout(() => {
@@ -412,27 +483,43 @@ test("the authenticated dry run captures zero or one exact group and aborts ever
         const review = fields.has('cboGroupMembership');
         if (review) fields.set('duplicates_ok', 'true');
         fetch('/User/Delete', { method: 'POST' }).catch(() => {});
-        fetch(form.action, {
-          method: 'POST', body: fields,
-          headers: {'X-Requested-With': 'XMLHttpRequest', 'X-CSRF-Token':'fixture-private-token'},
-        }).catch(() => {});
+        window.fixtureSend(form, fields, {'X-CSRF-Token':'fixture-private-token'});
       });
     </script>`;
-  const f = fixture(directory(), ajaxForm, { attached: true });
+  const f = fixture(directory(), ajaxForm, { attached: true, bootstrapDelay: 300, csrfCookie: true });
   assert.equal((await f.adapter.inspect(email)).status, "absent");
   for (const groupId of [undefined, "2981029"]) {
     const report = await f.adapter.inspectInvitationSubmission({ email, fullName: "Fixture viewer", groupId });
     assert.equal(report.stage, "captured", JSON.stringify(report));
     assert.equal(report.directoryStatus, "absent");
+    assert.equal(report.bootstrapStatus, 200);
+    assert.equal(report.ajaxReady, true);
+    assert.equal(report.transport, "xhr");
     assert.equal(report.selectedGroupMatches, true);
     assert.equal(report.groupCount, groupId ? 1 : 0);
     assert.equal(report.duplicatesSafe, !groupId);
     assert.equal(report.xhr, true);
     assert.equal(report.csrfHeaderPresent, true);
-    assert.doesNotMatch(JSON.stringify(report), /2981029|Dummy 2 Corp|fixture-private-token|@ecofocusworldwide/);
+    assert.equal(report.csrfCookiePresent, true);
+    assert.equal(report.csrfCookieAttached, true);
+    assert.doesNotMatch(JSON.stringify(report), /2981029|Dummy 2 Corp|fixture-private-token|fixture-private-cookie|@ecofocusworldwide/);
   }
   assert.equal(f.directoryReloads(), 0);
+  assert.equal(f.bootstrapReads(), 2);
   assert.equal(f.postAttempts(), 4);
+  assert.equal(f.writes(), 0);
+});
+
+test("an unexpected native invitation POST never spends a permit", async () => {
+  const f = fixture(directory(), form({ native: true }));
+  await assert.rejects(f.adapter.invite({ email, fullName: "Fixture viewer" }, async () =>
+    assert.fail("Native POST must not be authorized"),
+  ));
+  assert.equal(f.postAttempts(), 1);
+  assert.equal(f.writes(), 0);
+  const report = await f.adapter.inspectInvitationSubmission({ email, fullName: "Fixture viewer" });
+  assert.equal(report.transport, "document");
+  assert.equal(report.xhr, false);
   assert.equal(f.writes(), 0);
 });
 
@@ -447,4 +534,42 @@ test("the attached dry run rejects a privileged group and reports an ambiguous d
   });
   assert.equal(ambiguous.postAttempts(), 0);
   assert.equal(ambiguous.directoryReloads(), 0);
+});
+
+test("a repaired invitation requires the exact approved group before the one-use permit", async () => {
+  const details = { email, fullName: "Fixture viewer", approvedGroupId: "2981029" };
+  const changed = fixture(directory(), `${form()}<script>
+    document.querySelector("form").addEventListener("submit", (event) => {
+      event.preventDefault();
+      const fields = new URLSearchParams(new FormData(event.currentTarget));
+      fields.set("cboGroupMembership", "7");
+      window.fixtureSend(event.currentTarget, fields);
+    });
+  </script>`, { attached: true });
+  let changedPermits = 0;
+  await assert.rejects(changed.adapter.invite(details, async () => { changedPermits += 1; return true; }));
+  assert.equal(changedPermits, 0);
+  assert.equal(changed.postAttempts(), 1);
+  assert.equal(changed.writes(), 0);
+
+  const repaired = fixture(directory(), form({ bootstrap: true }), { attached: true, bootstrapDelay: 100 });
+  let permits = 0;
+  await assert.rejects(repaired.adapter.invite(details, async () => { permits += 1; return false; }));
+  assert.equal(permits, 1);
+  assert.equal(repaired.writes(), 0);
+  assert.deepEqual(await repaired.adapter.invite(details, async () => {
+    permits += 1;
+    assert.equal(repaired.writes(), 0);
+    return true;
+  }), { submitted: true });
+  assert.equal(permits, 2);
+  assert.equal(repaired.postAttempts(), 2);
+  assert.equal(repaired.bootstrapReads(), 2);
+  assert.equal(repaired.writes(), 1);
+  assert.equal(repaired.repairedWrites[0].xhr, "XMLHttpRequest");
+  const fields = new URLSearchParams(repaired.repairedWrites[0].fields);
+  assert.deepEqual(fields.getAll("cboGroupMembership"), ["2981029"]);
+  assert.deepEqual(fields.getAll("company_id"), ["984256"]);
+  assert.deepEqual(fields.getAll("txtEmail"), [email]);
+  assert.deepEqual(fields.getAll("duplicates_ok"), ["false"]);
 });

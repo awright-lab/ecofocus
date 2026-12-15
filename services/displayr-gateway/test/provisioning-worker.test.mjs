@@ -133,6 +133,60 @@ test("complete worker flow persists identity, loads dynamic credentials, synchro
     1,
   );
 });
+test("a repaired invitation uses the original viewer and the one-use group permit", async () => {
+  const credential = { email: "fixture@example.org", password: "fixture-password" };
+  const invitationRepair = { groupId: "2981029", revision: "a".repeat(64) };
+  const job = {
+    userId: "fixture-viewer",
+    leaseId: "fixture-lease",
+    fullName: "Fixture Viewer",
+    stage: "invitation_pending",
+    invitationAttempted: true,
+    invitationRetryRequested: true,
+    invitationRepair,
+    credential,
+  };
+  const events = [];
+  const worker = createProvisioningWorker({
+    endpoint: "https://portal.example/api/internal/displayr/provisioning",
+    secret: "x".repeat(32),
+    companyId: "984256",
+    send: async (_url, { body }) => {
+      const request = JSON.parse(body);
+      events.push(request.operation);
+      switch (request.operation) {
+        case "credentials": return Response.json({ records: [] });
+        case "claim": return Response.json({ job });
+        case "eligible": return Response.json({ eligible: true });
+        case "invitation": return Response.json({ status: "none" });
+        case "permit":
+          assert.deepEqual(request, {
+            operation: "permit", userId: job.userId, leaseId: job.leaseId,
+            kind: "invite_repair", ...invitationRepair,
+          });
+          return Response.json({ accepted: true });
+        case "release": return Response.json({ accepted: true });
+        default: assert.fail(`Unexpected operation: ${request.operation}`);
+      }
+    },
+    browser: {
+      inspect: async () => ({ status: "absent" }),
+      invite: async (details, authorizeSubmission) => {
+        assert.deepEqual(details, { ...credential, fullName: job.fullName, approvedGroupId: invitationRepair.groupId });
+        assert.equal(await authorizeSubmission(), true);
+        events.push("submitted");
+      },
+    },
+    viewers: new Map(),
+    viewerIds: {},
+    broker: { invalidate: () => {} },
+  });
+
+  await worker.tick();
+  assert.ok(events.indexOf("invitation") < events.indexOf("permit"));
+  assert.ok(events.indexOf("permit") < events.indexOf("submitted"));
+  assert.equal(events.filter((event) => event === "permit").length, 1);
+});
 test("a spent traced invitation is inspected once and its report is retried with the current lease", async (t) => {
   const info = t.mock.method(console, "info", () => {});
   const warn = t.mock.method(console, "warn", () => {});

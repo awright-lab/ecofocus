@@ -4,6 +4,7 @@ const origin = "https://app.displayr.com";
 const isInvitationRequest = (request) =>
   request.method() === "POST" && request.url() === origin + "/User/AjaxNewUser";
 const csrfName = /[cx]srf|anti.?forgery|verificationtoken/i;
+const ajaxMarker = (headers) => headers["x-requested-with"]?.toLowerCase() === "xmlhttprequest";
 const staticOrigins = new Set([origin, "https://static-assets.prod.displayr.com", "https://displayr-app-image.displayr.com", "https://widget-cdn.displayr.com"]);
 const staticTypes = new Map([
   ["script", /\.(?:js|mjs)$/i],
@@ -21,7 +22,14 @@ function isStaticRead(request, url) {
 }
 
 async function inspectInvitationRequest(request, { companyId, email, groupId }) {
-  const headers = request.headers();
+  const type = request.resourceType();
+  const transport = request.isNavigationRequest() ? "document" : ["xhr", "fetch"].includes(type) ? type : "other";
+  let timer;
+  const completeHeaders = await Promise.race([
+    request.allHeaders().catch(() => null),
+    new Promise((resolve) => { timer = setTimeout(() => resolve(null), 500); }),
+  ]).finally(() => clearTimeout(timer));
+  const headers = completeHeaders ?? request.headers();
   const contentType = headers["content-type"] ?? "";
   const mediaType = contentType.split(";")[0].trim().toLowerCase();
   let encoding = "other";
@@ -43,23 +51,28 @@ async function inspectInvitationRequest(request, { companyId, email, groupId }) 
     const values = fields?.getAll(name) ?? [];
     return values.length === 1 && values[0] === expected;
   };
+  const singleValuePresent = (name) => fields?.getAll(name).length === 1 && hasValue(name);
   const selectedGroups = fields?.getAll("cboGroupMembership") ?? [];
   const duplicates = fields?.getAll("duplicates_ok") ?? [];
 
   return {
     encoding,
+    transport,
     bodyParsed: fields !== null,
     companyMatches: matches("company_id", companyId),
     emailMatches: matches("txtEmail", email),
-    namePresent: hasValue("txtName"),
-    userTypePresent: hasValue("cboUserType"),
+    namePresent: singleValuePresent("txtName"),
+    userTypePresent: singleValuePresent("cboUserType"),
     groupFieldPresent: fields?.has("cboGroupMembership") ?? false,
     groupCount: selectedGroups.filter((value) => typeof value === "string" && value.trim()).length,
     selectedGroupMatches: fields !== null && (groupId === undefined ? selectedGroups.length === 0 : matches("cboGroupMembership", groupId)),
     duplicatesSafe: duplicates.length === 1 && ["", "false", "False", "0"].includes(duplicates[0]),
     csrfFieldPresent: fields ? Array.from(fields.keys()).some((key) => csrfName.test(key) && hasValue(key)) : false,
     csrfHeaderPresent: Object.keys(headers).some((name) => csrfName.test(name) && Boolean(headers[name])),
-    xhr: headers["x-requested-with"]?.toLowerCase() === "xmlhttprequest",
+    xhr: transport === "xhr" && ajaxMarker(headers),
+    ...(completeHeaders ? {
+      csrfCookieAttached: (completeHeaders.cookie ?? "").split(";").some((cookie) => csrfName.test(cookie.split("=", 1)[0].trim())),
+    } : {}),
   };
 }
 export function createProvisioningBrowser({
@@ -71,20 +84,45 @@ export function createProvisioningBrowser({
 }) {
   const directoryUrl = companyDirectoryUrl(companyId);
   const formUrl = `${origin}/User?company_id=${companyId}`;
+  const bootstrapUrl = `${origin}/User/CurrentUserInfo?company_id=${companyId}`;
 
   async function withinContext(page, context, action, { readOnly, authenticatedDirectory }) {
     let invitation;
     let attempted = false;
+    let bootstrapAttempted = false;
     let sealed = false;
     let assetCount = 0;
     const submission = { request: null, forwardFailed: false, networkFailure: null };
     await context.route("**/*", async (route) => {
       const req = route.request(),
         url = new URL(req.url());
+      const preparedPage = () => {
+        try {
+          return page.url() === formUrl && req.frame() === page.mainFrame();
+        } catch {
+          return false;
+        }
+      };
+      if (!sealed && !bootstrapAttempted && url.href === bootstrapUrl && req.method() === "POST" &&
+        !req.isNavigationRequest() && ["xhr", "fetch"].includes(req.resourceType()) && !req.postDataBuffer()?.length &&
+        preparedPage()) {
+        bootstrapAttempted = true;
+        try {
+          const response = await route.fetch({ maxRedirects: 0, maxRetries: 0, timeout: 12000 });
+          submission.bootstrapStatus = response.status();
+          if (response.ok() && /^application\/json\s*(?:;|$)/i.test(response.headers()["content-type"] ?? "")) {
+            await response.json();
+            return await route.fulfill({ response });
+          }
+        } catch {
+          // Authentication and response values stay in this browser session.
+        }
+        return route.abort().catch(() => {});
+      }
       if (invitation && !attempted && isInvitationRequest(req)) {
         if (readOnly) {
           try {
-            if (page.url() === formUrl && req.frame() === page.mainFrame()) {
+            if (preparedPage()) {
               attempted = true;
               await invitation.inspect(req);
             }
@@ -96,12 +134,38 @@ export function createProvisioningBrowser({
           return;
         }
         attempted = true;
+        if (!preparedPage() || req.isNavigationRequest() ||
+          req.resourceType() !== "xhr" || !ajaxMarker(req.headers())) {
+          invitation.observe(null);
+          return route.abort();
+        }
+        if (invitation.repair) {
+          const shape = await inspectInvitationRequest(req, invitation.repair).catch(() => null);
+          if (!shape?.bodyParsed || !shape.companyMatches || !shape.emailMatches || !shape.namePresent ||
+            !shape.userTypePresent || !shape.duplicatesSafe || !shape.selectedGroupMatches || shape.groupCount !== 1) {
+            invitation.observe(null);
+            return route.abort();
+          }
+        }
         const allowed = await invitation.authorize().catch(() => false);
-        if (!allowed) {
+        if (!allowed || (invitation.repair && !preparedPage())) {
           invitation.observe(null);
           return route.abort();
         }
         submission.request = req;
+        if (invitation.repair) {
+          try {
+            const response = await route.fetch({ maxRedirects: 0, maxRetries: 0, timeout: 12000 });
+            if (response.ok()) await route.fulfill({ response });
+            else await route.abort().catch(() => {});
+            invitation.observeResponse(response);
+          } catch (error) {
+            submission.forwardFailed = true;
+            invitation.observeResponse(null, error);
+            await route.abort().catch(() => {});
+          }
+          return;
+        }
         invitation.observe(req);
         try {
           return await route.continue();
@@ -110,7 +174,7 @@ export function createProvisioningBrowser({
           return route.abort().catch(() => {});
         }
       }
-      if (readOnly) {
+      if (readOnly || authenticatedDirectory) {
         try {
           const navigation = req.method() === "GET" && req.isNavigationRequest() &&
             req.frame() === page.mainFrame() && [directoryUrl, formUrl].includes(url.href);
@@ -135,7 +199,7 @@ export function createProvisioningBrowser({
         return route.abort();
       return route.continue();
     });
-    if (readOnly) await context.routeWebSocket("**/*", (socket) => socket.close());
+    if (readOnly || authenticatedDirectory) await context.routeWebSocket("**/*", (socket) => socket.close());
     page.on("requestfailed", (request) => {
       if (request !== submission.request) return;
       const failure = request.failure()?.errorText;
@@ -153,10 +217,11 @@ export function createProvisioningBrowser({
     });
   }
 
-  async function withAdmin(action, { readOnly = false } = {}) {
+  async function withAdmin(action, { readOnly = false, requireCompanySession = false } = {}) {
     let browser;
     try {
-      if (readOnly && withCompanySession) {
+      if (requireCompanySession && !withCompanySession) throw Error("A verified company session is required");
+      if ((readOnly || requireCompanySession) && withCompanySession) {
         return await withCompanySession(async ({ page, context, companyId: sessionCompanyId }) => {
           if (sessionCompanyId !== companyId || page.url() !== directoryUrl || page.context() !== context ||
             context.pages().length !== 1 || context.serviceWorkers().length) throw Error("Unverified company session");
@@ -202,6 +267,18 @@ export function createProvisioningBrowser({
     await page.locator("#btnSave").waitFor({ state: "visible" });
   }
 
+  function waitForInvitationAjax(page) {
+    return page.waitForFunction(() => {
+      const form = document.querySelector("#administer-user-form");
+      if (!(form instanceof HTMLFormElement) || form !== document.querySelector("#txtEmail")?.form) return false;
+      const events = window.jQuery?._data?.(form, "events");
+      const bound = (type) => events?.[type]?.some((event) =>
+        typeof event.handler === "function" && event.namespace?.split(".").includes("form-plugin"),
+      );
+      return Boolean(bound("submit") && bound("click"));
+    }, undefined, { timeout: 12000 });
+  }
+
   function prepareInvitation(page, { email, fullName }, groups = []) {
     return prepareDisplayrInvitation(page, {
       companyId,
@@ -212,7 +289,7 @@ export function createProvisioningBrowser({
     });
   }
 
-  async function inspectionGroups(select, groupId) {
+  async function selectedInvitationGroups(select, groupId) {
     if (groupId === undefined) return [];
     if (typeof groupId !== "string" || !/^[1-9][0-9]{0,15}$/.test(groupId) ||
       ["2886362", "2886363", "2886364"].includes(groupId)) throw Error("Invalid inspection group");
@@ -225,7 +302,7 @@ export function createProvisioningBrowser({
         !optionGroup?.disabled && !optionGroup?.hidden ? option.textContent.trim() : "";
     }, groupId);
     if (!label) throw Error("Inspection group unavailable");
-    // The control plane supplies an approved group ID only to this abort-only probe.
+    // The control plane supplies an approved group ID for an inspection or a fenced repair.
     return [{ id: groupId, label, viewOnlyVerified: true, dashboardAccessVerified: true }];
   }
 
@@ -234,8 +311,10 @@ export function createProvisioningBrowser({
       withAdmin(({ page, authenticatedDirectory }) => inspectDirectory(page, email, authenticatedDirectory), { readOnly: true }),
     async inspectInvitationSubmission(details) {
       const report = { stage: "administrator_browser" };
+      let browserSubmission;
       try {
-        return await withAdmin(async ({ page, arm, authenticatedDirectory, seal }) => {
+        return await withAdmin(async ({ page, arm, authenticatedDirectory, seal, submission }) => {
+          browserSubmission = submission;
           report.stage = "directory";
           const { status } = await inspectDirectory(page, details.email, authenticatedDirectory);
           report.directoryStatus = status;
@@ -243,6 +322,10 @@ export function createProvisioningBrowser({
 
           report.stage = "open_form";
           await openInvitationForm(page);
+          report.stage = "form_hydration";
+          report.ajaxReady = false;
+          await waitForInvitationAjax(page);
+          report.ajaxReady = true;
           const select = page.locator("#cboGroupMembershipSelect");
           await select.waitFor({ state: "attached" });
           const group = await select.evaluate((select) => ({
@@ -254,7 +337,7 @@ export function createProvisioningBrowser({
             .some((cookie) => csrfName.test(cookie.name));
 
           report.stage = "prepare_form";
-          const groups = await inspectionGroups(select, details.groupId);
+          const groups = await selectedInvitationGroups(select, details.groupId);
           seal();
           await prepareInvitation(page, details, groups);
           report.stage = "form_snapshot";
@@ -302,28 +385,29 @@ export function createProvisioningBrowser({
           });
           try {
             const shape = await Promise.race([captured.promise, deadline]);
-            return shape ? { ...report, ...shape, stage: "captured" } : report;
+            return shape ? Object.assign(report, shape, { stage: "captured" }) : report;
           } finally {
             clearTimeout(timer);
           }
         }, { readOnly: true });
       } catch {
         return report;
+      } finally {
+        if (browserSubmission?.bootstrapStatus !== undefined) report.bootstrapStatus = browserSubmission.bootstrapStatus;
       }
     },
-    invite: ({ email, fullName }, authorizeSubmission) =>
-      withAdmin(async ({ page, arm, submission }) => {
+    invite: ({ email, fullName, approvedGroupId }, authorizeSubmission) =>
+      withAdmin(async ({ page, arm, seal, submission, authenticatedDirectory }) => {
         // Recheck just before creation; never reuse a stale absent result.
-        const account = await inspectCompanyDirectory(page, {
-          companyId,
-          email,
-        });
+        const account = await inspectDirectory(page, email, authenticatedDirectory);
         if (account.status !== "absent")
           throw Error("Existing or unknown identity");
         await openInvitationForm(page);
-        await prepareInvitation(page, { email, fullName });
-        // Start with zero report groups. Permission sync grants only current assignments
-        // after successful activation and independent credential verification.
+        await waitForInvitationAjax(page);
+        const groups = await selectedInvitationGroups(page.locator("#cboGroupMembershipSelect"), approvedGroupId);
+        seal();
+        await prepareInvitation(page, { email, fullName }, groups);
+        // Standard invitations start with zero report groups. Only a fenced repair can carry a verified group.
         const attempt = Promise.withResolvers();
         const outcome = attempt.promise.then(
           (response) => ({ response }),
@@ -331,12 +415,14 @@ export function createProvisioningBrowser({
         );
         arm({
           authorize: authorizeSubmission,
+          repair: approvedGroupId === undefined ? null : { companyId, email, groupId: approvedGroupId },
           observe: (request) => {
             // The portal's authorization round trips precede Displayr's response window.
             attempt.resolve(request
               ? page.waitForResponse((response) => response.request() === request)
               : null);
           },
+          observeResponse: (response, error) => error ? attempt.reject(error) : attempt.resolve(response),
         });
         const [request, click] = await Promise.allSettled([
           page.waitForRequest(isInvitationRequest),
@@ -367,6 +453,6 @@ export function createProvisioningBrowser({
         // The mailbox and directory confirm account creation independently.
         console.info("[displayr-provisioning] invitation HTTP response received", { status });
         return { submitted: true };
-      }),
+      }, { requireCompanySession: approvedGroupId !== undefined }),
   };
 }

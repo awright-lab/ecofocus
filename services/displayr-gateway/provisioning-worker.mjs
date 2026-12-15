@@ -73,6 +73,13 @@ export function createProvisioningWorker({
           typeof job.credential?.password !== "string"
         )
           throw Error("Invalid provisioning job");
+        const repair = job.invitationRepair;
+        if (repair !== undefined && (!repair || job.stage !== "invitation_pending" ||
+          job.invitationAttempted !== true || job.invitationRetryRequested !== true ||
+          typeof repair.groupId !== "string" || !/^[1-9]\d{0,15}$/.test(repair.groupId) ||
+          typeof repair.revision !== "string" || !/^[a-f0-9]{64}$/.test(repair.revision))) {
+          throw Error("Invalid invitation recovery approval");
+        }
         const call = (operation, extra = {}) =>
           request({
             operation,
@@ -89,11 +96,16 @@ export function createProvisioningWorker({
             transition: async (_, next) =>
               (await call("transition", next)).accepted === true,
             consumePermit: async (_, kind) =>
-              (await call("permit", { kind })).accepted === true,
+              (await call("permit", repair && kind === "invite_retry"
+                ? { kind: "invite_repair", groupId: repair.groupId, revision: repair.revision }
+                : { kind })).accepted === true,
           },
           inspectAccount: browser.inspect,
-          invite: (credential, authorizeSubmission) =>
-            browser.invite({ ...credential, fullName: job.fullName }, authorizeSubmission),
+          invite: (credential, authorizeSubmission) => browser.invite({
+            ...credential,
+            fullName: job.fullName,
+            ...(repair ? { approvedGroupId: repair.groupId } : {}),
+          }, authorizeSubmission),
           findInvitation: async () => {
             try {
               const invitation = await call("invitation");
@@ -153,7 +165,13 @@ export function createProvisioningWorker({
                 fullName: job.fullName,
                 ...(groupId ? { groupId } : {}),
               }).catch(() => null);
-              inspections.push({ diagnostic, variant, reported: false });
+              inspections.push({
+                diagnostic,
+                variant,
+                groupId,
+                revision: groupId ? job.invitationInspectionRevision : undefined,
+                reported: false,
+              });
               if (diagnostic) {
                 console.info(
                   "[displayr-provisioning] invitation form inspected",
@@ -170,6 +188,7 @@ export function createProvisioningWorker({
             const collection = await call("invitation_inspection", {
               report: inspection.diagnostic,
               ...(inspection.variant ? { variant: inspection.variant } : {}),
+              ...(inspection.groupId ? { groupId: inspection.groupId, revision: inspection.revision } : {}),
             }).catch(() => null);
             inspection.reported = collection?.accepted === true;
             if (!inspection.reported) {
