@@ -128,6 +128,14 @@ function sanitizeGroupFormProbe(report: any) {
     newGroupControlCount: Number.isInteger(report.newGroupControlCount) &&
       report.newGroupControlCount >= 0 && report.newGroupControlCount <= 100
       ? report.newGroupControlCount : null,
+    groupHeadingPresent: report.groupHeadingPresent === true,
+    protectedNewUserPresent: report.protectedNewUserPresent === true,
+    groupRelatedLinks: Array.isArray(report.groupRelatedLinks)
+      ? report.groupRelatedLinks.slice(0, 12).flatMap((candidate: any) => {
+        const shape = route(candidate);
+        return shape ? [{ ...shape, visible: candidate.visible === true }] : [];
+      })
+      : [],
     newGroupRoute: route(report.newGroupRoute),
     editRoutes: Array.isArray(report.editRoutes) ? report.editRoutes.map(route).filter(Boolean).slice(0, 4) : [],
     form: form(report.form),
