@@ -5,6 +5,8 @@ import { chromium } from "playwright";
 import { createProvisioningBrowser } from "../provisioning-browser.mjs";
 const email =
   "displayr-provisioning+" + "a".repeat(32) + "@ecofocusworldwide.com";
+const origin = "https://app.displayr.com";
+const directoryUrl = `${origin}/MyAccount?company_id=984256&tab=company`;
 const member = (address, id = "9") =>
   `<tr><td><a href="/User?company_id=984256&user_id=${id}">Viewer</a></td><td>${address}</td></tr>`;
 const directory = (rows = "", invitation = "", extra = "") =>
@@ -17,19 +19,21 @@ function fixture(
   {
     responseTimeout,
     requestTimeout,
+    attached,
     respondToPost = (route) => route.fulfill({ status: 200, body: "Saved" }),
     saveError,
   } = {},
 ) {
   let writes = 0;
   let postAttempts = 0;
+  let directoryReloads = 0;
   let notifySecondPost;
   const secondPost = new Promise((resolve) => {
     notifySecondPost = resolve;
   });
   const fake = {
     launch: async (options) => {
-      const browser = await chromium.launch(options),
+      const browser = await chromium.launch({ ...options, args: ["--host-resolver-rules=MAP * ~NOTFOUND"] }),
         newContext = browser.newContext.bind(browser);
       browser.newContext = async (options) => {
         const context = await newContext(options),
@@ -69,9 +73,17 @@ function fixture(
           route(pattern, async (r) => {
             if (r.request().method() === "POST" && ++postAttempts === 2)
               notifySecondPost();
+            const htmlResponse = new URL(r.request().url()).pathname === "/MyAccount" ? html : formHtml;
             return guard({
               request: () => r.request(),
               abort: () => r.abort(),
+              async fetch(options) {
+                assert.equal(r.request().method(), "GET");
+                assert.equal(options.maxRedirects, 0);
+                if (r.request().url() === directoryUrl) directoryReloads += 1;
+                return { ok: () => true, html: htmlResponse };
+              },
+              fulfill: ({ response }) => r.fulfill({ contentType: "text/html; charset=utf-8", body: response.html }),
               continue: async () => {
                 const req = r.request(),
                   url = new URL(req.url());
@@ -101,11 +113,28 @@ function fixture(
     adapter: createProvisioningBrowser({
       chromium: fake,
       authenticateAdmin: async () => [],
+      withCompanySession: attached ? async (action) => {
+        const browser = await fake.launch({ headless: true, executablePath: process.env.TEST_CHROME_PATH });
+        try {
+          const context = await browser.newContext({ serviceWorkers: "block" });
+          const page = await context.newPage();
+          const preload = (route) => route.request().url() === directoryUrl
+            ? route.fulfill({ contentType: "text/html; charset=utf-8", body: html })
+            : route.abort();
+          await page.route("**/*", preload);
+          await page.goto(directoryUrl);
+          await page.unroute("**/*", preload);
+          return await action({ page, context, companyId: "984256" });
+        } finally {
+          await browser.close();
+        }
+      } : undefined,
       companyId: "984256",
       executablePath: process.env.TEST_CHROME_PATH,
     }),
     writes: () => writes,
     postAttempts: () => postAttempts,
+    directoryReloads: () => directoryReloads,
     secondPost,
   };
 }
@@ -335,6 +364,8 @@ test("an invitation form inspection captures field presence and blocks the POST"
       userTypePresent: true,
       groupFieldPresent: false,
       groupCount: 0,
+      selectedGroupMatches: true,
+      duplicatesSafe: true,
       groupRequired: false,
       initialGroupCount: 2,
       csrfFieldPresent: true,
@@ -363,4 +394,57 @@ test("form inspection retains the prepared fields when Save emits no request", a
   assert.equal(report.initialGroupCount, 2);
   assert.equal(f.postAttempts(), 0);
   assert.equal(f.writes(), 0);
+});
+
+test("the authenticated dry run captures zero or one exact group and aborts every POST", async () => {
+  const ajaxForm = `${form().replace(' value="2981029" selected>Dummy 2 Corp</option>', ' value="7">Other</option>')}
+    <script>
+      const form = document.querySelector('form');
+      setTimeout(() => {
+        const group = document.createElement('option');
+        group.value = '2981029';
+        group.textContent = 'Dummy 2 Corp';
+        document.getElementById('cboGroupMembershipSelect').append(group);
+      }, 120);
+      form.addEventListener('submit', (event) => {
+        event.preventDefault();
+        const fields = new URLSearchParams(new FormData(form));
+        const review = fields.has('cboGroupMembership');
+        if (review) fields.set('duplicates_ok', 'true');
+        fetch('/User/Delete', { method: 'POST' }).catch(() => {});
+        fetch(form.action, {
+          method: 'POST', body: fields,
+          headers: {'X-Requested-With': 'XMLHttpRequest', 'X-CSRF-Token':'fixture-private-token'},
+        }).catch(() => {});
+      });
+    </script>`;
+  const f = fixture(directory(), ajaxForm, { attached: true });
+  assert.equal((await f.adapter.inspect(email)).status, "absent");
+  for (const groupId of [undefined, "2981029"]) {
+    const report = await f.adapter.inspectInvitationSubmission({ email, fullName: "Fixture viewer", groupId });
+    assert.equal(report.stage, "captured", JSON.stringify(report));
+    assert.equal(report.directoryStatus, "absent");
+    assert.equal(report.selectedGroupMatches, true);
+    assert.equal(report.groupCount, groupId ? 1 : 0);
+    assert.equal(report.duplicatesSafe, !groupId);
+    assert.equal(report.xhr, true);
+    assert.equal(report.csrfHeaderPresent, true);
+    assert.doesNotMatch(JSON.stringify(report), /2981029|Dummy 2 Corp|fixture-private-token|@ecofocusworldwide/);
+  }
+  assert.equal(f.directoryReloads(), 0);
+  assert.equal(f.postAttempts(), 4);
+  assert.equal(f.writes(), 0);
+});
+
+test("the attached dry run rejects a privileged group and reports an ambiguous directory", async () => {
+  const group = fixture(directory(), form(), { attached: true });
+  const unavailable = await group.adapter.inspectInvitationSubmission({ email, fullName: "Fixture viewer", groupId: "2886364" });
+  assert.equal(unavailable.stage, "prepare_form");
+  assert.equal(group.postAttempts(), 0);
+  const ambiguous = fixture(directory(member(email) + member(email, "10")), form(), { attached: true });
+  assert.deepEqual(await ambiguous.adapter.inspectInvitationSubmission({ email, fullName: "Fixture viewer" }), {
+    stage: "directory", directoryStatus: "ambiguous",
+  });
+  assert.equal(ambiguous.postAttempts(), 0);
+  assert.equal(ambiguous.directoryReloads(), 0);
 });

@@ -1,11 +1,26 @@
-import { inspectCompanyDirectory } from "./account-directory.mjs";
+import { companyDirectoryUrl, inspectCompanyDirectory } from "./account-directory.mjs";
 import { prepareDisplayrInvitation } from "./invitation-form.mjs";
 const origin = "https://app.displayr.com";
 const isInvitationRequest = (request) =>
   request.method() === "POST" && request.url() === origin + "/User/AjaxNewUser";
 const csrfName = /[cx]srf|anti.?forgery|verificationtoken/i;
+const staticOrigins = new Set([origin, "https://static-assets.prod.displayr.com", "https://displayr-app-image.displayr.com", "https://widget-cdn.displayr.com"]);
+const staticTypes = new Map([
+  ["script", /\.(?:js|mjs)$/i],
+  ["stylesheet", /\.css$/i],
+  ["font", /\.(?:woff2?|ttf|otf)$/i],
+  ["image", /\.(?:svg|png|jpe?g|gif|webp|avif|ico)$/i],
+]);
 
-async function inspectInvitationRequest(request, { companyId, email }) {
+function isStaticRead(request, url) {
+  const type = request.resourceType();
+  const bundle = ["script", "stylesheet"].includes(type) && /^\/(?:bundles(?:\/[a-z0-9_-]+)+|content\/css)$/i.test(url.pathname);
+  return request.method() === "GET" && staticOrigins.has(url.origin) && !url.username && !url.password &&
+    (bundle || staticTypes.get(type)?.test(url.pathname)) && /^\/[a-z0-9_./@-]{1,320}$/i.test(url.pathname) &&
+    [...url.searchParams].every(([key, value]) => /^(?:v|ver|version|hash|rev|cache|cachebust|t|ts|cb|_)$/i.test(key) && /^[a-z0-9_.-]{1,128}$/i.test(value));
+}
+
+async function inspectInvitationRequest(request, { companyId, email, groupId }) {
   const headers = request.headers();
   const contentType = headers["content-type"] ?? "";
   const mediaType = contentType.split(";")[0].trim().toLowerCase();
@@ -28,6 +43,8 @@ async function inspectInvitationRequest(request, { companyId, email }) {
     const values = fields?.getAll(name) ?? [];
     return values.length === 1 && values[0] === expected;
   };
+  const selectedGroups = fields?.getAll("cboGroupMembership") ?? [];
+  const duplicates = fields?.getAll("duplicates_ok") ?? [];
 
   return {
     encoding,
@@ -37,7 +54,9 @@ async function inspectInvitationRequest(request, { companyId, email }) {
     namePresent: hasValue("txtName"),
     userTypePresent: hasValue("cboUserType"),
     groupFieldPresent: fields?.has("cboGroupMembership") ?? false,
-    groupCount: fields?.getAll("cboGroupMembership").filter((value) => typeof value === "string" && value.trim()).length ?? 0,
+    groupCount: selectedGroups.filter((value) => typeof value === "string" && value.trim()).length,
+    selectedGroupMatches: fields !== null && (groupId === undefined ? selectedGroups.length === 0 : matches("cboGroupMembership", groupId)),
+    duplicatesSafe: duplicates.length === 1 && ["", "false", "False", "0"].includes(duplicates[0]),
     csrfFieldPresent: fields ? Array.from(fields.keys()).some((key) => csrfName.test(key) && hasValue(key)) : false,
     csrfHeaderPresent: Object.keys(headers).some((name) => csrfName.test(name) && Boolean(headers[name])),
     xhr: headers["x-requested-with"]?.toLowerCase() === "xmlhttprequest",
@@ -46,85 +65,132 @@ async function inspectInvitationRequest(request, { companyId, email }) {
 export function createProvisioningBrowser({
   chromium,
   authenticateAdmin,
+  withCompanySession,
   companyId,
   executablePath,
 }) {
-  async function withAdmin(action) {
-    const cookies = await authenticateAdmin();
+  const directoryUrl = companyDirectoryUrl(companyId);
+  const formUrl = `${origin}/User?company_id=${companyId}`;
+
+  async function withinContext(page, context, action, { readOnly, authenticatedDirectory }) {
+    let invitation;
+    let attempted = false;
+    let sealed = false;
+    let assetCount = 0;
+    const submission = { request: null, forwardFailed: false, networkFailure: null };
+    await context.route("**/*", async (route) => {
+      const req = route.request(),
+        url = new URL(req.url());
+      if (invitation && !attempted && isInvitationRequest(req)) {
+        if (readOnly) {
+          try {
+            if (page.url() === formUrl && req.frame() === page.mainFrame()) {
+              attempted = true;
+              await invitation.inspect(req);
+            }
+          } catch {
+            // Only the prepared page may contribute diagnostics.
+          } finally {
+            await route.abort().catch(() => {});
+          }
+          return;
+        }
+        attempted = true;
+        const allowed = await invitation.authorize().catch(() => false);
+        if (!allowed) {
+          invitation.observe(null);
+          return route.abort();
+        }
+        submission.request = req;
+        invitation.observe(req);
+        try {
+          return await route.continue();
+        } catch {
+          submission.forwardFailed = true;
+          return route.abort().catch(() => {});
+        }
+      }
+      if (readOnly) {
+        try {
+          const navigation = req.method() === "GET" && req.isNavigationRequest() &&
+            req.frame() === page.mainFrame() && [directoryUrl, formUrl].includes(url.href);
+          const asset = !req.isNavigationRequest() && assetCount < 192 && isStaticRead(req, url);
+          if (!sealed && (navigation || asset)) {
+            assetCount = navigation ? 0 : assetCount + 1;
+            const headers = url.origin === origin ? undefined : { ...req.headers(), cookie: "", authorization: "", referer: origin };
+            const response = await route.fetch({ headers, maxRedirects: 0, maxRetries: 0, timeout: 12000 });
+            if (response.ok()) return await route.fulfill({ response });
+          }
+        } catch {
+          // Keep the browser output and failures private.
+        }
+        return route.abort().catch(() => {});
+      }
+      if (
+        !["GET", "HEAD"].includes(req.method()) ||
+        url.protocol !== "https:" ||
+        /delete|remove|resetpassword|logout/i.test(url.pathname) ||
+        (req.isNavigationRequest() && url.origin !== origin)
+      )
+        return route.abort();
+      return route.continue();
+    });
+    if (readOnly) await context.routeWebSocket("**/*", (socket) => socket.close());
+    page.on("requestfailed", (request) => {
+      if (request !== submission.request) return;
+      const failure = request.failure()?.errorText;
+      submission.networkFailure = /^net::ERR_[A-Z0-9_]{1,64}$/.test(failure ?? "")
+        ? failure
+        : "browser_request_failed";
+    });
+    page.setDefaultTimeout(12000);
+    return action({
+      page,
+      arm: (handlers) => { invitation = handlers; },
+      seal: () => { sealed = true; },
+      submission,
+      authenticatedDirectory,
+    });
+  }
+
+  async function withAdmin(action, { readOnly = false } = {}) {
     let browser;
     try {
+      if (readOnly && withCompanySession) {
+        return await withCompanySession(async ({ page, context, companyId: sessionCompanyId }) => {
+          if (sessionCompanyId !== companyId || page.url() !== directoryUrl || page.context() !== context ||
+            context.pages().length !== 1 || context.serviceWorkers().length) throw Error("Unverified company session");
+          return withinContext(page, context, action, { readOnly, authenticatedDirectory: true });
+        });
+      }
+      const cookies = await authenticateAdmin();
       browser = await chromium.launch({
         headless: true,
         ...(executablePath ? { executablePath } : {}),
       });
       const context = await browser.newContext({ serviceWorkers: "block" });
-      await context.addCookies(
-        cookies.map((c) => ({
-          ...c,
-          expires: c.expires ? c.expires / 1000 : -1,
-        })),
-      );
-      let invitation;
-      let attempted = false;
-      const submission = { request: null, forwardFailed: false, networkFailure: null };
-      await context.route("**/*", async (route) => {
-        const req = route.request(),
-          url = new URL(req.url());
-        if (invitation && !attempted && isInvitationRequest(req)) {
-          attempted = true;
-          if (invitation.inspect) {
-            try {
-              return await invitation.inspect(req);
-            } finally {
-              await route.abort().catch(() => {});
-            }
-          }
-          const allowed = await invitation.authorize().catch(() => false);
-          if (!allowed) {
-            invitation.observe(null);
-            return route.abort();
-          }
-          submission.request = req;
-          invitation.observe(req);
-          try {
-            return await route.continue();
-          } catch {
-            submission.forwardFailed = true;
-            return route.abort().catch(() => {});
-          }
-        }
-        if (
-          !["GET", "HEAD"].includes(req.method()) ||
-          url.protocol !== "https:" ||
-          /delete|remove|resetpassword|logout/i.test(url.pathname) ||
-          (req.isNavigationRequest() && url.origin !== origin)
-        )
-          return route.abort();
-        return route.continue();
-      });
-      const page = await context.newPage();
-      page.on("requestfailed", (request) => {
-        if (request !== submission.request) return;
-        const failure = request.failure()?.errorText;
-        submission.networkFailure = /^net::ERR_[A-Z0-9_]{1,64}$/.test(failure ?? "")
-          ? failure
-          : "browser_request_failed";
-      });
-      page.setDefaultTimeout(12000);
-      return await action(page, (handlers) => {
-        invitation = handlers;
-      }, submission);
+      await context.addCookies(cookies.map((c) => ({ ...c, expires: c.expires ? c.expires / 1000 : -1 })));
+      return await withinContext(await context.newPage(), context, action, { readOnly, authenticatedDirectory: false });
     } catch {
       throw Error("Displayr provisioning browser unavailable");
     } finally {
       await browser?.close().catch(() => {});
     }
   }
+
+  function inspectDirectory(page, email, authenticatedDirectory) {
+    // The authenticator already loaded and verified this exact company page.
+    const directoryPage = authenticatedDirectory ? {
+      goto: async (url) => ({ ok: () => page.url() === url }),
+      url: page.url.bind(page),
+      waitForFunction: page.waitForFunction.bind(page),
+      evaluate: page.evaluate.bind(page),
+    } : page;
+    return inspectCompanyDirectory(directoryPage, { companyId, email });
+  }
+
   async function openInvitationForm(page) {
-    const formUrl = `${origin}/User?company_id=${companyId}`;
-    const response = await page.goto(formUrl, {
-      waitUntil: "domcontentloaded",
-    });
+    const response = await page.goto(formUrl, { waitUntil: "domcontentloaded" });
     const landing = new URL(page.url());
     const companyIds = landing.searchParams.getAll("company_id");
     if (
@@ -136,34 +202,50 @@ export function createProvisioningBrowser({
     await page.locator("#btnSave").waitFor({ state: "visible" });
   }
 
-  function prepareInvitation(page, { email, fullName }) {
+  function prepareInvitation(page, { email, fullName }, groups = []) {
     return prepareDisplayrInvitation(page, {
       companyId,
       email,
       fullName,
-      groups: [],
+      groups,
       notes: "Managed EcoFocus portal viewer",
     });
   }
 
+  async function inspectionGroups(select, groupId) {
+    if (groupId === undefined) return [];
+    if (typeof groupId !== "string" || !/^[1-9][0-9]{0,15}$/.test(groupId) ||
+      ["2886362", "2886363", "2886364"].includes(groupId)) throw Error("Invalid inspection group");
+    await select.locator(`option[value="${groupId}"]`).first().waitFor({ state: "attached" });
+    const label = await select.evaluate((control, id) => {
+      const options = [...control.options].filter((option) => option.value === id);
+      const [option] = options;
+      const optionGroup = option?.closest("optgroup");
+      return options.length === 1 && !option.disabled && !option.hidden && getComputedStyle(option).display !== "none" &&
+        !optionGroup?.disabled && !optionGroup?.hidden ? option.textContent.trim() : "";
+    }, groupId);
+    if (!label) throw Error("Inspection group unavailable");
+    // The control plane supplies an approved group ID only to this abort-only probe.
+    return [{ id: groupId, label, viewOnlyVerified: true, dashboardAccessVerified: true }];
+  }
+
   return {
     inspect: (email) =>
-      withAdmin((page) => inspectCompanyDirectory(page, { companyId, email })),
+      withAdmin(({ page, authenticatedDirectory }) => inspectDirectory(page, email, authenticatedDirectory), { readOnly: true }),
     async inspectInvitationSubmission(details) {
       const report = { stage: "administrator_browser" };
       try {
-        return await withAdmin(async (page, arm) => {
+        return await withAdmin(async ({ page, arm, authenticatedDirectory, seal }) => {
           report.stage = "directory";
-          const { status } = await inspectCompanyDirectory(page, {
-            companyId,
-            email: details.email,
-          });
+          const { status } = await inspectDirectory(page, details.email, authenticatedDirectory);
           report.directoryStatus = status;
           if (status !== "absent") return report;
 
           report.stage = "open_form";
           await openInvitationForm(page);
-          const group = await page.locator("#cboGroupMembershipSelect").evaluate((select) => ({
+          const select = page.locator("#cboGroupMembershipSelect");
+          await select.waitFor({ state: "attached" });
+          const group = await select.evaluate((select) => ({
             groupRequired: select.required,
             initialGroupCount: select.selectedOptions.length,
           }));
@@ -172,7 +254,9 @@ export function createProvisioningBrowser({
             .some((cookie) => csrfName.test(cookie.name));
 
           report.stage = "prepare_form";
-          await prepareInvitation(page, details);
+          const groups = await inspectionGroups(select, details.groupId);
+          seal();
+          await prepareInvitation(page, details, groups);
           report.stage = "form_snapshot";
           const snapshot = await page.locator("#txtEmail").evaluate((input, expected) => {
             const fields = new FormData(input.form);
@@ -189,11 +273,13 @@ export function createProvisioningBrowser({
               userTypePresent: hasValue("cboUserType"),
               groupFieldPresent: fields.has("cboGroupMembership"),
               groupCount: fields.getAll("cboGroupMembership").length,
+              selectedGroupMatches: expected.groupId === undefined ? !fields.has("cboGroupMembership") : matches("cboGroupMembership", expected.groupId),
+              duplicatesSafe: ["", "false", "False", "0"].some((value) => matches("duplicates_ok", value)),
               csrfFieldPresent: Array.from(fields.keys()).some(
                 (key) => /[cx]srf|anti.?forgery|verificationtoken/i.test(key) && hasValue(key),
               ),
             };
-          }, { companyId, email: details.email });
+          }, { companyId, email: details.email, groupId: details.groupId });
           Object.assign(report, snapshot);
 
           report.stage = "save_capture";
@@ -201,7 +287,7 @@ export function createProvisioningBrowser({
           // This branch always aborts the invitation POST at the browser boundary.
           arm({
             inspect: async (request) => captured.resolve(await inspectInvitationRequest(
-              request, { companyId, email: details.email },
+              request, { companyId, email: details.email, groupId: details.groupId },
             ).catch(() => null)),
           });
           const [request] = await Promise.allSettled([
@@ -220,13 +306,13 @@ export function createProvisioningBrowser({
           } finally {
             clearTimeout(timer);
           }
-        });
+        }, { readOnly: true });
       } catch {
         return report;
       }
     },
     invite: ({ email, fullName }, authorizeSubmission) =>
-      withAdmin(async (page, arm, submission) => {
+      withAdmin(async ({ page, arm, submission }) => {
         // Recheck just before creation; never reuse a stale absent result.
         const account = await inspectCompanyDirectory(page, {
           companyId,

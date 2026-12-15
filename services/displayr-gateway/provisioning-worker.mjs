@@ -95,9 +95,16 @@ export function createProvisioningWorker({
           invite: (credential, authorizeSubmission) =>
             browser.invite({ ...credential, fullName: job.fullName }, authorizeSubmission),
           findInvitation: async () => {
-            const invitation = await call("invitation");
-            invitationMissing = invitation.status === "none";
-            return invitation;
+            try {
+              const invitation = await call("invitation");
+              invitationMissing = invitation.status === "none";
+              return invitation;
+            } catch (error) {
+              if (job.inspectInvitationForm === true) {
+                console.warn("[displayr-provisioning] traced invitation mailbox lookup unavailable");
+              }
+              throw error;
+            }
           },
           activate: (credential) => activate({ ...credential, companyId }),
           verifyLogin: async (credential) => {
@@ -135,24 +142,34 @@ export function createProvisioningWorker({
           job.inspectInvitationForm === true
         ) {
           if (!invitationInspections.has(job.userId)) {
-            const diagnostic = await browser.inspectInvitationSubmission({
-              email: job.credential.email,
-              fullName: job.fullName,
-            }).catch(() => null);
-            invitationInspections.set(job.userId, { diagnostic, reported: false });
-            if (diagnostic) {
-              console.info(
-                "[displayr-provisioning] invitation form inspected",
-                JSON.stringify(diagnostic),
-              );
-            } else {
-              console.warn("[displayr-provisioning] invitation form inspection unavailable");
+            const groupId = job.invitationInspectionGroupId;
+            const variants = typeof groupId === "string" && /^[1-9]\d{0,15}$/.test(groupId)
+              ? [{ variant: "empty_group" }, { variant: "verified_group", groupId }]
+              : [{}];
+            const inspections = [];
+            for (const { groupId, variant } of variants) {
+              const diagnostic = await browser.inspectInvitationSubmission({
+                email: job.credential.email,
+                fullName: job.fullName,
+                ...(groupId ? { groupId } : {}),
+              }).catch(() => null);
+              inspections.push({ diagnostic, variant, reported: false });
+              if (diagnostic) {
+                console.info(
+                  "[displayr-provisioning] invitation form inspected",
+                  JSON.stringify(variant ? { ...diagnostic, variant } : diagnostic),
+                );
+              } else {
+                console.warn("[displayr-provisioning] invitation form inspection unavailable");
+              }
             }
+            invitationInspections.set(job.userId, inspections);
           }
-          const inspection = invitationInspections.get(job.userId);
-          if (inspection.diagnostic && !inspection.reported) {
+          for (const inspection of invitationInspections.get(job.userId)) {
+            if (!inspection.diagnostic || inspection.reported) continue;
             const collection = await call("invitation_inspection", {
               report: inspection.diagnostic,
+              ...(inspection.variant ? { variant: inspection.variant } : {}),
             }).catch(() => null);
             inspection.reported = collection?.accepted === true;
             if (!inspection.reported) {
