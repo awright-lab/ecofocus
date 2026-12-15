@@ -55,8 +55,9 @@ export function inspectDisplayrInvitationLink(
   if (url.searchParams.get("signed_up_by_company_admin") !== "True")
     return reject();
   const redirect = url.searchParams.get("redir");
-  // Accept only the observed relative destination, never an arbitrary post-activation redirect.
-  if (redirect !== `/MyReports?company_id=${expectedCompanyId}`)
+  // The provider uses two exact, relative library destinations for this company.
+  if (redirect !== `/MyReports?company_id=${expectedCompanyId}` &&
+    redirect !== `/Files?company_id=${expectedCompanyId}`)
     return reject();
   return {
     origin: ORIGIN,

@@ -1,4 +1,13 @@
 import { inspectDisplayrInvitationLink } from "../../lib/portal/displayr-invitation-link.ts";
+
+function isLibraryDestination(url, companyId) {
+  if (url.origin !== "https://app.displayr.com" || url.username || url.password || url.hash ||
+    !["/MyReports", "/Files"].includes(url.pathname)) return false;
+  if (url.pathname === "/Files") return url.searchParams.size === 1 && url.searchParams.get("company_id") === companyId;
+  const companies = [...url.searchParams].filter(([name]) => name.toLowerCase() === "company_id");
+  return companies.length === 0 || (companies.length === 1 && companies[0][1] === companyId);
+}
+
 export function sameInvitationTarget(candidate, expected, companyId) {
   try {
     inspectDisplayrInvitationLink(candidate, companyId);
@@ -69,12 +78,7 @@ export async function activateViewer({
       if (
         request.isNavigationRequest() &&
         !sameInvitationTarget(url.href, target, companyId) &&
-        !(
-          submitted &&
-          url.pathname === "/MyReports" &&
-          (!url.searchParams.has("company_id") ||
-            url.searchParams.get("company_id") === companyId)
-        )
+        !(submitted && isLibraryDestination(url, companyId))
       )
         return route.abort();
       return route.continue({ headers: { ...request.headers(), referer: "" } });
@@ -161,11 +165,10 @@ export async function activateViewer({
     });
     stage = "wait-for-library";
     await page.waitForURL(
-      (url) =>
-        url.origin === "https://app.displayr.com" &&
-        url.pathname === "/MyReports",
+      (url) => isLibraryDestination(url, companyId),
       { timeout: 20000 },
     );
+    if (!isLibraryDestination(new URL(page.url()), companyId)) throw new Error("Unexpected library destination");
     return {
       submitted,
       postStatus,
