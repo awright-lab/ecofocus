@@ -46,15 +46,18 @@ membership, then checks the Displayr company group list. A name collision with
 an unrelated group produces a name such as `Example Co v2`. The portal stores
 the confirmed group ID and shows it in Manage workspaces.
 
-The group starts empty with Explore disabled. The worker verifies the group's
-ownership marker before recording its ID. If Save has an uncertain outcome,
-the next worker pass checks for that marker in Displayr. Report access remains
-managed through the verified Displayr dashboard mappings.
+The group starts empty with Explore enabled. The worker verifies the group's
+ownership marker, checked Explore setting, and empty membership before
+recording its ID. If Save has an uncertain outcome, the next worker pass checks
+the group in Displayr. Report access is managed through the verified dashboard
+mappings. Displayr's Explore mode gives members access to all the data within
+a document they can open. [Displayr group permissions](https://help.displayr.com/hc/en-us/articles/4403868947599-How-to-Manage-User-Groups-and-Permissions-in-Displayr)
 
 Deploy the portal and the Railway worker, and apply
 `supabase/migrations/20261215202127_displayr_workspace_groups.sql`. Configure
 the verified Displayr group form contract in Railway with
-`DISPLAYR_WORKSPACE_GROUP_FORM_CONTRACT`. Enable
+`DISPLAYR_WORKSPACE_GROUP_FORM_CONTRACT`. Set `payload.exploreOn` to the exact
+values Displayr submits for the checked checkbox. Enable
 `DISPLAYR_WORKSPACE_GROUPS_ENABLED=true` in the portal's production environment
 to let the worker claim jobs through the existing Displayr administrator
 connection.
