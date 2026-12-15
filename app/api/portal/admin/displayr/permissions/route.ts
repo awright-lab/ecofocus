@@ -70,13 +70,20 @@ export async function GET(req: NextRequest) {
     ] as string[];
     const onboarding = new Map<
       string,
-      { stage: string; reason: string | null; invite_attempted_at: string | null }
+      {
+        stage: string;
+        reason: string | null;
+        invite_attempted_at: string | null;
+        activation_attempted_at: string | null;
+        displayr_user_id: string | null;
+        recovery_requested_at: string | null;
+      }
     >();
     if (process.env.DISPLAYR_PROVISIONING_ENABLED === "true" && ids.length) {
       for (let offset = 0; offset < ids.length; offset += 100) {
         const result = await db
           .from("portal_displayr_provisioning")
-          .select("user_id,stage,reason,invite_attempted_at")
+          .select("user_id,stage,reason,invite_attempted_at,activation_attempted_at,displayr_user_id,recovery_requested_at")
           .in("user_id", ids.slice(offset, offset + 100));
         if (result.error) throw new Error();
         for (const row of result.data || []) onboarding.set(row.user_id, row);
@@ -92,6 +99,14 @@ export async function GET(req: NextRequest) {
               getDisplayrPermissionState(userId),
             ]);
             const provisioning = onboarding.get(userId);
+            const canManageInvitation =
+              process.env.DISPLAYR_GATEWAY_ENABLED === "true" &&
+              isAutomaticDisplayrUser(userId) &&
+              !plan.blocked &&
+              plan.groupIds.length > 0 &&
+              plan.assignments.some(
+                (assignment) => assignment.companyId === companyId && assignment.dashboardSlug === dashboardSlug,
+              );
             return {
               userId,
               name: users.data.find((u) => u.id === userId)?.name || userId,
@@ -105,14 +120,18 @@ export async function GET(req: NextRequest) {
                     reason: provisioning.reason,
                     invitationAttempted: provisioning.invite_attempted_at !== null,
                     canRetryInvitation:
+                      canManageInvitation &&
                       provisioning.stage === "invitation_pending" &&
                       provisioning.invite_attempted_at !== null &&
-                      provisioning.reason === null &&
-                      isAutomaticDisplayrUser(userId) &&
-                      !plan.blocked &&
-                      plan.assignments.some(
-                        (assignment) => assignment.companyId === companyId && assignment.dashboardSlug === dashboardSlug,
-                      ),
+                      provisioning.reason === null,
+                    canResumeInvitation:
+                      canManageInvitation &&
+                      provisioning.stage === "needs_attention" &&
+                      provisioning.reason === "provisioning_timeout" &&
+                      provisioning.invite_attempted_at !== null &&
+                      provisioning.activation_attempted_at === null &&
+                      provisioning.displayr_user_id === null &&
+                      provisioning.recovery_requested_at === null,
                   }
                 : null,
             };
@@ -145,7 +164,8 @@ export async function POST(req: NextRequest) {
     return json({ error: "Invalid request." }, 400);
   }
   const { companyId, dashboardSlug } = body;
-  if (body.action === "retry_invitation") {
+  if (body.action === "retry_invitation" || body.action === "resume_expired_invitation") {
+    const resuming = body.action === "resume_expired_invitation";
     const { userId } = body;
     if (
       typeof companyId !== "string" ||
@@ -159,34 +179,37 @@ export async function POST(req: NextRequest) {
       if (!(await provisioningEligible(userId, { companyId, dashboardSlug }))) {
         return json({ error: "This viewer is not eligible for setup on this dashboard." }, 409);
       }
+      const db = getServiceSupabase();
       const now = new Date();
-      const { data, error } = await getServiceSupabase()
-        .from("portal_displayr_provisioning")
-        .update({ reason: "invitation_retry_requested", updated_at: now.toISOString() })
-        .eq("user_id", userId)
-        .eq("stage", "invitation_pending")
-        .is("reason", null)
-        .not("invite_attempted_at", "is", null)
-        .is("activation_attempted_at", null)
-        .is("displayr_user_id", null)
-        .gt("created_at", new Date(now.getTime() - 24 * 60 * 60_000).toISOString())
-        .select("user_id")
-        .maybeSingle();
+      const { data, error } = resuming
+        ? await db.rpc("portal_displayr_resume_invitation", { p_user_id: userId })
+        : await db
+          .from("portal_displayr_provisioning")
+          .update({ reason: "invitation_retry_requested", updated_at: now.toISOString() })
+          .eq("user_id", userId)
+          .eq("stage", "invitation_pending")
+          .is("reason", null)
+          .not("invite_attempted_at", "is", null)
+          .is("activation_attempted_at", null)
+          .is("displayr_user_id", null)
+          .gt("created_at", new Date(now.getTime() - 24 * 60 * 60_000).toISOString())
+          .select("user_id")
+          .maybeSingle();
       if (error) throw new Error();
       if (!data) {
-        return json({ error: "No invitation retry is available. Refresh this viewer’s status." }, 409);
+        return json({ error: "Invitation recovery is unavailable. Refresh this viewer’s status." }, 409);
       }
       await logPortalAdminAuditEvent({
         access,
-        action: "displayr_invitation_retry_requested",
-        title: "Displayr invitation retry",
+        action: resuming ? "displayr_invitation_recovery_requested" : "displayr_invitation_retry_requested",
+        title: resuming ? "Displayr invitation recovery" : "Displayr invitation retry",
         companyId,
         entityId: userId,
         metadata: { dashboardSlug },
       });
       return json({ ok: true });
     } catch {
-      return json({ error: "The invitation retry could not be requested. Refresh this viewer’s status." }, 503);
+      return json({ error: "Could not request invitation recovery. Refresh this viewer’s status." }, 503);
     }
   }
   if (

@@ -28,44 +28,31 @@ test("provisioning requires a private worker, current lease, eligibility and per
       viewer_key: "wrong",
     },
     calls: [],
-    updates: [],
-    beforeUpdate: null,
+    retryPermitResult: { data: true },
     db: {
       from(table) {
         assert.equal(table, "portal_displayr_provisioning");
         const filters = [];
-        let changes;
         const where = (predicate) => {
           filters.push(predicate);
           return q;
         };
         const q = {
-          update(values) {
-            changes = values;
-            return q;
-          },
           select: () => q,
           eq: (key, value) => where((row) => row[key] === value),
-          is: (key, value) => where((row) => row[key] === value),
-          not: (key, operator, value) =>
-            where((row) => operator === "is" && row[key] !== value),
           gt: (key, value) => where((row) => row[key] > value),
-          async maybeSingle() {
-            if (changes) f.beforeUpdate?.();
-            if (!f.row || !filters.every((match) => match(f.row)))
-              return { data: null };
-            if (changes) {
-              Object.assign(f.row, changes);
-              f.updates.push(changes);
-            }
-            return { data: { ...f.row } };
-          },
+          maybeSingle: async () => ({
+            data:
+              f.row && filters.every((match) => match(f.row)) ? f.row : null,
+          }),
         };
         return q;
       },
       rpc: async (name, args) => {
         f.calls.push({ name, args });
-        return { data: true };
+        return name === "portal_displayr_provisioning_permit_invite_retry"
+          ? f.retryPermitResult
+          : { data: true };
       },
     },
   });
@@ -181,7 +168,7 @@ test("provisioning requires a private worker, current lease, eligibility and per
     assert.equal((await call({ ...body, operation: "release" })).status, 200);
 
     await t.test(
-      "an invitation retry permit checks eligibility and leases and cannot be reused",
+      "an eligible worker with a current lease receives the invitation retry RPC result",
       async () => {
         const retry = {
           operation: "permit",
@@ -189,15 +176,19 @@ test("provisioning requires a private worker, current lease, eligibility and per
           userId: body.userId,
           leaseId: body.leaseId,
         };
-        Object.assign(f.row, {
-          stage: "invitation_pending",
-          reason: "invitation_retry_requested",
-          created_at: new Date().toISOString(),
-          invite_attempted_at: new Date().toISOString(),
-          activation_attempted_at: null,
-          displayr_user_id: null,
-        });
+        f.calls.length = 0;
+        f.row.stage = "invitation_pending";
+        f.row.reason = "invitation_retry_requested";
         assert.equal((await call(retry, {})).status, 401);
+        assert.equal(
+          (
+            await call(retry, {
+              Authorization: "Bearer " + "x".repeat(32),
+              Origin: "https://portal.example",
+            })
+          ).status,
+          401,
+        );
         assert.equal((await call(retry)).status, 409);
         f.eligible = true;
         assert.equal(
@@ -211,24 +202,31 @@ test("provisioning requires a private worker, current lease, eligibility and per
         );
 
         const liveLease = f.row.lease_until;
-        f.beforeUpdate = () => {
-          f.row.lease_until = "2000-01-01T00:00:00.000Z";
-        };
-        assert.deepEqual(await (await call(retry)).json(), { accepted: false });
+        f.row.lease_until = "2000-01-01T00:00:00.000Z";
+        assert.equal((await call(retry)).status, 409);
         f.row.lease_until = liveLease;
+        assert.deepEqual(f.calls, []);
 
-        f.beforeUpdate = () => {
-          f.row.reason = "invitation_retry_attempted";
-        };
-        assert.deepEqual(await (await call(retry)).json(), { accepted: false });
-        f.beforeUpdate = null;
-        f.row.reason = "invitation_retry_requested";
-        assert.deepEqual(f.updates, []);
-
-        assert.deepEqual(await (await call(retry)).json(), { accepted: true });
-        assert.equal(f.row.reason, "invitation_retry_attempted");
-        assert.deepEqual(await (await call(retry)).json(), { accepted: false });
-        assert.equal(f.updates.length, 1);
+        for (const [result, status, expected] of [
+          [{ data: false }, 200, { accepted: false }],
+          [{ data: true }, 200, { accepted: true }],
+          [
+            { error: { message: "private database details" } },
+            503,
+            { error: "Provisioning unavailable" },
+          ],
+        ]) {
+          f.retryPermitResult = result;
+          const response = await call(retry);
+          assert.equal(response.status, status);
+          assert.deepEqual(await response.json(), expected);
+          assert.deepEqual(f.calls.splice(0), [
+            {
+              name: "portal_displayr_provisioning_permit_invite_retry",
+              args: { p_user_id: retry.userId, p_lease_id: retry.leaseId },
+            },
+          ]);
+        }
       },
     );
   } finally {

@@ -11,6 +11,7 @@ type Viewer = {
     reason: string | null;
     invitationAttempted?: boolean;
     canRetryInvitation?: boolean;
+    canResumeInvitation?: boolean;
   } | null;
 };
 const onboardingLabels: Record<string, string> = {
@@ -156,21 +157,26 @@ export function DisplayrPermissionPanel({
     }
   }
 
-  async function retryInvitation(userId: string) {
+  async function requestInvitation(userId: string, resume: boolean) {
     setRetryingUserId(userId);
     setMessage("");
     try {
       const response = await fetch("/api/portal/admin/displayr/permissions", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "retry_invitation", userId, companyId, dashboardSlug }),
+        body: JSON.stringify({
+          action: resume ? "resume_expired_invitation" : "retry_invitation",
+          userId,
+          companyId,
+          dashboardSlug,
+        }),
       });
       const result = await response.json();
-      if (!response.ok) throw new Error(result.error || "Could not request the invitation retry.");
+      if (!response.ok) throw new Error(result.error || "Could not request Displayr invitation recovery.");
       setLoading(true);
       setRefresh((value) => value + 1);
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Could not request the invitation retry.");
+      setMessage(error instanceof Error ? error.message : "Could not request Displayr invitation recovery.");
     } finally {
       setRetryingUserId(null);
     }
@@ -339,14 +345,23 @@ export function DisplayrPermissionPanel({
                     : "The worker is still preparing the invitation."}
                 </p>
               )}
-              {viewer.provisioning?.canRetryInvitation && (
+              {viewer.provisioning?.canResumeInvitation && (
+                <p className="mt-1 text-slate-600">
+                  The worker checks the provisioning inbox and Displayr user list before sending another invitation.
+                </p>
+              )}
+              {(viewer.provisioning?.canRetryInvitation || viewer.provisioning?.canResumeInvitation) && (
                 <button
                   type="button"
                   disabled={retryingUserId !== null || saving}
-                  onClick={() => retryInvitation(viewer.userId)}
+                  onClick={() => requestInvitation(viewer.userId, viewer.provisioning?.canResumeInvitation === true)}
                   className="mt-2 rounded border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-800 hover:border-emerald-400 hover:text-emerald-700 disabled:opacity-50"
                 >
-                  {retryingUserId === viewer.userId ? "Requesting retry…" : "Retry invitation automatically"}
+                  {retryingUserId === viewer.userId
+                    ? "Requesting…"
+                    : viewer.provisioning?.canResumeInvitation
+                      ? "Resume Displayr setup"
+                      : "Retry invitation automatically"}
                 </button>
               )}
               {viewer.reason && (

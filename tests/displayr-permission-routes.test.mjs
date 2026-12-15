@@ -124,7 +124,14 @@ test("admin mapping changes require an actual admin session, same origin and res
       displayr_user_id: null,
       created_at: new Date().toISOString(),
     },
+    recoveryRequests: [],
+    recoveryAccepted: false,
     db: {
+      async rpc(name, args) {
+        assert.equal(name, "portal_displayr_resume_invitation");
+        fixture.recoveryRequests.push(args);
+        return { data: fixture.recoveryAccepted };
+      },
       from(table) {
         if (table === "portal_displayr_provisioning") {
           const filters = [];
@@ -319,6 +326,33 @@ test("admin mapping changes require an actual admin session, same origin and res
         });
       },
     );
+
+    await t.test("expired invitation recovery is scoped to the assigned viewer", async () => {
+      const resume = {
+        action: "resume_expired_invitation",
+        companyId: "b",
+        dashboardSlug: "report",
+        userId: "viewer",
+      };
+      fixture.access.isPreviewMode = true;
+      assert.equal((await call(resume)).status, 403);
+      fixture.access.isPreviewMode = false;
+      assert.equal((await call(resume, "https://attacker.example")).status, 403);
+      assert.equal((await call({ ...resume, dashboardSlug: "other" })).status, 409);
+      assert.equal((await call({ ...resume, userId: "other" })).status, 409);
+      assert.deepEqual(fixture.recoveryRequests, []);
+
+      assert.equal((await call(resume)).status, 409);
+      fixture.recoveryAccepted = true;
+      assert.equal((await call(resume)).status, 200);
+      assert.deepEqual(fixture.recoveryRequests, [
+        { p_user_id: "viewer" },
+        { p_user_id: "viewer" },
+      ]);
+      const audit = fixture.audits.find((event) => event.action === "displayr_invitation_recovery_requested");
+      assert.equal(audit.entityId, resume.userId);
+      assert.equal(audit.companyId, resume.companyId);
+    });
   } finally {
     delete globalThis.__permissionAdmin;
     await rm(dir, { recursive: true, force: true });
