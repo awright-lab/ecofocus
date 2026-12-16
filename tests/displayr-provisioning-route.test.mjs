@@ -343,6 +343,38 @@ test("provisioning requires a private worker, current lease, eligibility and per
         assert.equal(activation.job.inspectInvitationForm, false);
       },
     );
+    await t.test("automatic enrollment can inspect a delayed invitation without authorizing a retry", async (inspectionTest) => {
+      const logger = inspectionTest.mock.method(console, "info", () => {});
+      const claim = { operation: "claim", existingUserIds: [] };
+      Object.assign(f.row, {
+        stage: "invitation_pending",
+        reason: null,
+        invite_attempted_at: new Date().toISOString(),
+      });
+      assert.equal((await (await call(claim)).json()).job.inspectInvitationForm, false);
+      f.row.invite_attempted_at = new Date(Date.now() - 6 * 60_000).toISOString();
+      const { job } = await (await call(claim)).json();
+      assert.equal(job.inspectInvitationForm, true);
+      assert.equal(job.invitationRetryRequested, false);
+      assert.equal(job.invitationInspectionGroupId, undefined);
+
+      const inspection = {
+        operation: "invitation_inspection",
+        userId: body.userId,
+        leaseId: body.leaseId,
+        report: { stage: "directory", directoryStatus: "invited", email: "private@example.org" },
+      };
+      assert.equal((await call({ ...inspection, variant: "verified_group" })).status, 400);
+      assert.deepEqual(await (await call(inspection)).json(), { accepted: true });
+      assert.deepEqual(logger.mock.calls.map((entry) => entry.arguments), [[
+        "[displayr-provisioning] invitation delivery inspection", { mailbox: "no_candidate", directory: "invited" },
+      ]]);
+      assert.equal(f.row.reason, null);
+      f.workspaceUserIds.delete(body.userId);
+      assert.equal((await call(inspection)).status, 409);
+      f.workspaceUserIds.add(body.userId);
+      f.row.stage = "activation_pending";
+    });
     await t.test("invitation inspection logs only allowlisted data for the active trace lease", async (inspectionTest) => {
       const logger = inspectionTest.mock.method(console, "info", () => {});
       const approved = {

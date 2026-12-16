@@ -100,6 +100,15 @@ function sanitizeInvitationInspection(report: unknown) {
   return safe;
 }
 
+function shouldInspectInvitationDelivery(row: {
+  stage: string;
+  reason: string | null;
+  invite_attempted_at: string | null;
+}) {
+  return row.stage === "invitation_pending" && row.reason === null &&
+    row.invite_attempted_at !== null && Date.now() - Date.parse(row.invite_attempted_at) >= 5 * 60_000;
+}
+
 export async function POST(req: NextRequest) {
   const secret = process.env.DISPLAYR_PERMISSION_SYNC_SECRET || "",
     actual = Buffer.from(req.headers.get("authorization") || ""),
@@ -175,14 +184,16 @@ export async function POST(req: NextRequest) {
             .eq("lease_id", claim.data)
             .single();
           if (readError || !row) throw Error();
-          const inspectInvitationForm = row.stage === "invitation_pending" &&
+          const inspectTracedInvitation = row.stage === "invitation_pending" &&
             row.reason === "invitation_trace_attempted";
+          const inspectInvitationForm = inspectTracedInvitation ||
+            (workspaceUserIds.has(user.id) && shouldInspectInvitationDelivery(row));
           const repair = parseInvitationRepair(row.reason);
           const requestedRepair = repair?.stage === "requested" && invitationRepairWindowOpen(row) ? repair : null;
-          const inspectionPlan = inspectInvitationForm || requestedRepair
+          const inspectionPlan = inspectTracedInvitation || requestedRepair
             ? await getDisplayrPermissionPlan(user.id).catch(() => null)
             : null;
-          const invitationInspectionGroupId = inspectInvitationForm && inspectionPlan && !inspectionPlan.blocked &&
+          const invitationInspectionGroupId = inspectTracedInvitation && inspectionPlan && !inspectionPlan.blocked &&
             inspectionPlan.groupIds.length === 1 ? inspectionPlan.groupIds[0] : null;
           const invitationRepair = requestedRepair && inspectionPlan && matchesInvitationRepair(inspectionPlan, requestedRepair)
             ? { groupId: requestedRepair.groupId, revision: requestedRepair.revision }
@@ -247,15 +258,23 @@ export async function POST(req: NextRequest) {
     if (!(await provisioningEligible(body.userId)))
       return json({ error: "Eligibility changed" }, 409);
     if (body.operation === "invitation_inspection") {
-      if (
-        row.stage !== "invitation_pending" ||
-        row.reason !== "invitation_trace_attempted"
-      ) return json({ error: "Inspection unavailable" }, 409);
+      const traced = row.stage === "invitation_pending" && row.reason === "invitation_trace_attempted";
+      const deliveryCheck = shouldInspectInvitationDelivery(row) &&
+        (await getDisplayrWorkspaceEnrollmentIds()).has(body.userId);
+      if (!traced && !deliveryCheck) return json({ error: "Inspection unavailable" }, 409);
       const report = sanitizeInvitationInspection(body.report);
       if (!report) return json({ error: "Invalid inspection report" }, 400);
       const variant = body.variant;
       if (variant !== undefined && !["empty_group", "verified_group"].includes(variant)) {
         return json({ error: "Invalid inspection variant" }, 400);
+      }
+      if (!traced) {
+        if (variant !== undefined) return json({ error: "Invalid inspection variant" }, 400);
+        console.info("[displayr-provisioning] invitation delivery inspection", {
+          mailbox: "no_candidate",
+          directory: report.directoryStatus ?? "unknown",
+        });
+        return json({ accepted: true });
       }
       console.info("[displayr-provisioning] invitation form inspection " +
         JSON.stringify(variant ? { ...report, variant } : report));
