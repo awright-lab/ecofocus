@@ -15,7 +15,8 @@ function summarizeGroupSubmission(value: unknown) {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
   const input = value as Record<string, unknown>;
   const summary: Record<string, boolean | number | string> = {};
-  for (const key of ["saveDisabled", "clickFailed", "responseTimedOut", "exactPostObserved", "otherEditPostBlocked", "bootstrapBlocked"]) {
+  for (const key of ["saveDisabled", "clickFailed", "responseTimedOut", "exactPostObserved",
+    "otherEditPostBlocked", "bootstrapBlocked", "knownAjaxForm", "ajaxInitialized"]) {
     if (typeof input[key] === "boolean") summary[key] = input[key];
   }
   for (const key of ["transport", "blockedTransport"]) {
