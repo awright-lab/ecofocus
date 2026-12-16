@@ -1,6 +1,29 @@
 import { createHash } from "node:crypto";
 export const viewerKey = (email) =>
   createHash("sha256").update(email.trim().toLowerCase()).digest("hex");
+
+function sanitizeSubmissionDiagnostic(input) {
+  if (typeof input?.exactPostObserved !== "boolean" || typeof input.otherEditPostBlocked !== "boolean" ||
+      typeof input.bootstrapBlocked !== "boolean") return null;
+
+  const diagnostic = {
+    exactPostObserved: input.exactPostObserved,
+    otherEditPostBlocked: input.otherEditPostBlocked,
+    bootstrapBlocked: input.bootstrapBlocked,
+  };
+  for (const key of ["saveDisabled", "clickFailed", "responseTimedOut"]) {
+    if (typeof input[key] === "boolean") diagnostic[key] = input[key];
+  }
+  for (const key of ["transport", "blockedTransport"]) {
+    if (["document", "xhr", "fetch", "other"].includes(input[key])) diagnostic[key] = input[key];
+  }
+  if ([0, 1, 2].includes(input.saveCount)) diagnostic.saveCount = input.saveCount;
+  if (Number.isInteger(input.responseStatus) && input.responseStatus >= 100 && input.responseStatus <= 599) {
+    diagnostic.responseStatus = input.responseStatus;
+  }
+  return diagnostic;
+}
+
 // Reconcile one leased identity at a time. No secret or raw upstream error is logged.
 export async function synchronizePermissions(
   job,
@@ -29,6 +52,9 @@ export async function synchronizePermissions(
       ? { verified: false, reason: "mapping_required" }
       : { verified: true };
   } catch (error) {
+    const submissionDiagnostic = error?.permissionStage === "group_submission"
+      ? sanitizeSubmissionDiagnostic(error.submissionDiagnostic)
+      : null;
     const stages = [
       "administrator_login",
       "browser_setup",
@@ -45,6 +71,7 @@ export async function synchronizePermissions(
       ...(stages.includes(error?.permissionStage)
         ? { stage: error.permissionStage }
         : {}),
+      ...(submissionDiagnostic ? { submissionDiagnostic } : {}),
     };
   }
 }

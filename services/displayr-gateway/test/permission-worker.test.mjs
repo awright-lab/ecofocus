@@ -103,6 +103,34 @@ test("failure diagnostics expose only known stages, never raw errors", async () 
   }
 });
 
+test("worker completion forwards only the bounded submission diagnostic fields", async () => {
+  const viewers = new Map([["u", { email: "viewer@example.org", password: "private" }]]);
+  const diagnostic = {
+    exactPostObserved: true,
+    otherEditPostBlocked: false,
+    bootstrapBlocked: true,
+    saveCount: 1,
+    saveDisabled: false,
+    transport: "xhr",
+    responseStatus: 400,
+  };
+  const result = await synchronizePermissions({ userId: "u", groupIds: [] }, {
+    viewers,
+    updateGroups: async () => {
+      const error = new Error("private exception");
+      error.permissionStage = "group_submission";
+      error.submissionDiagnostic = { ...diagnostic, blockedTransport: "private URL", raw: "private response" };
+      throw error;
+    },
+  });
+  assert.deepEqual(result, {
+    verified: false,
+    reason: "group_update_failed",
+    stage: "group_submission",
+    submissionDiagnostic: diagnostic,
+  });
+});
+
 test("explicit identity mapping reaches updater without replacing email verification", async () => {
   let actual;
   const result = await synchronizePermissions(

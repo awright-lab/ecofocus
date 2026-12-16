@@ -14,12 +14,12 @@ async function fixture(options = {}) {
       const createContext = browser.newContext.bind(browser);
       browser.newContext = async (opts) => {
         const context = await createContext(opts);
-        if (options.disabledSave) {
+        if (options.disabledSave || options.otherEditPost) {
           const newPage = context.newPage.bind(context);
           context.newPage = async () => {
             const page = await newPage();
             const waitForResponse = page.waitForResponse.bind(page);
-            page.waitForResponse = (predicate) => waitForResponse(predicate, { timeout: 150 });
+            page.waitForResponse = (predicate) => waitForResponse(predicate, { timeout: options.otherEditPost ? 1000 : 150 });
             return page;
           };
         }
@@ -45,6 +45,7 @@ async function fixture(options = {}) {
                   const body = new URLSearchParams(request.postData());
                   assert.equal(body.get("csrf"), "fixture-csrf");
                   assert.equal(body.get("txtEmail"), "viewer@example.org");
+                  if (options.postStatus) return route.fulfill({ status: options.postStatus });
                   if (!options.ignoreWrite)
                     selected = body.getAll("cboGroupMembership");
                   return route.fulfill({
@@ -52,9 +53,18 @@ async function fixture(options = {}) {
                     headers: { location: "/User?company_id=984256&user_id=9" },
                   });
                 }
+                const otherEditPost = options.otherEditPost ? `<script>
+                  fetch('/User/CurrentUserInfo?company_id=984256', { method: 'POST' }).catch(() => {});
+                  document.querySelector('form').addEventListener('submit', (event) => {
+                    event.preventDefault();
+                    const request = new XMLHttpRequest();
+                    request.open('POST', '/User/AjaxUpdateUser');
+                    request.send();
+                  });
+                </script>` : "";
                 return route.fulfill({
                   contentType: "text/html",
-                  body: `<form method="POST" action="${options.action || "/User/AjaxEditUser"}"><input id="txtEmail" name="txtEmail" value="${options.wrongEmail ? "other@example.org" : "viewer@example.org"}"><input id="txtCompanyID" name="company_id" type="hidden" value="984256"><input name="csrf" type="hidden" value="fixture-csrf"><select id="cboGroupMembershipSelect" name="cboGroupMembership" multiple>${["7", "8", "2886364"].map((id) => `<option value="${id}" ${selected.includes(id) ? "selected" : ""}>${id === "2886364" ? "Administrators" : id}</option>`).join("")}</select><button${options.disabledSave ? " disabled" : ""}>Save</button></form>`,
+                  body: `<form method="POST" action="${options.action || "/User/AjaxEditUser"}"><input id="txtEmail" name="txtEmail" value="${options.wrongEmail ? "other@example.org" : "viewer@example.org"}"><input id="txtCompanyID" name="company_id" type="hidden" value="984256"><input name="csrf" type="hidden" value="fixture-csrf"><select id="cboGroupMembershipSelect" name="cboGroupMembership" multiple>${["7", "8", "2886364"].map((id) => `<option value="${id}" ${selected.includes(id) ? "selected" : ""}>${id === "2886364" ? "Administrators" : id}</option>`).join("")}</select><button${options.disabledSave ? " disabled" : ""}>Save</button></form>${otherEditPost}`,
                 });
               },
             };
@@ -126,10 +136,46 @@ test("a disabled Save reports the response timeout without an unhandled rejectio
   const f = await fixture({ disabledSave: true });
   await assert.rejects(
     f.update({ email: "viewer@example.org", groupIds: ["8"] }),
-    { permissionStage: "group_submission" },
+    (error) => {
+      assert.equal(error.permissionStage, "group_submission");
+      assert.equal(error.submissionDiagnostic.saveCount, 1);
+      assert.equal(error.submissionDiagnostic.saveDisabled, true);
+      assert.equal(error.submissionDiagnostic.exactPostObserved, false);
+      assert.equal(error.submissionDiagnostic.responseTimedOut, true);
+      return true;
+    },
   );
   assert.equal(f.writes, 0);
   assert.equal(f.closed, true);
+});
+
+test("submission diagnostics distinguish a blocked XHR and bootstrap from an admitted native POST", async () => {
+  const blocked = await fixture({ otherEditPost: true });
+  await assert.rejects(blocked.update({ email: "viewer@example.org", groupIds: ["8"] }), (error) => {
+    assert.equal(error.permissionStage, "group_submission");
+    assert.deepEqual(error.submissionDiagnostic, {
+      exactPostObserved: false,
+      otherEditPostBlocked: true,
+      bootstrapBlocked: true,
+      blockedTransport: "xhr",
+      saveCount: 1,
+      saveDisabled: false,
+      clickFailed: false,
+      responseTimedOut: true,
+    });
+    return true;
+  });
+  assert.equal(blocked.writes, 0);
+
+  const rejected = await fixture({ postStatus: 400 });
+  await assert.rejects(rejected.update({ email: "viewer@example.org", groupIds: ["8"] }), (error) => {
+    assert.equal(error.permissionStage, "group_submission");
+    assert.equal(error.submissionDiagnostic.exactPostObserved, true);
+    assert.equal(error.submissionDiagnostic.transport, "document");
+    assert.equal(error.submissionDiagnostic.responseStatus, 400);
+    return true;
+  });
+  assert.equal(rejected.writes, 1);
 });
 
 test("explicit viewer ID bypasses account lookup but still rejects a different identity", async () => {
