@@ -129,6 +129,7 @@ export default async function PortalDashboardDetailPage({
             <DashboardUsageTracker
               dashboardId={dashboard.id}
               dashboardName={dashboard.name}
+              workspaceCompanyId={access.company.id}
               enabled={embedState.isConfigured && !isSupportAdmin && !access.isPreviewMode}
             />
             <DisplayrEmbedFrame

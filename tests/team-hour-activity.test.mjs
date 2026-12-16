@@ -27,15 +27,15 @@ const bundle = await build({
 const moduleUrl = `data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].contents).toString("base64")}`;
 const { canViewTeamHourActivity, getTeamMemberHourActivity } = await import(moduleUrl);
 
-test("Team hour activity checks workspace-specific admin access and pages scoped dashboard minutes", async (t) => {
+test("Team hour activity checks workspace-specific admin access and pages scoped dashboard sessions", async (t) => {
   const requests = [];
   let rows = [];
   let fail = false;
   globalThis.teamHourActivityFixture = createClient("https://fixture.example", "fixture-key", {
     auth: { autoRefreshToken: false, persistSession: false },
     global: {
-      fetch: async (url) => {
-        requests.push(new URL(url));
+      fetch: async (url, init) => {
+        requests.push({ url: new URL(url), body: init?.body ? JSON.parse(init.body) : null });
         return fail ? Response.json({ message: "fixture failure" }, { status: 403 }) : Response.json(rows);
       },
     },
@@ -50,7 +50,7 @@ test("Team hour activity checks workspace-specific admin access and pages scoped
   assert.equal(requests.length, 0);
 
   assert.equal(await canViewTeamHourActivity(admin, "legacy-assignment"), false);
-  const membershipRequest = requests.pop();
+  const membershipRequest = requests.pop().url;
   assert.equal(membershipRequest.pathname, "/rest/v1/portal_workspace_memberships");
   assert.deepEqual(Object.fromEntries(membershipRequest.searchParams), {
     select: "id",
@@ -67,33 +67,30 @@ test("Team hour activity checks workspace-specific admin access and pages scoped
   requests.length = 0;
 
   const workspaceId = 'company.ex"am\\ple';
-  const workspaceFilter = String.raw`workspace_company_id.eq."company.ex\"am\\ple",and(workspace_company_id.is.null,company_id.eq."company.ex\"am\\ple")`;
-  const recordedAt = "2026-12-16T23:56:18.123456+00:00";
+  const startedAt = "2026-12-16T23:24:18.123456+00:00";
+  const endedAt = "2026-12-16T23:56:18.123456+00:00";
   rows = Array.from({ length: 26 }, (_, index) => ({
     id: `4ff34491-e094-497a-b30f-${String(26 - index).padStart(12, "0")}`,
-    event_at: recordedAt,
+    started_at: startedAt,
+    ended_at: endedAt,
     dashboard_name: "Private dashboard",
-    minutes_tracked: 1,
+    minutes_tracked: 32,
     notes: "internal details",
   }));
 
   const first = await getTeamMemberHourActivity(workspaceId, "member-id");
   assert.equal(first.entries.length, 25);
-  assert.deepEqual(first.entries[0], { id: rows[0].id, dashboardName: "Private dashboard", recordedAt, minutesTracked: 1 });
+  assert.deepEqual(first.entries[0], { id: rows[0].id, dashboardName: "Private dashboard", startedAt, endedAt, minutesTracked: 32 });
   assert.equal(first.hasCursor, false);
   assert.ok(first.nextCursor);
   assert.equal(requests.length, 1);
   const usageRequest = requests.pop();
-  assert.equal(usageRequest.pathname, "/rest/v1/portal_usage_logs");
-  assert.deepEqual(Object.fromEntries(usageRequest.searchParams), {
-    select: "id,dashboard_name,event_at,minutes_tracked",
-    user_id: "eq.member-id",
-    event_type: "eq.viewer_session",
-    source: "eq.portal_runtime",
-    minutes_tracked: "gt.0",
-    or: `(${workspaceFilter})`,
-    order: "event_at.desc,id.desc",
-    limit: "26",
+  assert.equal(usageRequest.url.pathname, "/rest/v1/rpc/portal_team_hour_sessions");
+  assert.deepEqual(usageRequest.body, {
+    p_workspace_company_id: workspaceId,
+    p_user_id: "member-id",
+    p_before_ended_at: null,
+    p_before_id: null,
   });
 
   const boundaryId = rows[24].id;
@@ -102,12 +99,18 @@ test("Team hour activity checks workspace-specific admin access and pages scoped
   assert.equal(second.entries.length, 1);
   assert.equal(second.nextCursor, null);
   assert.equal(second.hasCursor, true);
-  assert.equal(requests.pop().searchParams.get("or"),
-    `(and(or(${workspaceFilter}),or(event_at.lt."${recordedAt}",and(event_at.eq."${recordedAt}",id.lt."${boundaryId}"))))`);
+  assert.deepEqual(requests.pop().body, {
+    p_workspace_company_id: workspaceId,
+    p_user_id: "member-id",
+    p_before_ended_at: endedAt,
+    p_before_id: boundaryId,
+  });
 
-  const invalidCursor = Buffer.from(JSON.stringify(["2026-02-30T00:00:00Z", boundaryId]), "utf8").toString("base64url");
-  assert.equal((await getTeamMemberHourActivity(workspaceId, "member-id", invalidCursor)).hasCursor, false);
-  assert.equal(requests.pop().searchParams.get("or"), `(${workspaceFilter})`);
+  for (const value of [["session", "2026-02-30T00:00:00Z", boundaryId], [endedAt, boundaryId]]) {
+    const invalidCursor = Buffer.from(JSON.stringify(value), "utf8").toString("base64url");
+    assert.equal((await getTeamMemberHourActivity(workspaceId, "member-id", invalidCursor)).hasCursor, false);
+    assert.equal(requests.pop().body.p_before_ended_at, null);
+  }
 
   fail = true;
   assert.equal(await getTeamMemberHourActivity(workspaceId, "member-id"), null);

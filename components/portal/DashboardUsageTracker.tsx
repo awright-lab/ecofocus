@@ -1,18 +1,29 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 
 export function DashboardUsageTracker({
   dashboardId,
   dashboardName,
+  workspaceCompanyId,
   enabled,
 }: {
   dashboardId: string;
   dashboardName: string;
+  workspaceCompanyId: string;
   enabled: boolean;
 }) {
+  const dashboardVisit = useRef<{ dashboardId: string; workspaceCompanyId: string; id?: string } | null>(null);
+
   useEffect(() => {
     if (!enabled) return;
+
+    let visit = dashboardVisit.current;
+    if (!visit || visit.dashboardId !== dashboardId || visit.workspaceCompanyId !== workspaceCompanyId) {
+      visit = { dashboardId, workspaceCompanyId, id: globalThis.crypto?.randomUUID?.() };
+      dashboardVisit.current = visit;
+    }
+    const dashboardSessionId = visit.id;
 
     const startedAt = Date.now();
     let lastFlushedAt = startedAt;
@@ -24,6 +35,8 @@ export function DashboardUsageTracker({
       const body = JSON.stringify({
         dashboardId,
         dashboardName,
+        workspaceCompanyId,
+        dashboardSessionId,
         eventType: "viewer_session",
         minutesTracked,
         notes,
@@ -32,8 +45,7 @@ export function DashboardUsageTracker({
       try {
         if (typeof navigator !== "undefined" && typeof navigator.sendBeacon === "function") {
           const blob = new Blob([body], { type: "application/json" });
-          navigator.sendBeacon("/api/portal/usage", blob);
-          return;
+          if (navigator.sendBeacon("/api/portal/usage", blob)) return;
         }
       } catch {
         // Fall through to fetch if sendBeacon is unavailable or fails.
@@ -93,7 +105,7 @@ export function DashboardUsageTracker({
       document.removeEventListener("visibilitychange", handleVisibilityChange);
       flushUsage(true);
     };
-  }, [dashboardId, dashboardName, enabled]);
+  }, [dashboardId, dashboardName, workspaceCompanyId, enabled]);
 
   return null;
 }

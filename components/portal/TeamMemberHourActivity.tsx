@@ -1,7 +1,7 @@
 import Link from "next/link";
 import type { getTeamMemberHourActivity } from "@/lib/portal/team-hour-activity";
 
-const recordedTime = new Intl.DateTimeFormat("en-US", {
+const sessionDateTime = new Intl.DateTimeFormat("en-US", {
   dateStyle: "medium",
   timeStyle: "short",
   timeZone: "UTC",
@@ -51,14 +51,14 @@ export function TeamMemberHourActivity({
         <p className="mt-3 text-sm text-slate-600">Hour activity couldn’t be loaded. Try again shortly.</p>
       ) : activity.entries.length === 0 ? (
         <p className="mt-3 text-sm text-slate-600">
-          {activity.hasCursor ? "No older entries were found." : "No dashboard time has been recorded in this workspace."}
+          {activity.hasCursor ? "No older sessions were found." : "No dashboard time has been recorded in this workspace."}
         </p>
       ) : (
         <div className="mt-4 overflow-x-auto rounded border border-slate-200 bg-white">
           <table className="w-full text-left text-sm">
             <thead className="border-b border-slate-200 text-xs font-semibold text-slate-600">
               <tr>
-                <th scope="col" className="px-3 py-2.5">Recorded (UTC)</th>
+                <th scope="col" className="px-3 py-2.5">Session (UTC)</th>
                 <th scope="col" className="px-3 py-2.5">Dashboard</th>
                 <th scope="col" className="px-3 py-2.5 text-right">Tracked time</th>
               </tr>
@@ -67,7 +67,10 @@ export function TeamMemberHourActivity({
               {activity.entries.map((entry) => (
                 <tr key={entry.id}>
                   <td className="px-3 py-2.5 text-slate-600">
-                    <time dateTime={entry.recordedAt}>{recordedTime.format(new Date(entry.recordedAt))}</time>
+                    <time dateTime={entry.startedAt}>{sessionDateTime.format(new Date(entry.startedAt))}</time>
+                    <span className="block text-xs">
+                      Through <time dateTime={entry.endedAt}>{sessionDateTime.format(new Date(entry.endedAt))}</time>
+                    </span>
                   </td>
                   <td className="px-3 py-2.5 font-medium text-slate-900">{entry.dashboardName}</td>
                   <td className="whitespace-nowrap px-3 py-2.5 text-right font-medium tabular-nums text-slate-900">
@@ -83,7 +86,7 @@ export function TeamMemberHourActivity({
         <nav aria-label="Hour activity history" className="mt-4 flex flex-wrap gap-3 text-sm font-semibold text-emerald-800">
           {activity.hasCursor ? (
             <Link href={teamHourActivityHref(memberId)} prefetch={false} className="hover:underline">
-              Latest entries
+              Latest sessions
             </Link>
           ) : null}
           {activity.nextCursor ? (
@@ -92,7 +95,7 @@ export function TeamMemberHourActivity({
               prefetch={false}
               className="hover:underline"
             >
-              Older entries
+              Older sessions
             </Link>
           ) : null}
         </nav>

@@ -14,10 +14,13 @@ const NOINDEX_HEADERS = {
   "X-Robots-Tag": "noindex, nofollow, noarchive, nosnippet",
 };
 const USAGE_WARNING_THRESHOLD = 85;
+const DASHBOARD_SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 type UsageBody = {
   dashboardId?: string;
   dashboardName?: string;
+  workspaceCompanyId?: string;
+  dashboardSessionId?: string;
   eventType?: PortalUsageLogEvent;
   minutesTracked?: number;
   notes?: string;
@@ -39,6 +42,7 @@ export async function POST(req: NextRequest) {
   let body: UsageBody;
   try {
     body = (await req.json()) as UsageBody;
+    if (!body || typeof body !== "object" || Array.isArray(body)) return asJson({ error: "Invalid body" }, 400);
   } catch {
     return asJson({ error: "Invalid body" }, 400);
   }
@@ -49,6 +53,15 @@ export async function POST(req: NextRequest) {
 
   if (!dashboardId || !eventType) {
     return asJson({ error: "dashboardId and eventType are required." }, 400);
+  }
+
+  const { dashboardSessionId, workspaceCompanyId } = body;
+  if (dashboardSessionId !== undefined && (eventType !== "viewer_session" ||
+      typeof dashboardSessionId !== "string" || !DASHBOARD_SESSION_ID.test(dashboardSessionId))) {
+    return asJson({ error: "Invalid dashboard session ID." }, 400);
+  }
+  if ((dashboardSessionId !== undefined || workspaceCompanyId !== undefined) && workspaceCompanyId !== access.company.id) {
+    return asJson({ error: "Dashboard usage does not match the active workspace." }, 403);
   }
 
   const allowedDashboard = (await getPortalDashboardsForUser(access.effectiveUser, access.company.id)).find((dashboard) => dashboard.id === dashboardId);
@@ -69,6 +82,7 @@ export async function POST(req: NextRequest) {
     minutes_tracked: Number.isFinite(minutesTracked) ? minutesTracked : 0,
     source: "portal_runtime",
     notes: typeof body.notes === "string" ? body.notes : null,
+    ...(dashboardSessionId !== undefined ? { metadata: { dashboardSessionId: dashboardSessionId.toLowerCase() } } : {}),
   };
 
   try {

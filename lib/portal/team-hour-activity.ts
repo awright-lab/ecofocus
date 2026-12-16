@@ -6,31 +6,27 @@ const PAGE_SIZE = 25;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const TIMESTAMP = /^((?!0000)\d{4}-\d{2}-\d{2})T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{1,6})?(?:Z|[+-](?:0\d|1[0-5]):[0-5]\d)$/;
 
-function readCursor(cursor?: string): [recordedAt: string, id: string] | null {
+function readCursor(cursor?: string): [endedAt: string, id: string] | null {
   if (!cursor || !/^[A-Za-z0-9_-]{1,150}$/.test(cursor)) return null;
 
   try {
     const value: unknown = JSON.parse(Buffer.from(cursor, "base64url").toString("utf8"));
-    if (!Array.isArray(value) || value.length !== 2) return null;
+    if (!Array.isArray(value) || value.length !== 3 || value[0] !== "session") return null;
 
-    const [recordedAt, id] = value;
-    if (typeof recordedAt !== "string" || typeof id !== "string" || !UUID.test(id)) return null;
+    const [, endedAt, id] = value;
+    if (typeof endedAt !== "string" || typeof id !== "string" || !UUID.test(id)) return null;
 
-    const calendarDate = TIMESTAMP.exec(recordedAt)?.[1];
+    const calendarDate = TIMESTAMP.exec(endedAt)?.[1];
     if (!calendarDate) return null;
 
     const day = new Date(`${calendarDate}T00:00:00Z`);
     if (!Number.isFinite(day.getTime()) || !day.toISOString().startsWith(calendarDate)) return null;
 
     // Keep PostgreSQL's original precision for the keyset comparison.
-    return [recordedAt, id];
+    return [endedAt, id];
   } catch {
     return null;
   }
-}
-
-function quoteFilterValue(value: string) {
-  return `"${value.replaceAll("\\", "\\\\").replaceAll('"', '\\"')}"`;
 }
 
 export async function canViewTeamHourActivity(user: PortalUser, workspaceCompanyId: string) {
@@ -57,41 +53,27 @@ export async function canViewTeamHourActivity(user: PortalUser, workspaceCompany
 
 export async function getTeamMemberHourActivity(workspaceCompanyId: string, memberId: string, cursor?: string) {
   const before = readCursor(cursor);
-  const workspaceId = quoteFilterValue(workspaceCompanyId);
-  const workspace = `workspace_company_id.eq.${workspaceId},and(workspace_company_id.is.null,company_id.eq.${workspaceId})`;
-  let scopedFilter = workspace;
-
-  if (before) {
-    const recordedAt = quoteFilterValue(before[0]);
-    const id = quoteFilterValue(before[1]);
-    const earlier = `event_at.lt.${recordedAt},and(event_at.eq.${recordedAt},id.lt.${id})`;
-    scopedFilter = `and(or(${workspace}),or(${earlier}))`;
-  }
 
   try {
-    const { data, error } = await getServiceSupabase()
-      .from("portal_usage_logs")
-      .select("id,dashboard_name,event_at,minutes_tracked")
-      .eq("user_id", memberId)
-      .eq("event_type", "viewer_session")
-      .eq("source", "portal_runtime")
-      .gt("minutes_tracked", 0)
-      .or(scopedFilter)
-      .order("event_at", { ascending: false })
-      .order("id", { ascending: false })
-      .limit(PAGE_SIZE + 1);
+    const { data, error } = await getServiceSupabase().rpc("portal_team_hour_sessions", {
+      p_workspace_company_id: workspaceCompanyId,
+      p_user_id: memberId,
+      p_before_ended_at: before?.[0] ?? null,
+      p_before_id: before?.[1] ?? null,
+    });
 
-    if (error || !data) return null;
+    if (error || !Array.isArray(data)) return null;
 
     const entries = data.slice(0, PAGE_SIZE).map((row) => ({
       id: String(row.id),
       dashboardName: String(row.dashboard_name),
-      recordedAt: String(row.event_at),
+      startedAt: String(row.started_at),
+      endedAt: String(row.ended_at),
       minutesTracked: Number(row.minutes_tracked),
     }));
     const last = entries.at(-1);
     const nextCursor = data.length > PAGE_SIZE && last
-      ? Buffer.from(JSON.stringify([last.recordedAt, last.id]), "utf8").toString("base64url")
+      ? Buffer.from(JSON.stringify(["session", last.endedAt, last.id]), "utf8").toString("base64url")
       : null;
 
     return { entries, nextCursor, hasCursor: Boolean(before) };
