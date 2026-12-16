@@ -1,3 +1,15 @@
+export function waitForAdministerUserAjax(page) {
+  return page.waitForFunction(() => {
+    const form = document.querySelector("#administer-user-form");
+    if (!(form instanceof HTMLFormElement) || form !== document.querySelector("#txtEmail")?.form) return false;
+    const events = window.jQuery?._data?.(form, "events");
+    const bound = (type) => events?.[type]?.some((event) =>
+      typeof event.handler === "function" && event.namespace?.split(".").includes("form-plugin"),
+    );
+    return Boolean(bound("submit") && bound("click"));
+  }, undefined, { timeout: 12000 });
+}
+
 /** Prepare the observed Displayr form. This function never submits it. */
 export async function prepareDisplayrInvitation(
   page,

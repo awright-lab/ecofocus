@@ -1,5 +1,5 @@
 import { companyDirectoryUrl, inspectCompanyDirectory } from "./account-directory.mjs";
-import { prepareDisplayrInvitation } from "./invitation-form.mjs";
+import { prepareDisplayrInvitation, waitForAdministerUserAjax } from "./invitation-form.mjs";
 const origin = "https://app.displayr.com";
 const isInvitationRequest = (request) =>
   request.method() === "POST" && request.url() === origin + "/User/AjaxNewUser";
@@ -267,18 +267,6 @@ export function createProvisioningBrowser({
     await page.locator("#btnSave").waitFor({ state: "visible" });
   }
 
-  function waitForInvitationAjax(page) {
-    return page.waitForFunction(() => {
-      const form = document.querySelector("#administer-user-form");
-      if (!(form instanceof HTMLFormElement) || form !== document.querySelector("#txtEmail")?.form) return false;
-      const events = window.jQuery?._data?.(form, "events");
-      const bound = (type) => events?.[type]?.some((event) =>
-        typeof event.handler === "function" && event.namespace?.split(".").includes("form-plugin"),
-      );
-      return Boolean(bound("submit") && bound("click"));
-    }, undefined, { timeout: 12000 });
-  }
-
   function prepareInvitation(page, { email, fullName }, groups = []) {
     return prepareDisplayrInvitation(page, {
       companyId,
@@ -324,7 +312,7 @@ export function createProvisioningBrowser({
           await openInvitationForm(page);
           report.stage = "form_hydration";
           report.ajaxReady = false;
-          await waitForInvitationAjax(page);
+          await waitForAdministerUserAjax(page);
           report.ajaxReady = true;
           const select = page.locator("#cboGroupMembershipSelect");
           await select.waitFor({ state: "attached" });
@@ -403,7 +391,7 @@ export function createProvisioningBrowser({
         if (account.status !== "absent")
           throw Error("Existing or unknown identity");
         await openInvitationForm(page);
-        await waitForInvitationAjax(page);
+        await waitForAdministerUserAjax(page);
         const groups = await selectedInvitationGroups(page.locator("#cboGroupMembershipSelect"), approvedGroupId);
         seal();
         await prepareInvitation(page, { email, fullName }, groups);

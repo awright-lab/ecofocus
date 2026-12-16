@@ -1,4 +1,5 @@
-import { inspectCompanyDirectory } from "./account-directory.mjs";
+import { companyDirectoryUrl, inspectCompanyDirectory } from "./account-directory.mjs";
+import { waitForAdministerUserAjax } from "./invitation-form.mjs";
 const origin = "https://app.displayr.com";
 const privileged = new Set(["2886362", "2886363", "2886364"]);
 
@@ -6,6 +7,12 @@ function requestTransport(request) {
   if (request.isNavigationRequest()) return "document";
   const type = request.resourceType();
   return type === "xhr" || type === "fetch" ? type : "other";
+}
+
+function canonicalUrl(value) {
+  const url = new URL(value);
+  url.searchParams.sort();
+  return url.href;
 }
 // Uses the account's actual edit form, not an invented administration API.
 // A changed form or ambiguous identity stops the job before submission.
@@ -41,6 +48,7 @@ export async function readViewerGroupForm(page, { companyId, email }) {
         return null;
       return {
         action: action.href,
+        ajaxForm: form.id === "administer-user-form",
         selected: [...groups.selectedOptions].map((o) => o.value),
         options: [...groups.options]
           .filter((o) => !o.disabled)
@@ -53,6 +61,7 @@ export async function readViewerGroupForm(page, { companyId, email }) {
 export function createGroupUpdater({
   chromium,
   authenticateAdmin,
+  withCompanySession,
   companyId,
   executablePath,
 }) {
@@ -79,37 +88,69 @@ export function createGroupUpdater({
       otherEditPostBlocked: false,
       bootstrapBlocked: false,
     };
-    try {
-      const cookies = await authenticateAdmin();
-      stage = "browser_setup";
-      browser = await chromium.launch({
-        headless: true,
-        ...(executablePath ? { executablePath } : {}),
-      });
-      const context = await browser.newContext({ serviceWorkers: "block" });
-      await context.addCookies(
-        cookies.map((cookie) => ({
-          ...cookie,
-          expires: cookie.expires ? cookie.expires / 1000 : -1,
-        })),
-      );
+    const synchronize = async (page, context, attached) => {
       let permittedPost = null,
         submitted = false;
-      await context.route("**/*", (route) => {
+      let requireAjax = false;
+      let expectedEditUrl;
+      let pendingEditNavigation = false;
+      let bootstrapDocument = null;
+      const bootstrapUrl = `${origin}/User/CurrentUserInfo?company_id=${companyId}`;
+      const isEditUrl = (value) => expectedEditUrl !== undefined && canonicalUrl(value) === expectedEditUrl;
+      const isMainFrame = (request) => {
+        try {
+          return request.frame() === page.mainFrame();
+        } catch {
+          return false;
+        }
+      };
+      if (attached) {
+        page.on("framenavigated", (frame) => {
+          if (frame !== page.mainFrame()) return;
+          bootstrapDocument = pendingEditNavigation && isEditUrl(frame.url()) ? { used: false } : null;
+          pendingEditNavigation = false;
+        });
+        await context.routeWebSocket("**/*", (socket) => socket.close());
+      }
+      await context.route("**/*", async (route) => {
         const request = route.request();
         const url = new URL(request.url());
+        if (attached && request.isNavigationRequest() && isMainFrame(request)) {
+          pendingEditNavigation = request.method() === "GET" && isEditUrl(url.href);
+          bootstrapDocument = null;
+        }
         if (
           request.method() === "POST" &&
           request.url() === permittedPost &&
           !submitted
         ) {
+          if (!isEditUrl(page.url()) || !isMainFrame(request) ||
+              (requireAjax && !["xhr", "fetch"].includes(requestTransport(request)))) {
+            submissionDiagnostic.blockedTransport = requestTransport(request);
+            return route.abort();
+          }
           submitted = true;
           submissionDiagnostic.exactPostObserved = true;
           submissionDiagnostic.transport = requestTransport(request);
           return route.continue();
         }
         if (request.method() === "POST" && url.origin === origin) {
-          if (url.href === `${origin}/User/CurrentUserInfo?company_id=${companyId}`) {
+          if (url.href === bootstrapUrl) {
+            const document = bootstrapDocument;
+            if (document && !document.used && isEditUrl(page.url()) && isMainFrame(request) &&
+                !request.isNavigationRequest() && ["xhr", "fetch"].includes(request.resourceType()) &&
+                !request.postDataBuffer()?.length) {
+              document.used = true;
+              try {
+                const response = await route.fetch({ maxRedirects: 0, maxRetries: 0, timeout: 12000 });
+                if (response.ok() && /^application\/json\s*(?:;|$)/i.test(response.headers()["content-type"] ?? "")) {
+                  await response.json();
+                  if (bootstrapDocument === document && isEditUrl(page.url())) return await route.fulfill({ response });
+                }
+              } catch {
+                // Authentication and response values stay in this browser session.
+              }
+            }
             submissionDiagnostic.bootstrapBlocked = true;
           } else if (stage === "group_submission" && request.url() !== permittedPost &&
               /^\/User(?:\/[A-Za-z]+)?$/i.test(url.pathname) && !submissionDiagnostic.otherEditPostBlocked) {
@@ -126,7 +167,6 @@ export function createGroupUpdater({
           return route.abort();
         return route.continue();
       });
-      const page = await context.newPage();
       page.setDefaultTimeout(12_000);
       let editUrl;
       if (displayrUserId) {
@@ -143,29 +183,43 @@ export function createGroupUpdater({
         editUrl = account.status === "active" ? account.editUrl : null;
         if (!editUrl) throw new Error("Unique existing viewer required");
       }
+      expectedEditUrl = canonicalUrl(editUrl);
+      const readForm = async () => {
+        if (attached) {
+          if (!isEditUrl(page.url())) return null;
+          await page.waitForFunction(() => document.querySelector("#txtEmail") &&
+            document.querySelector("#txtCompanyID") && document.querySelector("#cboGroupMembershipSelect")?.options?.length,
+          undefined, { timeout: 3000 }).catch(() => {});
+          if (!isEditUrl(page.url())) return null;
+        }
+        return readViewerGroupForm(page, { companyId, email });
+      };
+      const validateForm = async () => {
+        const form = await readForm();
+        if (!form || form.selected.some((id) => privileged.has(id)) || groupIds.some((id) =>
+          form.options.filter((option) => option.id === id &&
+            !/^(Administrators|Create\/Edit Documents|View Documents)$/i.test(option.label)).length !== 1)) {
+          throw new Error("Unexpected viewer form");
+        }
+        return form;
+      };
+      const targetGroups = JSON.stringify([...groupIds].sort());
+      const groupsDiffer = (form) => JSON.stringify([...form.selected].sort()) !== targetGroups;
       stage = "edit_page";
       await page.goto(editUrl, { waitUntil: "domcontentloaded" });
       stage = "edit_form";
-      const before = await readViewerGroupForm(page, { companyId, email });
-      if (
-        !before ||
-        before.selected.some((id) => privileged.has(id)) ||
-        groupIds.some(
-          (id) =>
-            before.options.filter(
-              (o) =>
-                o.id === id &&
-                !/^(Administrators|Create\/Edit Documents|View Documents)$/i.test(
-                  o.label,
-                ),
-            ).length !== 1,
-        )
-      )
-        throw new Error("Unexpected viewer form");
-      if (
-        JSON.stringify([...before.selected].sort()) !==
-        JSON.stringify([...groupIds].sort())
-      ) {
+      let before = await validateForm();
+      submissionDiagnostic.knownAjaxForm = before.ajaxForm;
+      requireAjax = attached && before.ajaxForm;
+      if (requireAjax && groupsDiffer(before)) {
+        stage = "group_submission";
+        submissionDiagnostic.ajaxInitialized = false;
+        await waitForAdministerUserAjax(page);
+        before = await validateForm();
+        if (!before.ajaxForm) throw new Error("Viewer form changed");
+        submissionDiagnostic.ajaxInitialized = true;
+      }
+      if (groupsDiffer(before)) {
         stage = "group_submission";
         // Native selection avoids invoking change handlers before the write guard.
         await page
@@ -208,9 +262,34 @@ export function createGroupUpdater({
       }
       stage = "group_readback";
       await page.goto(editUrl, { waitUntil: "domcontentloaded" });
-      const after = await readViewerGroupForm(page, { companyId, email });
+      const after = await readForm();
       if (!after) throw new Error("Readback unavailable");
       return after.selected;
+    };
+    try {
+      if (withCompanySession) {
+        return await withCompanySession(async ({ page, context, companyId: authenticatedCompanyId }) => {
+          if (authenticatedCompanyId !== companyId || page.url() !== companyDirectoryUrl(companyId) ||
+              page.context() !== context || context.pages().length !== 1 || context.serviceWorkers().length)
+            throw new Error("Unverified Displayr company session");
+          stage = "browser_setup";
+          return synchronize(page, context, true);
+        });
+      }
+      const cookies = await authenticateAdmin();
+      stage = "browser_setup";
+      browser = await chromium.launch({
+        headless: true,
+        ...(executablePath ? { executablePath } : {}),
+      });
+      const context = await browser.newContext({ serviceWorkers: "block" });
+      await context.addCookies(
+        cookies.map((cookie) => ({
+          ...cookie,
+          expires: cookie.expires ? cookie.expires / 1000 : -1,
+        })),
+      );
+      return await synchronize(await context.newPage(), context, false);
     } catch {
       const failure = new Error("Displayr group synchronization failed");
       failure.permissionStage = stage;

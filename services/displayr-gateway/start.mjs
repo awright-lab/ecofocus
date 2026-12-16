@@ -201,6 +201,7 @@ try {
       updateGroups = createGroupUpdater({
         chromium,
         authenticateAdmin: () => adminBroker.getCookies("administrator"),
+        withCompanySession: (action) => adminAuthenticate("administrator", action),
         companyId: process.env.DISPLAYR_SYNC_COMPANY_ID,
         executablePath: process.env.DISPLAYR_CHROMIUM_PATH,
       });

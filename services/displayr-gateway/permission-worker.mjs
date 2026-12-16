@@ -11,7 +11,7 @@ function sanitizeSubmissionDiagnostic(input) {
     otherEditPostBlocked: input.otherEditPostBlocked,
     bootstrapBlocked: input.bootstrapBlocked,
   };
-  for (const key of ["saveDisabled", "clickFailed", "responseTimedOut"]) {
+  for (const key of ["saveDisabled", "clickFailed", "responseTimedOut", "knownAjaxForm", "ajaxInitialized"]) {
     if (typeof input[key] === "boolean") diagnostic[key] = input[key];
   }
   for (const key of ["transport", "blockedTransport"]) {
