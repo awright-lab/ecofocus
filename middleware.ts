@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient } from '@supabase/ssr';
 import { getDisplayrGatewayOrigin } from '@/lib/portal/displayr-gateway-config';
 import { getRequestHost, isPortalHost, toExternalPortalPath, toInternalPortalPath } from '@/lib/portal/host';
+import { getPortalCookieDomain } from '@/lib/portal/session';
 
 const SUPABASE_URL = process.env.SUPABASE_URL || '';
 const SUPABASE_ANON_KEY = process.env.SUPABASE_ANON_KEY || '';
@@ -10,7 +11,8 @@ const PORTAL_DEV_BYPASS = process.env.PORTAL_DEV_BYPASS === 'true';
 
 export async function middleware(req: NextRequest) {
   const pathname = req.nextUrl.pathname;
-  const portalHost = isPortalHost(getRequestHost(req.headers));
+  const requestHost = getRequestHost(req.headers);
+  const portalHost = isPortalHost(requestHost);
   const internalPathname = portalHost ? toInternalPortalPath(pathname) : pathname;
   const isPortal = internalPathname.startsWith('/portal');
   const isPortalApi = pathname.startsWith('/api/portal');
@@ -147,18 +149,25 @@ export async function middleware(req: NextRequest) {
     return res;
   }
 
+  let authCookiesChanged = false;
+  const cookieDomain = getPortalCookieDomain(requestHost.split(',')[0].trim()) ?? getPortalCookieDomain(req.headers.get('host'));
   const safeEnv = SUPABASE_URL && SUPABASE_ANON_KEY;
   const supabase = safeEnv
     ? createServerClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+        cookieOptions: { domain: cookieDomain },
         cookies: {
-          get(name) {
-            return req.cookies.get(name)?.value;
+          getAll() {
+            return req.cookies.getAll();
           },
-          set(name, value, options) {
-            res.cookies.set({ name, value, ...options });
-          },
-          remove(name, options) {
-            res.cookies.delete({ name, ...options });
+          setAll(cookiesToSet) {
+            if (!cookiesToSet.length) return;
+            authCookiesChanged = true;
+            res.headers.set('Cache-Control', 'private, no-store');
+            for (const { name, value, options } of cookiesToSet) {
+              if (options.maxAge === 0) req.cookies.delete(name);
+              else req.cookies.set(name, value);
+              res.cookies.set(name, value, options);
+            }
           },
         },
       })
@@ -177,19 +186,37 @@ export async function middleware(req: NextRequest) {
     }
   }
 
+  function responseAfterAuth() {
+    const headers = new Headers(res.headers);
+    headers.delete('x-middleware-next');
+    headers.delete('x-middleware-set-cookie');
+    headers.delete('set-cookie');
+    return { headers };
+  }
+
+  function withAuthCookies(response: NextResponse) {
+    if (authCookiesChanged) {
+      for (const cookie of res.cookies.getAll()) response.cookies.set(cookie);
+    }
+    return response;
+  }
+
+  // Server Components need the updated cookies for this request. The response
+  // also carries them so that subsequent browser requests use the new session.
+  const requestOverride = authCookiesChanged ? { request: { headers: req.headers } } : {};
   const portalDefaultPath = authUser ? '/home' : '/login';
 
   if (portalHost && pathname === '/') {
     const redirectUrl = req.nextUrl.clone();
     redirectUrl.pathname = portalDefaultPath;
-    return NextResponse.redirect(redirectUrl);
+    return withAuthCookies(NextResponse.redirect(redirectUrl, responseAfterAuth()));
   }
 
   if (portalHost && !isAllowedPortalHostPath) {
     const redirectUrl = req.nextUrl.clone();
     redirectUrl.pathname = portalDefaultPath;
     redirectUrl.search = '';
-    return NextResponse.redirect(redirectUrl);
+    return withAuthCookies(NextResponse.redirect(redirectUrl, responseAfterAuth()));
   }
 
   if (
@@ -204,16 +231,18 @@ export async function middleware(req: NextRequest) {
     const redirectUrl = req.nextUrl.clone();
     redirectUrl.pathname = portalHost ? '/login' : '/portal/login';
     redirectUrl.searchParams.set('redirect', portalHost ? pathname + req.nextUrl.search : pathname + req.nextUrl.search);
-    return NextResponse.redirect(redirectUrl);
+    return withAuthCookies(NextResponse.redirect(redirectUrl, responseAfterAuth()));
   }
 
   if (portalHost && !pathname.startsWith('/api/') && pathname !== '/auth/confirm') {
     const rewriteUrl = req.nextUrl.clone();
     rewriteUrl.pathname = internalPathname;
-    return NextResponse.rewrite(rewriteUrl, { headers: res.headers });
+    return withAuthCookies(NextResponse.rewrite(rewriteUrl, { ...responseAfterAuth(), ...requestOverride }));
   }
 
-  return res;
+  return authCookiesChanged
+    ? withAuthCookies(NextResponse.next({ ...responseAfterAuth(), ...requestOverride }))
+    : res;
 }
 
 export const config = {

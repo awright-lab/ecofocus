@@ -9,7 +9,7 @@ function load(path, modules) {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
   }).outputText;
   const exports = {};
-  vm.runInNewContext(code, { exports, require: name => modules[name], process: { env: {} }, console });
+  vm.runInNewContext(code, { exports, require: name => modules[name], process: { env: {} }, Headers, console });
   return exports;
 }
 const host = load('lib/portal/host.ts', {});
@@ -21,6 +21,7 @@ const { middleware } = load('middleware.ts', {
   } },
   '@supabase/ssr': { createServerClient: () => { throw Error('Unexpected browser auth lookup'); } },
   '@/lib/portal/host': host,
+  '@/lib/portal/session': load('lib/portal/session.ts', {}),
   '@/lib/portal/displayr-gateway-config': { getDisplayrGatewayOrigin: () => null },
 });
 function request(hostname, pathname) {

@@ -1,6 +1,8 @@
 import { createClient } from '@supabase/supabase-js';
 import { createServerClient } from '@supabase/ssr';
-import { cookies } from 'next/headers';
+import { cookies, headers } from 'next/headers';
+import { getRequestHost } from '@/lib/portal/host';
+import { getPortalCookieDomain } from '@/lib/portal/session';
 
 const SUPABASE_URL = process.env.SUPABASE_URL;
 const SUPABASE_ANON_KEY = process.env.SUPABASE_ANON_KEY;
@@ -16,25 +18,23 @@ export async function getServerSupabase() {
   // Use Next's cookie store so Supabase can persist the PKCE verifier/session
   // cookies required for magic-link auth. Some runtimes expose cookies() as
   // async (edge), so we await for type-safety.
-  const cookieStore = await cookies();
+  const [cookieStore, requestHeaders] = await Promise.all([cookies(), headers()]);
+  const requestHost = getRequestHost(requestHeaders).split(',')[0].trim();
+  const domain = getPortalCookieDomain(requestHost) ?? getPortalCookieDomain(requestHeaders.get('host'));
 
   return createServerClient(SUPABASE_URL || '', SUPABASE_ANON_KEY || '', {
+    cookieOptions: { domain },
     cookies: {
-      get(name: string) {
-        return cookieStore.get(name)?.value;
+      getAll() {
+        return cookieStore.getAll();
       },
-      set(name: string, value: string, options: any) {
+      setAll(cookiesToSet) {
         try {
-          cookieStore.set({ name, value, ...options });
+          for (const { name, value, options } of cookiesToSet) {
+            cookieStore.set({ name, value, ...options });
+          }
         } catch {
           // In read-only contexts (e.g., Server Components) setting cookies is not allowed.
-        }
-      },
-      remove(name: string) {
-        try {
-          cookieStore.delete(name);
-        } catch {
-          // Ignore if cookies are read-only in the current context.
         }
       },
     },
