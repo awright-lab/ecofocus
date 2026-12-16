@@ -631,31 +631,20 @@ export async function createPortalPasswordSetupToken(input: PortalPasswordSetupT
 async function validatePortalPasswordSetupToken({
   email,
   token,
-  userId,
 }: {
   email: string;
   token: string;
-  userId: string;
 }) {
   const admin = getServiceSupabase();
-  const normalizedEmail = normalizeEmail(email);
-  const normalizedToken = normalizeProvisioningValue(token);
-  const normalizedUserId = normalizeProvisioningValue(userId);
-
-  if (!normalizedEmail || !normalizedToken || !normalizedUserId) {
-    throw new Error("This password setup link is missing its secure token.");
-  }
-
   const { data: setupToken, error: tokenError } = await admin
     .from("portal_password_setup_tokens")
     .select("id, user_id, email, expires_at, consumed_at")
-    .eq("token_hash", hashPortalSetupToken(normalizedToken))
+    .eq("token_hash", hashPortalSetupToken(token))
     .maybeSingle();
 
-  if (tokenError) throw new Error(tokenError.message);
-  if (!setupToken) throw new Error("This password setup link is invalid or has expired.");
-  if (String(setupToken.email).toLowerCase() !== normalizedEmail || String(setupToken.user_id) !== normalizedUserId) {
-    throw new Error("This password setup link does not match the requested portal account.");
+  if (tokenError) throw new Error("We couldn't verify the password setup link. Please try again.");
+  if (!setupToken || normalizeEmail(setupToken.email) !== email) {
+    throw new Error("This password setup link is invalid or has expired.");
   }
   if (setupToken.consumed_at) {
     throw new Error("This password setup link has already been used. Ask EcoFocus for a new setup email.");
@@ -666,23 +655,25 @@ async function validatePortalPasswordSetupToken({
     throw new Error("This password setup link has expired. Ask EcoFocus for a new setup email.");
   }
 
-  return String(setupToken.id);
+  return { id: String(setupToken.id), userId: String(setupToken.user_id) };
 }
 
 async function consumePortalPasswordSetupToken(tokenId: string) {
   const admin = getServiceSupabase();
+  const now = new Date().toISOString();
   const { data, error: consumeError } = await admin
     .from("portal_password_setup_tokens")
     .update({
-      consumed_at: new Date().toISOString(),
+      consumed_at: now,
     })
     .eq("id", tokenId)
     .is("consumed_at", null)
+    .gt("expires_at", now)
     .select("id")
     .maybeSingle();
 
   if (consumeError) throw new Error(consumeError.message);
-  if (!data) throw new Error("This password setup link has already been used. Ask EcoFocus for a new setup email.");
+  if (!data) throw new Error("This password setup link has expired or already been used. Ask EcoFocus for a new setup email.");
 }
 
 export async function setPortalUserPassword(emailInput: string, password: string, setupTokenInput?: string | null) {
@@ -702,25 +693,24 @@ export async function setPortalUserPassword(emailInput: string, password: string
     throw new Error("Password must be at least 8 characters.");
   }
 
+  const verifiedToken = await validatePortalPasswordSetupToken({ email, token: setupToken });
   const { data: portalUser, error: portalUserError } = await admin
     .from("portal_users")
     .select("id, name, email, company_id, role, status")
-    .ilike("email", email)
+    .eq("id", verifiedToken.userId)
     .maybeSingle();
 
   if (portalUserError) throw new Error(portalUserError.message);
-  if (!portalUser) throw new Error("This email address is not set up for the EcoFocus portal.");
+  if (!portalUser || normalizeEmail(portalUser.email) !== email) {
+    throw new Error("This password setup link does not match the requested portal account.");
+  }
   if (portalUser.status === "inactive") {
     throw new Error("Portal access for this account is currently paused.");
   }
 
-  const setupTokenId = await validatePortalPasswordSetupToken({
-    email,
-    token: setupToken,
-    userId: portalUser.id,
-  });
-
   const existingAuthUser = await findAuthUserByEmail(email);
+  // Authorize the external password write once, even when the form is submitted twice.
+  await consumePortalPasswordSetupToken(verifiedToken.id);
 
   if (existingAuthUser) {
     const { error } = await admin.auth.admin.updateUserById(existingAuthUser.id, {
@@ -755,8 +745,6 @@ export async function setPortalUserPassword(emailInput: string, password: string
   if (activation.status === "missing" || activation.status === "inactive") {
     throw new Error("Portal access could not be activated for this account.");
   }
-
-  await consumePortalPasswordSetupToken(setupTokenId);
 
   return {
     userId: portalUser.id,

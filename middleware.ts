@@ -68,6 +68,9 @@ export async function middleware(req: NextRequest) {
   // It must reach the handler without a browser session on either hostname.
   if (pathname === '/api/stripe/webhook') return res;
 
+  // New users establish their password using the one-time invitation token.
+  if (pathname === '/api/portal/auth/set-password' && req.method === 'POST') return res;
+
   // This server-to-server route authenticates its own shared secret and live
   // viewer token. A browser-cookie login redirect would prevent the gateway
   // from ever reaching it on the portal hostname.

@@ -44,6 +44,7 @@ function load(path, modules = {}) {
       return modules[name];
     },
     process: { env: { SUPABASE_URL: supabaseUrl, SUPABASE_ANON_KEY: 'fixture-anon-key' } },
+    Error,
     Headers,
     URL,
     console,
@@ -52,6 +53,7 @@ function load(path, modules = {}) {
 }
 
 function loadMiddleware({ denyRefresh = false } = {}) {
+  let authClientsCreated = 0;
   const authCalls = [];
   const authFetch = async (url, request) => {
     const target = new URL(url);
@@ -74,6 +76,7 @@ function loadMiddleware({ denyRefresh = false } = {}) {
     'next/server': { NextRequest, NextResponse },
     '@supabase/ssr': {
       createServerClient(url, key, options) {
+        authClientsCreated += 1;
         return createServerClient(url, key, { ...options, global: { ...options.global, fetch: authFetch } });
       },
     },
@@ -81,7 +84,13 @@ function loadMiddleware({ denyRefresh = false } = {}) {
     '@/lib/portal/session': load('lib/portal/session.ts'),
     '@/lib/portal/displayr-gateway-config': { getDisplayrGatewayOrigin: () => null },
   });
-  return { middleware, authCalls };
+  return {
+    middleware,
+    authCalls,
+    get authClientsCreated() {
+      return authClientsCreated;
+    },
+  };
 }
 
 function request(path) {
@@ -152,4 +161,72 @@ test('a rejected refresh clears stale browser cookies when redirecting to login'
   assert.equal(destination.pathname, '/login');
   assert.equal(destination.searchParams.get('redirect'), '/home?tab=reports');
   assertBrowserCookieCleanup(response);
+});
+
+test('signed-out password setup POST reaches the token validator without checking the browser session', async () => {
+  const fixture = loadMiddleware();
+  const path = '/api/portal/auth/set-password';
+  const input = {
+    email: 'pilot@example.com',
+    password: 'fixture-password',
+    confirmPassword: 'fixture-password',
+    token: 'invalid-fixture-token',
+  };
+  const checkedTokens = [];
+  const { POST } = load('app/api/portal/auth/set-password/route.ts', {
+    'next/server': { NextRequest, NextResponse },
+    '@/lib/portal/provisioning': {
+      async setPortalUserPassword(email, password, token) {
+        assert.equal(email, input.email);
+        assert.equal(password, input.password);
+        checkedTokens.push(token);
+        throw new Error('Invalid fixture setup token.');
+      },
+    },
+  });
+
+  for (const host of [portalHost, 'ecofocusresearch.com']) {
+    for (const cookie of ['', staleCookies.join('; ')]) {
+      const req = new NextRequest(`https://${host}${path}`, {
+        method: 'POST',
+        headers: { host, cookie, 'content-type': 'application/json' },
+        body: JSON.stringify(input),
+      });
+      const response = await fixture.middleware(req);
+      assert.equal(response.headers.get('x-middleware-next'), '1', host);
+      assert.equal(response.headers.get('location'), null);
+      assert.match(response.headers.get('cache-control'), /\bno-store\b/);
+
+      const handlerResponse = await POST(req);
+      assert.equal(handlerResponse.status, 400);
+      assert.deepEqual(await handlerResponse.json(), { error: 'Invalid fixture setup token.' });
+    }
+  }
+
+  assert.deepEqual(checkedTokens, Array(4).fill(input.token));
+  assert.equal(fixture.authClientsCreated, 0);
+  assert.deepEqual(fixture.authCalls, []);
+});
+
+test('signed-out requests on other methods and neighboring paths still require a session', async () => {
+  const { middleware } = loadMiddleware();
+  const path = '/api/portal/auth/set-password';
+  const requests = [
+    { method: 'GET', path },
+    { method: 'PATCH', path },
+    { method: 'POST', path: `${path}/other` },
+    { method: 'POST', path: `${path}-other` },
+    { method: 'POST', path: '/api/portal/team/invites/fixture-invite/resend' },
+  ];
+
+  for (const host of [portalHost, 'ecofocusresearch.com']) {
+    for (const { method, path: requestPath } of requests) {
+      const req = new NextRequest(`https://${host}${requestPath}`, { method, headers: { host } });
+      const response = await middleware(req);
+      assert.equal(response.status, 307, `${host} ${method} ${requestPath}`);
+      const destination = new URL(response.headers.get('location'));
+      assert.equal(destination.pathname, host === portalHost ? '/login' : '/portal/login');
+      assert.equal(destination.searchParams.get('redirect'), requestPath);
+    }
+  }
 });

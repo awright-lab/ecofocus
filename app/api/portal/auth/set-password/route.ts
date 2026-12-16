@@ -18,7 +18,11 @@ export async function POST(req: NextRequest) {
   };
 
   try {
-    body = (await req.json()) as typeof body;
+    const payload = await req.json();
+    if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+      return asJson({ error: "Invalid request body." }, 400);
+    }
+    body = payload as typeof body;
   } catch {
     return asJson({ error: "Invalid request body." }, 400);
   }
