@@ -157,13 +157,6 @@ export async function POST(req: NextRequest) {
                 : "group_update_failed",
       });
       if (result.error) throw new Error();
-      if (result.data === true && !stale && !plan.blocked &&
-        body.reason === "group_update_failed" && ["edit_form", "group_readback"].includes(body.stage) &&
-        ["edit_url", "identity_controls", "email_mismatch", "company_mismatch", "group_control",
-          "group_selection", "privileged_groups", "group_options", "write_method", "write_action",
-          "write_controls", "form_check_failed"].includes(body.formReason)) {
-        console.warn("[displayr-permissions] viewer form check failed", { stage: body.stage, reason: body.formReason });
-      }
       return json({ accepted: result.data === true });
     }
     return json({ error: "Invalid operation" }, 400);
