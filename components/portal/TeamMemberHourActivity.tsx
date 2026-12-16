@@ -1,0 +1,102 @@
+import Link from "next/link";
+import type { getTeamMemberHourActivity } from "@/lib/portal/team-hour-activity";
+
+const recordedTime = new Intl.DateTimeFormat("en-US", {
+  dateStyle: "medium",
+  timeStyle: "short",
+  timeZone: "UTC",
+});
+
+function formatTrackedTime(totalMinutes: number) {
+  const hours = Math.floor(totalMinutes / 60);
+  const minutes = totalMinutes % 60;
+  if (!hours) return `${minutes}m`;
+  return minutes ? `${hours}h ${minutes}m` : `${hours}h`;
+}
+
+export function teamHourActivityHref(memberId: string, cursor?: string) {
+  const params = new URLSearchParams({ hoursFor: memberId });
+  if (cursor) params.set("hoursBefore", cursor);
+  return `/portal/team?${params.toString()}#team-hour-activity`;
+}
+
+export function TeamMemberHourActivity({
+  memberId,
+  memberName,
+  activity,
+}: {
+  memberId: string;
+  memberName: string;
+  activity: Awaited<ReturnType<typeof getTeamMemberHourActivity>>;
+}) {
+  return (
+    <section
+      id="team-hour-activity"
+      aria-labelledby="team-hour-activity-heading"
+      className="scroll-mt-6 border-b border-slate-200 bg-slate-50 px-5 py-5 last:border-b-0"
+    >
+      <div className="flex flex-wrap items-baseline justify-between gap-3">
+        <h4 id="team-hour-activity-heading" className="font-semibold text-slate-950">
+          Hour activity for {memberName}
+        </h4>
+        <Link
+          href="/portal/team#team-members"
+          prefetch={false}
+          className="text-sm font-medium text-slate-600 hover:underline"
+        >
+          Close activity
+        </Link>
+      </div>
+      {activity === null ? (
+        <p className="mt-3 text-sm text-slate-600">Hour activity couldn’t be loaded. Try again shortly.</p>
+      ) : activity.entries.length === 0 ? (
+        <p className="mt-3 text-sm text-slate-600">
+          {activity.hasCursor ? "No older entries were found." : "No dashboard time has been recorded in this workspace."}
+        </p>
+      ) : (
+        <div className="mt-4 overflow-x-auto rounded border border-slate-200 bg-white">
+          <table className="w-full text-left text-sm">
+            <thead className="border-b border-slate-200 text-xs font-semibold text-slate-600">
+              <tr>
+                <th scope="col" className="px-3 py-2.5">Recorded (UTC)</th>
+                <th scope="col" className="px-3 py-2.5">Dashboard</th>
+                <th scope="col" className="px-3 py-2.5 text-right">Tracked time</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {activity.entries.map((entry) => (
+                <tr key={entry.id}>
+                  <td className="px-3 py-2.5 text-slate-600">
+                    <time dateTime={entry.recordedAt}>{recordedTime.format(new Date(entry.recordedAt))}</time>
+                  </td>
+                  <td className="px-3 py-2.5 font-medium text-slate-900">{entry.dashboardName}</td>
+                  <td className="whitespace-nowrap px-3 py-2.5 text-right font-medium tabular-nums text-slate-900">
+                    {formatTrackedTime(entry.minutesTracked)}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {activity && (activity.hasCursor || activity.nextCursor) ? (
+        <nav aria-label="Hour activity history" className="mt-4 flex flex-wrap gap-3 text-sm font-semibold text-emerald-800">
+          {activity.hasCursor ? (
+            <Link href={teamHourActivityHref(memberId)} prefetch={false} className="hover:underline">
+              Latest entries
+            </Link>
+          ) : null}
+          {activity.nextCursor ? (
+            <Link
+              href={teamHourActivityHref(memberId, activity.nextCursor)}
+              prefetch={false}
+              className="hover:underline"
+            >
+              Older entries
+            </Link>
+          ) : null}
+        </nav>
+      ) : null}
+    </section>
+  );
+}

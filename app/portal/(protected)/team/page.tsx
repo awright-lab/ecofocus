@@ -1,6 +1,9 @@
+import Link from "next/link";
+import { Fragment } from "react";
 import { TeamInviteHistory } from "@/components/portal/TeamInviteHistory";
 import { TeamInviteForm } from "@/components/portal/TeamInviteForm";
 import { TeamMemberActions } from "@/components/portal/TeamMemberActions";
+import { TeamMemberHourActivity, teamHourActivityHref } from "@/components/portal/TeamMemberHourActivity";
 import { TeamMemberUsageAllocation } from "@/components/portal/TeamMemberUsageAllocation";
 import { SectionHeader } from "@/components/portal/SectionHeader";
 import { requirePortalRole } from "@/lib/portal/auth";
@@ -13,25 +16,37 @@ import {
   isPortalWorkspaceManager,
 } from "@/lib/portal/data";
 import { buildPortalMetadata } from "@/lib/portal/metadata";
+import { canViewTeamHourActivity, getTeamMemberHourActivity } from "@/lib/portal/team-hour-activity";
 import { formatDateTime } from "@/lib/utils";
 
 export const metadata = buildPortalMetadata(
   "Team",
-  "Private team and seat management view for the EcoFocus portal.",
+  "Private team, seat, and dashboard usage view for the EcoFocus portal.",
 );
 
-export default async function TeamPage() {
+export default async function TeamPage({
+  searchParams,
+}: {
+  searchParams?: Promise<{ hoursFor?: string | string[]; hoursBefore?: string | string[] }>;
+}) {
   const access = await requirePortalRole("client_admin", "/portal/team");
   const canManageTeam = isPortalWorkspaceManager(access.effectiveRole) && !access.isPreviewMode;
-  const [teamMembers, usageAllowance, usageAllocations, inviteHistory] = await Promise.all([
+  const [params, teamMembers, usageAllowance, usageAllocations, inviteHistory, canViewActivity] = await Promise.all([
+    searchParams,
     getPortalTeamMembers(access.effectiveUser, access.company.id),
     getPortalUsageAllowanceByCompany(access.company.id),
     getPortalUsageAllocationsByCompany(access.company.id),
     canManageTeam ? getPortalTeamInvitesByCompany(access.company.id) : Promise.resolve([]),
+    canManageTeam ? canViewTeamHourActivity(access.user, access.company.id) : Promise.resolve(false),
   ]);
+  const activityMember = canViewActivity ? teamMembers.find((member) => member.id === params?.hoursFor) : undefined;
+  const activityCursor = typeof params?.hoursBefore === "string" ? params.hoursBefore : undefined;
   const usageAllocationsByUserId = new Map(usageAllocations.map((allocation) => [allocation.userId, allocation]));
   const inviteActorIds = Array.from(new Set(inviteHistory.map((invite) => invite.invitedByUserId)));
-  const inviteActors = await getPortalUsersByIds(inviteActorIds);
+  const [inviteActors, hourActivity] = await Promise.all([
+    getPortalUsersByIds(inviteActorIds),
+    activityMember ? getTeamMemberHourActivity(access.company.id, activityMember.id, activityCursor) : null,
+  ]);
   const inviteActorsById = new Map(inviteActors.map((user) => [user.id, user]));
   const seatsAvailable = access.subscription.seatsPurchased - access.subscription.seatsUsed;
   const invitedCount = teamMembers.filter((member) => member.status === "invited").length;
@@ -131,21 +146,19 @@ export default async function TeamPage() {
       </section>
 
       <section className="rounded-md border border-slate-200 bg-white p-6">
-          <h3 className="text-lg font-semibold text-slate-950">Team members</h3>
-          <div className="mt-5 overflow-x-auto rounded-md border border-slate-200 bg-white">
-            <div className="hidden grid-cols-[minmax(220px,1.3fr)_minmax(120px,0.75fr)_minmax(110px,0.65fr)_minmax(130px,0.7fr)_minmax(190px,0.95fr)_minmax(130px,0.7fr)] border-b border-slate-200 bg-slate-50/80 px-5 py-3 text-[11px] font-semibold uppercase tracking-[0.18em] text-slate-500 lg:grid">
-              <span>Teammate</span>
-              <span>Role</span>
-              <span>Status</span>
-              <span>Seat</span>
-              <span>Hours</span>
-              <span className="text-right">Actions</span>
-            </div>
-            {teamMembers.map((member) => (
-              <div
-                key={member.id}
-                className="grid gap-4 border-b border-slate-100 bg-white px-5 py-4 last:border-b-0 lg:grid-cols-[minmax(220px,1.3fr)_minmax(120px,0.75fr)_minmax(110px,0.65fr)_minmax(130px,0.7fr)_minmax(190px,0.95fr)_minmax(130px,0.7fr)] lg:items-center"
-              >
+        <h3 id="team-members" className="text-lg font-semibold text-slate-950">Team members</h3>
+        <div className="mt-5 overflow-x-auto rounded-md border border-slate-200 bg-white">
+          <div className="hidden grid-cols-[minmax(220px,1.3fr)_minmax(120px,0.75fr)_minmax(110px,0.65fr)_minmax(130px,0.7fr)_minmax(190px,0.95fr)_minmax(130px,0.7fr)] border-b border-slate-200 bg-slate-50/80 px-5 py-3 text-[11px] font-semibold uppercase tracking-[0.18em] text-slate-500 lg:grid">
+            <span>Teammate</span>
+            <span>Role</span>
+            <span>Status</span>
+            <span>Seat</span>
+            <span>Hours</span>
+            <span className="text-right">Actions</span>
+          </div>
+          {teamMembers.map((member) => (
+            <Fragment key={member.id}>
+              <div className="grid gap-4 border-b border-slate-100 bg-white px-5 py-4 last:border-b-0 lg:grid-cols-[minmax(220px,1.3fr)_minmax(120px,0.75fr)_minmax(110px,0.65fr)_minmax(130px,0.7fr)_minmax(190px,0.95fr)_minmax(130px,0.7fr)] lg:items-center">
                 <div className="min-w-0">
                   <p className="font-semibold text-slate-900">{member.name}</p>
                   <p className="truncate text-sm text-slate-600">{member.email}</p>
@@ -185,6 +198,17 @@ export default async function TeamPage() {
                   ) : (
                     <p className="text-sm text-slate-400">Admin account</p>
                   )}
+                  {canViewActivity ? (
+                    <Link
+                      href={teamHourActivityHref(member.id)}
+                      prefetch={false}
+                      aria-label={`View hour activity for ${member.name}`}
+                      aria-current={activityMember?.id === member.id ? "true" : undefined}
+                      className="mt-2 inline-flex text-sm font-semibold text-emerald-800 hover:underline"
+                    >
+                      View hour activity
+                    </Link>
+                  ) : null}
                 </div>
                 <div className="border-slate-200 lg:border-l lg:pl-4 lg:text-right">
                   <p className="mb-1 text-[11px] font-semibold uppercase tracking-[0.16em] text-slate-400 lg:hidden">
@@ -198,8 +222,12 @@ export default async function TeamPage() {
                   />
                 </div>
               </div>
-            ))}
-          </div>
+              {activityMember?.id === member.id ? (
+                <TeamMemberHourActivity memberId={member.id} memberName={member.name} activity={hourActivity} />
+              ) : null}
+            </Fragment>
+          ))}
+        </div>
       </section>
 
       <section className="rounded-md border border-slate-200 bg-white p-6">
