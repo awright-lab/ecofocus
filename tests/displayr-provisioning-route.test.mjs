@@ -343,20 +343,28 @@ test("provisioning requires a private worker, current lease, eligibility and per
         assert.equal(activation.job.inspectInvitationForm, false);
       },
     );
-    await t.test("automatic enrollment can inspect a delayed invitation without authorizing a retry", async (inspectionTest) => {
+    await t.test("automatic enrollment can retry an absent invitation once with a verified viewing group", async (inspectionTest) => {
       const logger = inspectionTest.mock.method(console, "info", () => {});
       const claim = { operation: "claim", existingUserIds: [] };
+      const revision = "c".repeat(64);
+      const [groupId] = f.plan.groupIds;
+      f.plan.revision = revision;
       Object.assign(f.row, {
         stage: "invitation_pending",
         reason: null,
+        created_at: new Date(Date.now() - 10 * 60_000).toISOString(),
         invite_attempted_at: new Date().toISOString(),
+        recovery_requested_at: null,
+        recovery_invite_attempted_at: null,
+        activation_attempted_at: null,
+        displayr_user_id: null,
       });
       assert.equal((await (await call(claim)).json()).job.inspectInvitationForm, false);
       f.row.invite_attempted_at = new Date(Date.now() - 6 * 60_000).toISOString();
       const { job } = await (await call(claim)).json();
       assert.equal(job.inspectInvitationForm, true);
       assert.equal(job.invitationRetryRequested, false);
-      assert.equal(job.invitationInspectionGroupId, undefined);
+      assert.equal(job.invitationInspectionGroupId, groupId);
 
       const inspection = {
         operation: "invitation_inspection",
@@ -364,16 +372,44 @@ test("provisioning requires a private worker, current lease, eligibility and per
         leaseId: body.leaseId,
         report: { stage: "directory", directoryStatus: "invited", email: "private@example.org" },
       };
-      assert.equal((await call({ ...inspection, variant: "verified_group" })).status, 400);
       assert.deepEqual(await (await call(inspection)).json(), { accepted: true });
-      assert.deepEqual(logger.mock.calls.map((entry) => entry.arguments), [[
+      assert.deepEqual(logger.mock.calls[0].arguments, [
         "[displayr-provisioning] invitation delivery inspection", { mailbox: "no_candidate", directory: "invited" },
-      ]]);
+      ]);
       assert.equal(f.row.reason, null);
       f.workspaceUserIds.delete(body.userId);
       assert.equal((await call(inspection)).status, 409);
       f.workspaceUserIds.add(body.userId);
+
+      const grouped = {
+        ...inspection,
+        variant: "verified_group",
+        groupId,
+        revision,
+        report: {
+          stage: "captured", directoryStatus: "absent", ajaxReady: true, transport: "xhr", xhr: true,
+          bodyParsed: true, companyMatches: true, emailMatches: true, namePresent: true, userTypePresent: true,
+          duplicatesSafe: true, selectedGroupMatches: true, groupCount: 1,
+        },
+      };
+      const permit = { operation: "permit", userId: body.userId, leaseId: body.leaseId, kind: "invite_repair", groupId, revision };
+      const accepted = async (input) => (await (await call(input)).json()).accepted;
+      assert.equal(await accepted(permit), false);
+      assert.equal(await accepted({ ...grouped, revision: "d".repeat(64) }), true);
+      assert.equal(await accepted({ ...grouped, report: { ...grouped.report, directoryStatus: "invited" } }), true);
+      assert.equal(f.row.recovery_requested_at, null);
+      assert.equal(await accepted(grouped), true);
+      assert.deepEqual((await (await call(claim)).json()).job.invitationRepair, { groupId, revision });
+      assert.ok(f.row.recovery_requested_at);
+      assert.equal(f.row.recovery_invite_attempted_at, null);
+      f.workspaceUserIds.delete(body.userId);
+      assert.equal(await accepted(permit), false);
+      f.workspaceUserIds.add(body.userId);
+      assert.deepEqual((await Promise.all([accepted(permit), accepted(permit)])).sort(), [false, true]);
+      assert.ok(f.row.recovery_invite_attempted_at);
+      assert.equal(await accepted(permit), false);
       f.row.stage = "activation_pending";
+      f.traceUpdates.length = 0;
     });
     await t.test("invitation inspection logs only allowlisted data for the active trace lease", async (inspectionTest) => {
       const logger = inspectionTest.mock.method(console, "info", () => {});

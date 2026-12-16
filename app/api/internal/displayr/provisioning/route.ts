@@ -103,10 +103,25 @@ function sanitizeInvitationInspection(report: unknown) {
 function shouldInspectInvitationDelivery(row: {
   stage: string;
   reason: string | null;
+  created_at: string;
   invite_attempted_at: string | null;
+  recovery_requested_at: string | null;
+  recovery_invite_attempted_at: string | null;
+  activation_attempted_at: string | null;
+  displayr_user_id: string | null;
 }) {
+  const now = Date.now();
   return row.stage === "invitation_pending" && row.reason === null &&
-    row.invite_attempted_at !== null && Date.now() - Date.parse(row.invite_attempted_at) >= 5 * 60_000;
+    row.invite_attempted_at !== null && now - Date.parse(row.invite_attempted_at) >= 5 * 60_000 &&
+    now - Date.parse(row.created_at) < invitationRepairWindowMs &&
+    row.recovery_requested_at === null && row.recovery_invite_attempted_at === null &&
+    row.activation_attempted_at === null && row.displayr_user_id === null;
+}
+
+function automaticInvitationRepairOpen(row: Parameters<typeof shouldInspectInvitationDelivery>[0]) {
+  return row.stage === "invitation_pending" && row.invite_attempted_at !== null &&
+    row.recovery_requested_at !== null && Date.now() - Date.parse(row.recovery_requested_at) < invitationRepairWindowMs &&
+    row.recovery_invite_attempted_at === null && row.activation_attempted_at === null && row.displayr_user_id === null;
 }
 
 export async function POST(req: NextRequest) {
@@ -189,11 +204,12 @@ export async function POST(req: NextRequest) {
           const inspectInvitationForm = inspectTracedInvitation ||
             (workspaceUserIds.has(user.id) && shouldInspectInvitationDelivery(row));
           const repair = parseInvitationRepair(row.reason);
-          const requestedRepair = repair?.stage === "requested" && invitationRepairWindowOpen(row) ? repair : null;
-          const inspectionPlan = inspectTracedInvitation || requestedRepair
+          const requestedRepair = repair?.stage === "requested" && (invitationRepairWindowOpen(row) ||
+            (workspaceUserIds.has(user.id) && automaticInvitationRepairOpen(row))) ? repair : null;
+          const inspectionPlan = inspectInvitationForm || requestedRepair
             ? await getDisplayrPermissionPlan(user.id).catch(() => null)
             : null;
-          const invitationInspectionGroupId = inspectTracedInvitation && inspectionPlan && !inspectionPlan.blocked &&
+          const invitationInspectionGroupId = inspectInvitationForm && inspectionPlan && !inspectionPlan.blocked &&
             inspectionPlan.groupIds.length === 1 ? inspectionPlan.groupIds[0] : null;
           const invitationRepair = requestedRepair && inspectionPlan && matchesInvitationRepair(inspectionPlan, requestedRepair)
             ? { groupId: requestedRepair.groupId, revision: requestedRepair.revision }
@@ -268,13 +284,11 @@ export async function POST(req: NextRequest) {
       if (variant !== undefined && !["empty_group", "verified_group"].includes(variant)) {
         return json({ error: "Invalid inspection variant" }, 400);
       }
-      if (!traced) {
-        if (variant !== undefined) return json({ error: "Invalid inspection variant" }, 400);
+      if (deliveryCheck && variant !== "verified_group") {
         console.info("[displayr-provisioning] invitation delivery inspection", {
           mailbox: "no_candidate",
           directory: report.directoryStatus ?? "unknown",
         });
-        return json({ accepted: true });
       }
       console.info("[displayr-provisioning] invitation form inspection " +
         JSON.stringify(variant ? { ...report, variant } : report));
@@ -283,27 +297,36 @@ export async function POST(req: NextRequest) {
         report.xhr === true && report.bodyParsed === true && report.companyMatches === true &&
         report.emailMatches === true && report.namePresent === true && report.userTypePresent === true &&
         report.duplicatesSafe === true && report.selectedGroupMatches === true && report.groupCount === 1 &&
-        typeof body.groupId === "string" && typeof body.revision === "string" && invitationRepairWindowOpen(row)) {
+        typeof body.groupId === "string" && typeof body.revision === "string" &&
+        (deliveryCheck || invitationRepairWindowOpen(row))) {
         const plan = await getDisplayrPermissionPlan(body.userId);
         const approval = { revision: body.revision, groupId: body.groupId };
         if (matchesInvitationRepair(plan, approval)) {
           const now = Date.now();
-          const result = await db.from("portal_displayr_provisioning")
-            .update({ reason: invitationRepairReason("verified", approval), updated_at: new Date(now).toISOString() })
+          const timestamp = new Date(now).toISOString();
+          const update = db.from("portal_displayr_provisioning")
+            .update({
+              reason: invitationRepairReason(deliveryCheck ? "requested" : "verified", approval),
+              updated_at: timestamp,
+              ...(deliveryCheck ? { recovery_requested_at: timestamp } : {}),
+            })
             .eq("user_id", body.userId)
             .eq("lease_id", body.leaseId)
-            .gt("lease_until", new Date(now).toISOString())
+            .gt("lease_until", timestamp)
             .eq("stage", "invitation_pending")
-            .eq("reason", "invitation_trace_attempted")
-            .not("invite_attempted_at", "is", null)
-            .not("recovery_invite_attempted_at", "is", null)
-            .gt("recovery_requested_at", new Date(now - invitationRepairWindowMs).toISOString())
+            .eq("invite_attempted_at", row.invite_attempted_at)
             .is("activation_attempted_at", null)
-            .is("displayr_user_id", null)
-            .select("user_id")
-            .maybeSingle();
+            .is("displayr_user_id", null);
+          const candidate = deliveryCheck
+            ? update.is("reason", null).is("recovery_requested_at", null).is("recovery_invite_attempted_at", null)
+              .gt("created_at", new Date(now - invitationRepairWindowMs).toISOString())
+            : update.eq("reason", "invitation_trace_attempted").not("recovery_invite_attempted_at", "is", null)
+              .gt("recovery_requested_at", new Date(now - invitationRepairWindowMs).toISOString());
+          const result = await candidate.select("user_id").maybeSingle();
           if (result.error) throw Error();
-          if (result.data) console.info("[displayr-provisioning] repaired invitation ready for approval");
+          if (result.data) console.info(deliveryCheck
+            ? "[displayr-provisioning] automatic verified-group invitation retry queued"
+            : "[displayr-provisioning] repaired invitation ready for approval");
         }
       }
       return json({ accepted: true });
@@ -320,24 +343,34 @@ export async function POST(req: NextRequest) {
       });
     if (body.operation === "permit" && body.kind === "invite_repair") {
       const repair = parseInvitationRepair(row.reason);
-      if (repair?.stage !== "requested" || !invitationRepairWindowOpen(row) ||
+      if (repair?.stage !== "requested" ||
         body.groupId !== repair.groupId || body.revision !== repair.revision) return json({ accepted: false });
+      const automatic = automaticInvitationRepairOpen(row) && (await getDisplayrWorkspaceEnrollmentIds()).has(body.userId);
+      if (!automatic && !invitationRepairWindowOpen(row)) return json({ accepted: false });
       const plan = await getDisplayrPermissionPlan(body.userId);
       if (!matchesInvitationRepair(plan, repair)) return json({ accepted: false });
       const now = Date.now();
       const nowIso = new Date(now).toISOString();
-      const { data, error } = await db.from("portal_displayr_provisioning")
-        .update({ reason: invitationRepairReason("attempted", repair), updated_at: nowIso })
+      const update = db.from("portal_displayr_provisioning")
+        .update({
+          reason: invitationRepairReason("attempted", repair),
+          updated_at: nowIso,
+          ...(automatic ? { recovery_invite_attempted_at: nowIso } : {}),
+        })
         .eq("user_id", body.userId)
         .eq("lease_id", body.leaseId)
         .gt("lease_until", nowIso)
         .eq("stage", "invitation_pending")
         .eq("reason", row.reason)
-        .not("invite_attempted_at", "is", null)
-        .not("recovery_invite_attempted_at", "is", null)
+        .eq("invite_attempted_at", row.invite_attempted_at)
         .gt("recovery_requested_at", new Date(now - invitationRepairWindowMs).toISOString())
+        .eq("recovery_requested_at", row.recovery_requested_at)
         .is("activation_attempted_at", null)
-        .is("displayr_user_id", null)
+        .is("displayr_user_id", null);
+      const candidate = automatic
+        ? update.is("recovery_invite_attempted_at", null)
+        : update.not("recovery_invite_attempted_at", "is", null);
+      const { data, error } = await candidate
         .select("lease_until,recovery_requested_at")
         .maybeSingle();
       if (error) throw Error();
