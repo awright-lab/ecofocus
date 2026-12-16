@@ -153,16 +153,20 @@ export function createGroupUpdater({
               option.selected = ids.includes(option.value);
           }, groupIds);
         permittedPost = before.action;
-        const responsePromise = page.waitForResponse(
-          (response) =>
-            response.url() === permittedPost &&
-            response.request().method() === "POST",
-        );
-        await page.getByRole("button", { name: "Save", exact: true }).click();
-        const response = await responsePromise;
-        permittedPost = null;
-        if (!submitted || response.status() >= 400)
-          throw new Error("Group update failed");
+        try {
+          const [response] = await Promise.all([
+            page.waitForResponse(
+              (result) =>
+                result.url() === before.action &&
+                result.request().method() === "POST",
+            ),
+            page.getByRole("button", { name: "Save", exact: true }).click(),
+          ]);
+          if (!submitted || response.status() >= 400)
+            throw new Error("Group update failed");
+        } finally {
+          permittedPost = null;
+        }
       }
       stage = "group_readback";
       await page.goto(editUrl, { waitUntil: "domcontentloaded" });

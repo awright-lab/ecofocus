@@ -14,6 +14,15 @@ async function fixture(options = {}) {
       const createContext = browser.newContext.bind(browser);
       browser.newContext = async (opts) => {
         const context = await createContext(opts);
+        if (options.disabledSave) {
+          const newPage = context.newPage.bind(context);
+          context.newPage = async () => {
+            const page = await newPage();
+            const waitForResponse = page.waitForResponse.bind(page);
+            page.waitForResponse = (predicate) => waitForResponse(predicate, { timeout: 150 });
+            return page;
+          };
+        }
         const installRoute = context.route.bind(context);
         // Fulfill allowed requests locally after applying the adapter's guard.
         context.route = async (pattern, guard) =>
@@ -45,7 +54,7 @@ async function fixture(options = {}) {
                 }
                 return route.fulfill({
                   contentType: "text/html",
-                  body: `<form method="POST" action="${options.action || "/User/AjaxEditUser"}"><input id="txtEmail" name="txtEmail" value="${options.wrongEmail ? "other@example.org" : "viewer@example.org"}"><input id="txtCompanyID" name="company_id" type="hidden" value="984256"><input name="csrf" type="hidden" value="fixture-csrf"><select id="cboGroupMembershipSelect" name="cboGroupMembership" multiple>${["7", "8", "2886364"].map((id) => `<option value="${id}" ${selected.includes(id) ? "selected" : ""}>${id === "2886364" ? "Administrators" : id}</option>`).join("")}</select><button>Save</button></form>`,
+                  body: `<form method="POST" action="${options.action || "/User/AjaxEditUser"}"><input id="txtEmail" name="txtEmail" value="${options.wrongEmail ? "other@example.org" : "viewer@example.org"}"><input id="txtCompanyID" name="company_id" type="hidden" value="984256"><input name="csrf" type="hidden" value="fixture-csrf"><select id="cboGroupMembershipSelect" name="cboGroupMembership" multiple>${["7", "8", "2886364"].map((id) => `<option value="${id}" ${selected.includes(id) ? "selected" : ""}>${id === "2886364" ? "Administrators" : id}</option>`).join("")}</select><button${options.disabledSave ? " disabled" : ""}>Save</button></form>`,
                 });
               },
             };
@@ -111,6 +120,16 @@ test("readback exposes failed upstream persistence rather than reporting submitt
     ["7"],
   );
   assert.equal(f.writes, 1);
+});
+
+test("a disabled Save reports the response timeout without an unhandled rejection", async () => {
+  const f = await fixture({ disabledSave: true });
+  await assert.rejects(
+    f.update({ email: "viewer@example.org", groupIds: ["8"] }),
+    { permissionStage: "group_submission" },
+  );
+  assert.equal(f.writes, 0);
+  assert.equal(f.closed, true);
 });
 
 test("explicit viewer ID bypasses account lookup but still rejects a different identity", async () => {
