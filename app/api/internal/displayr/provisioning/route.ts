@@ -1,6 +1,7 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { getServiceSupabase } from "@/lib/supabase/server";
+import { getDisplayrWorkspaceEnrollmentIds } from "@/lib/portal/displayr-enrollment";
 import {
   ensureProvisioning,
   openProvisioningCredential,
@@ -147,6 +148,7 @@ export async function POST(req: NextRequest) {
       )
         return json({ error: "Invalid request" }, 400);
       const excluded = new Set(body.existingUserIds);
+      const workspaceUserIds = await getDisplayrWorkspaceEnrollmentIds();
       for (let offset = 0; ; offset += 100) {
         const { data, error } = await db
           .from("portal_users")
@@ -158,7 +160,7 @@ export async function POST(req: NextRequest) {
         if (error) throw Error();
         for (const user of data || []) {
           // Startup-configured viewers already exist and must never be recreated.
-          if (excluded.has(user.id) || !(await provisioningEligible(user.id)))
+          if (excluded.has(user.id) || !(await provisioningEligible(user.id, undefined, workspaceUserIds)))
             continue;
           await ensureProvisioning(user.id);
           const claim = await db.rpc("portal_displayr_claim_provisioning", {

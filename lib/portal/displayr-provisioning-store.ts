@@ -1,6 +1,6 @@
 import { hkdfSync, randomBytes } from "node:crypto";
 import { getServiceSupabase } from "@/lib/supabase/server";
-import { isAutomaticDisplayrUser } from "./displayr-gateway-config";
+import { getDisplayrEnrollment } from "./displayr-enrollment";
 import { getDisplayrPermissionPlan } from "./displayr-permission-store";
 import { displayrViewerAlias } from "./displayr-gmail";
 import {
@@ -24,22 +24,13 @@ function key() {
 export function provisioningEnabled() {
   return process.env.DISPLAYR_PROVISIONING_ENABLED === "true";
 }
-export function provisioningEnrolled(userId: string) {
-  const ids = (process.env.DISPLAYR_PROVISIONING_USER_IDS || "")
-    .split(",")
-    .map((x) => x.trim());
-  return provisioningEnabled() && (ids.includes("*") || ids.includes(userId));
-}
 export async function provisioningEligible(
   userId: string,
   scope?: { companyId: string; dashboardSlug: string },
+  workspaceUserIds?: ReadonlySet<string>,
 ) {
-  if (
-    !provisioningEnrolled(userId) ||
-    !isAutomaticDisplayrUser(userId) ||
-    process.env.DISPLAYR_GATEWAY_ENABLED !== "true"
-  )
-    return false;
+  const enrollment = await getDisplayrEnrollment(userId, workspaceUserIds);
+  if (!enrollment.gateway || !enrollment.automatic) return false;
   const db = getServiceSupabase();
   const { data, error } = await db
     .from("portal_users")

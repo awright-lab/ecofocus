@@ -1,8 +1,9 @@
-import { isDisplayrManagedUser } from "@/lib/portal/displayr-gateway-config";
+import { getDisplayrEnrollment, getDisplayrWorkspaceEnrollmentIds } from "@/lib/portal/displayr-enrollment";
 import { timingSafeEqual } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { getServiceSupabase } from "@/lib/supabase/server";
 import { getDisplayrPermissionPlan } from "@/lib/portal/displayr-permission-store";
+import { permissionPlan } from "@/lib/portal/displayr-permissions";
 const headers = {
   "Cache-Control": "no-store",
   "Referrer-Policy": "no-referrer",
@@ -40,6 +41,8 @@ export async function POST(req: NextRequest) {
   const db = getServiceSupabase();
   try {
     if (body.operation === "claim") {
+      if (process.env.DISPLAYR_GATEWAY_ENABLED !== "true") return json({ job: null });
+      const workspaceUserIds = await getDisplayrWorkspaceEnrollmentIds();
       // Keep reconciling previously managed identities after allowlist removal,
       // including portal deletion, so access removal is not silently abandoned.
       const prior: { user_id: string; next_attempt_at: string }[] = [];
@@ -67,7 +70,6 @@ export async function POST(req: NextRequest) {
           if (page.data.length < 1000) break;
         }
       }
-      enrolled = enrolled.filter(isDisplayrManagedUser);
       const due = new Map(
         prior.map((state) => [
           state.user_id,
@@ -75,10 +77,15 @@ export async function POST(req: NextRequest) {
         ]),
       );
       const candidates = [
-        ...new Set([...enrolled, ...prior.map((state) => state.user_id)]),
+        ...new Set([...enrolled, ...workspaceUserIds, ...due.keys()]),
       ].sort((a, b) => (due.get(a) || 0) - (due.get(b) || 0));
       for (const userId of candidates) {
-        const plan = await getDisplayrPermissionPlan(userId);
+        const { managed, gateway } = await getDisplayrEnrollment(userId, workspaceUserIds);
+        if (!managed && (gateway || !due.has(userId))) continue;
+        // A formerly managed viewer still needs a job to remove its groups.
+        const plan = managed
+          ? await getDisplayrPermissionPlan(userId)
+          : permissionPlan({ userId, assignments: [] });
         const claim = await db.rpc("portal_displayr_claim_permissions", {
           p_user_id: userId,
           p_revision: plan.revision,
@@ -108,7 +115,10 @@ export async function POST(req: NextRequest) {
       /^[a-f0-9]{64}$/.test(body.revision) &&
       /^[a-f0-9-]{36}$/.test(body.leaseId)
     ) {
-      const plan = await getDisplayrPermissionPlan(body.userId);
+      const { managed, gateway } = await getDisplayrEnrollment(body.userId);
+      const plan = managed
+        ? await getDisplayrPermissionPlan(body.userId)
+        : permissionPlan({ userId: body.userId, assignments: [] });
       const reasons = new Set([
         "viewer_missing",
         "administrator_unavailable",
@@ -126,7 +136,7 @@ export async function POST(req: NextRequest) {
         "group_submission",
         "group_readback",
       ]);
-      const stale = plan.revision !== body.revision;
+      const stale = plan.revision !== body.revision || (!managed && gateway);
       const verified = !stale && !plan.blocked && body.verified === true;
       const result = await db.rpc("portal_displayr_finish_permissions", {
         p_user_id: body.userId,

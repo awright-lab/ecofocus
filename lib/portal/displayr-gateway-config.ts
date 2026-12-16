@@ -1,33 +1,28 @@
-export function isAutomaticDisplayrUser(userId: string) {
-  const ids = (process.env.DISPLAYR_PROVISIONING_USER_IDS || "")
-    .split(",")
-    .map((id) => id.trim());
-  const legacy = (process.env.DISPLAYR_GATEWAY_PILOT_USER_IDS || "")
-    .split(",")
-    .map((id) => id.trim());
+function includesViewer(ids: string | undefined, userId: string) {
+  return Boolean(userId) && (ids || "").split(",").some((entry) => {
+    const id = entry.trim();
+    return id === userId || id === "*";
+  });
+}
+
+export function isLegacyDisplayrPilotUser(userId: string) {
+  return includesViewer(process.env.DISPLAYR_GATEWAY_PILOT_USER_IDS, userId);
+}
+
+export function isAutomaticDisplayrUser(userId: string, workspaceApproved = false) {
   return (
     Boolean(userId) &&
     process.env.DISPLAYR_PROVISIONING_ENABLED === "true" &&
-    !legacy.includes(userId) &&
-    !legacy.includes("*") &&
-    (ids.includes("*") || ids.includes(userId))
+    !isLegacyDisplayrPilotUser(userId) &&
+    (workspaceApproved || includesViewer(process.env.DISPLAYR_PROVISIONING_USER_IDS, userId))
   );
 }
 // Edge-safe configuration; never import server credentials into middleware.
-export function isDisplayrGatewayPilotUser(userId: string) {
+export function isDisplayrGatewayPilotUser(userId: string, workspaceApproved = false) {
   return (
     Boolean(userId) &&
     process.env.DISPLAYR_GATEWAY_ENABLED === "true" &&
-    (isAutomaticDisplayrUser(userId) ||
-      [
-        process.env.DISPLAYR_GATEWAY_PILOT_USER_IDS,
-        process.env.DISPLAYR_GATEWAY_MANAGED_USER_IDS,
-      ]
-        .filter(Boolean)
-        .join(",")
-        .split(",")
-        .map((value) => value.trim())
-        .some((id) => id === userId || id === "*"))
+    (isDisplayrManagedUser(userId, workspaceApproved) || isLegacyDisplayrPilotUser(userId))
   );
 }
 
@@ -95,13 +90,10 @@ export function isDisplayrPrivateTestScope(
   }
 }
 
-export function isDisplayrManagedUser(userId: string) {
+export function isDisplayrManagedUser(userId: string, workspaceApproved = false) {
   return (
-    isDisplayrGatewayPilotUser(userId) &&
-    (isAutomaticDisplayrUser(userId) ||
-      (process.env.DISPLAYR_GATEWAY_MANAGED_USER_IDS || "")
-        .split(",")
-        .map((id) => id.trim())
-        .some((id) => id === userId || id === "*"))
+    process.env.DISPLAYR_GATEWAY_ENABLED === "true" &&
+    (isAutomaticDisplayrUser(userId, workspaceApproved) ||
+      includesViewer(process.env.DISPLAYR_GATEWAY_MANAGED_USER_IDS, userId))
   );
 }

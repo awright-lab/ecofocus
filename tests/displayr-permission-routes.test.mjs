@@ -6,17 +6,33 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { build } from "esbuild";
 import { NextRequest } from "next/server.js";
-test("worker endpoint rejects browser calls and never verifies a stale plan", async () => {
+test("worker handles workspace-enrolled viewers and reconciles revocation", async () => {
   const dir = await mkdtemp(join(tmpdir(), "displayr-sync-route-"));
   const old = process.env.DISPLAYR_PERMISSION_SYNC_SECRET;
   process.env.DISPLAYR_PERMISSION_SYNC_SECRET = "x".repeat(32);
   const fixture = (globalThis.__permissionRoute = {
     revision: "b".repeat(64),
     writes: [],
+    approved: true,
+    lookupUnavailable: false,
     db: {
-      rpc: async (name, args) => {
+      from(table) {
+        assert.equal(table, "portal_displayr_permission_sync");
+        return { select: () => ({ order: () => ({ range: async () => ({
+          data: [{ user_id: "u", next_attempt_at: new Date().toISOString() }],
+        }) }) }) };
+      },
+      rpc(name, args) {
+        if (name === "portal_displayr_enrolled_workspace_users") {
+          const result = fixture.lookupUnavailable
+            ? { error: { code: "fixture" } }
+            : { data: fixture.approved ? [{ user_id: "u" }] : [] };
+          return args.p_user_id === null
+            ? { order: () => ({ range: async () => result }) }
+            : result;
+        }
         fixture.writes.push({ name, args });
-        return { data: true };
+        return { data: name === "portal_displayr_claim_permissions" ? "fixture-lease" : true };
       },
     },
   });
@@ -27,6 +43,13 @@ test("worker endpoint rejects browser calls and never verifies a stale plan", as
       bundle: true,
       platform: "node",
       format: "esm",
+      define: {
+        "process.env.DISPLAYR_GATEWAY_ENABLED": '"true"',
+        "process.env.DISPLAYR_PROVISIONING_ENABLED": '"true"',
+        "process.env.DISPLAYR_PROVISIONING_USER_IDS": '""',
+        "process.env.DISPLAYR_GATEWAY_MANAGED_USER_IDS": '""',
+        "process.env.DISPLAYR_GATEWAY_PILOT_USER_IDS": '""',
+      },
       plugins: [
         {
           name: "adapters",
@@ -47,7 +70,7 @@ test("worker endpoint rejects browser calls and never verifies a stale plan", as
             b.onLoad({ filter: /.*/, namespace: "fixture" }, (a) => ({
               contents: a.path.includes("supabase")
                 ? "export const getServiceSupabase=()=>globalThis.__permissionRoute.db;"
-                : "export const getDisplayrPermissionPlan=async()=>({revision:globalThis.__permissionRoute.revision,blocked:false});",
+                : "export const getDisplayrPermissionPlan=async()=>({revision:globalThis.__permissionRoute.revision,groupIds:['7'],blocked:false});",
             }));
           },
         },
@@ -61,13 +84,13 @@ test("worker endpoint rejects browser calls and never verifies a stale plan", as
       leaseId: "12345678-1234-1234-1234-123456789012",
       verified: true,
     };
-    const req = (headers) =>
+    const req = (headers, input = body) =>
       new NextRequest(
         "https://portal.ecofocusresearch.com/api/internal/displayr/permissions",
         {
           method: "POST",
           headers: { "Content-Type": "application/json", ...headers },
-          body: JSON.stringify(body),
+          body: JSON.stringify(input),
         },
       );
     assert.equal((await POST(req({}))).status, 401);
@@ -90,8 +113,28 @@ test("worker endpoint rejects browser calls and never verifies a stale plan", as
     assert.equal(fixture.writes[0].args.p_status, "pending");
     assert.equal(fixture.writes[0].args.p_reason, "assignments_changed");
     fixture.revision = body.revision;
-    await POST(req({ Authorization: "Bearer " + "x".repeat(32) }));
+    const authorization = { Authorization: "Bearer " + "x".repeat(32) };
+    await POST(req(authorization));
     assert.equal(fixture.writes[1].args.p_status, "verified");
+
+    const { job: active } = await (await POST(req(authorization, { operation: "claim" }))).json();
+    assert.equal(active.userId, "u");
+    assert.deepEqual(active.groupIds, ["7"]);
+    assert.equal(active.revision, fixture.revision);
+
+    fixture.approved = false;
+    await POST(req(authorization));
+    assert.equal(fixture.writes.at(-1).args.p_status, "pending");
+    const { job: revoked } = await (await POST(req(authorization, { operation: "claim" }))).json();
+    assert.deepEqual(revoked.groupIds, []);
+    assert.notEqual(revoked.revision, active.revision);
+    await POST(req(authorization, { ...body, revision: revoked.revision }));
+    assert.equal(fixture.writes.at(-1).args.p_status, "verified");
+
+    fixture.lookupUnavailable = true;
+    const writes = fixture.writes.length;
+    assert.equal((await POST(req(authorization, { operation: "claim" }))).status, 503);
+    assert.equal(fixture.writes.length, writes);
   } finally {
     if (old === undefined) delete process.env.DISPLAYR_PERMISSION_SYNC_SECRET;
     else process.env.DISPLAYR_PERMISSION_SYNC_SECRET = old;
@@ -129,6 +172,9 @@ test("admin mapping changes require an actual admin session, same origin and res
     recoveryAccepted: false,
     db: {
       async rpc(name, args) {
+        if (name === "portal_displayr_enrolled_workspace_users") {
+          return { data: args.p_user_id === "viewer" ? [{ user_id: "viewer" }] : [] };
+        }
         assert.equal(name, "portal_displayr_resume_invitation");
         fixture.recoveryRequests.push(args);
         return { data: fixture.recoveryAccepted };
@@ -202,7 +248,8 @@ test("admin mapping changes require an actual admin session, same origin and res
       define: {
         "process.env.DISPLAYR_GATEWAY_ENABLED": '"true"',
         "process.env.DISPLAYR_PROVISIONING_ENABLED": '"true"',
-        "process.env.DISPLAYR_PROVISIONING_USER_IDS": '"viewer"',
+        "process.env.DISPLAYR_PROVISIONING_USER_IDS": '""',
+        "process.env.DISPLAYR_GATEWAY_MANAGED_USER_IDS": '""',
         "process.env.DISPLAYR_GATEWAY_PILOT_USER_IDS": '""',
       },
       plugins: [

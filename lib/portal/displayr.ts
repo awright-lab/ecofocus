@@ -2,13 +2,14 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import type { PortalDashboard } from "@/lib/portal/types";
 import { getPortalAnyActiveDashboardConfigBySlug } from "@/lib/portal/data";
 import { getServiceSupabase } from "@/lib/supabase/server";
-import { isDisplayrGatewayPilotUser } from "./displayr-gateway-config";
+import { getDisplayrEnrollment } from "./displayr-enrollment";
 
 type DisplayrEmbedState = {
   iframeSrc: string | null;
   isConfigured: boolean;
   accessMode: PortalDashboard["embedAccess"];
   requiresDisplayrLogin: boolean;
+  viewerUsesGateway: boolean;
   configSource: "database" | "development_fallback" | "missing";
 };
 
@@ -161,7 +162,10 @@ export async function getDisplayrEmbedState(
   viewerCompanyId = targetCompanyId,
   allowGlobalFallback = false,
 ): Promise<DisplayrEmbedState> {
-  const databaseUrl = await getCompanyDashboardConfigUrl(targetCompanyId, dashboard.slug);
+  const [databaseUrl, enrollment] = await Promise.all([
+    getCompanyDashboardConfigUrl(targetCompanyId, dashboard.slug),
+    getDisplayrEnrollment(userId),
+  ]);
   const fallbackConfig = !databaseUrl && allowGlobalFallback ? await getPortalAnyActiveDashboardConfigBySlug(dashboard.slug) : null;
   const fallbackUrl = fallbackConfig ? normalizeDisplayrUrl(fallbackConfig.displayrEmbedUrl) : null;
   const devFallbackUrl = getDevFallbackUrl(dashboard);
@@ -207,7 +211,8 @@ export async function getDisplayrEmbedState(
     iframeSrc,
     isConfigured: Boolean(resolvedUrl),
     accessMode: dashboard.embedAccess,
-    requiresDisplayrLogin: !isDisplayrGatewayPilotUser(userId) && dashboard.embedAccess === "displayr_login_required",
+    requiresDisplayrLogin: !enrollment.gateway && dashboard.embedAccess === "displayr_login_required",
+    viewerUsesGateway: enrollment.gateway,
     configSource,
   };
 }

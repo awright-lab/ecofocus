@@ -7,7 +7,7 @@ import {
 } from "@/lib/portal/displayr";
 import { getPortalDashboardForUser } from "@/lib/portal/data";
 import { getSession } from "@/lib/supabase/server";
-import { isDisplayrGatewayPilotUser } from "@/lib/portal/displayr-gateway-config";
+import { getDisplayrEnrollment, hasDisplayrManagedHistory } from "@/lib/portal/displayr-enrollment";
 import { launchDisplayrGateway } from "@/lib/portal/displayr-gateway";
 import { displayrGatewayFailureCode } from "@/lib/portal/displayr-gateway-diagnostics";
 
@@ -34,7 +34,17 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "Embed token does not match this portal session." }, { status: 403, headers: NOINDEX_HEADERS });
   }
 
-  if (isDisplayrGatewayPilotUser(access.user.id)) {
+  let viewerUsesGateway: boolean;
+  try {
+    viewerUsesGateway = (await getDisplayrEnrollment(access.user.id)).gateway;
+    if (!viewerUsesGateway && await hasDisplayrManagedHistory(access.user.id)) {
+      return NextResponse.json({ error: "Displayr viewer enrollment is required." }, { status: 403, headers: NOINDEX_HEADERS });
+    }
+  } catch {
+    return NextResponse.json({ error: "Displayr enrollment is unavailable." }, { status: 503, headers: NOINDEX_HEADERS });
+  }
+
+  if (viewerUsesGateway) {
     if (!access.session || access.isPreviewMode || payload.targetCompanyId !== access.company.id) {
       return NextResponse.json({ error: "Pilot requires your own authenticated workspace session." }, { status: 403, headers: NOINDEX_HEADERS });
     }

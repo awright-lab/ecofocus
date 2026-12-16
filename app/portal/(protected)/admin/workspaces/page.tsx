@@ -3,6 +3,7 @@ import { ChevronRight, LayoutDashboard, Mail, Plus, UserPlus } from "lucide-reac
 import { AdminWorkspaceAccessCard } from "@/components/portal/AdminWorkspaceAccessCard";
 import { AdminSubscriptionRecoveryForm } from "@/components/portal/AdminSubscriptionRecoveryForm";
 import { AdminWorkspaceDeleteCard } from "@/components/portal/AdminWorkspaceDeleteCard";
+import { AdminWorkspaceDisplayrEnrollment } from "@/components/portal/AdminWorkspaceDisplayrEnrollment";
 import { AdminWorkspaceInvoiceForm } from "@/components/portal/AdminWorkspaceInvoiceForm";
 import { AdminWorkspacePicker } from "@/components/portal/AdminWorkspacePicker";
 import { AdminWorkspaceProvisioningForm } from "@/components/portal/AdminWorkspaceProvisioningForm";
@@ -71,6 +72,19 @@ async function getWorkspaceDisplayrGroup(workspaceId: string) {
   }
 }
 
+async function getWorkspaceDisplayrEnrollment(companyId: string): Promise<boolean | null> {
+  try {
+    const { data, error } = await getServiceSupabase()
+      .from("portal_displayr_workspace_enrollments")
+      .select("company_id")
+      .eq("company_id", companyId)
+      .maybeSingle();
+    return error ? null : Boolean(data);
+  } catch {
+    return null;
+  }
+}
+
 export default async function AdminWorkspacesPage({
   searchParams,
 }: {
@@ -89,6 +103,8 @@ export default async function AdminWorkspacesPage({
         const selectedCompany = clientCompanies.find((company) => company.id === selectedCompanyParam) || clientCompanies[0];
         const selectedCompanyId = selectedCompany?.id || "";
         const showHandoff = selectedView === "access";
+        const showDisplayrEnrollment = selectedView === "users" && Boolean(access.session) && !access.isPreviewMode &&
+          (selectedCompany?.subscriberType === "brand" || selectedCompany?.subscriberType === "agency");
         const [
           dashboardCatalog,
           selectedSubscription,
@@ -99,6 +115,7 @@ export default async function AdminWorkspacesPage({
           accessEmailLogs,
           assignedUsers,
           displayrGroup,
+          displayrEnrollment,
         ] = await Promise.all([
           selectedView === "create" ? getPortalDashboardCatalog() : [],
           selectedCompany && selectedView !== "create" ? getPortalSubscriptionByCompany(selectedCompanyId) : null,
@@ -117,6 +134,7 @@ export default async function AdminWorkspacesPage({
             ? getPortalAssignedUsersByCompany(selectedCompanyId).catch(() => null) : [],
           selectedCompany && selectedView === "overview" && process.env.DISPLAYR_WORKSPACE_GROUPS_ENABLED === "true"
             ? getWorkspaceDisplayrGroup(selectedCompanyId) : null,
+          showDisplayrEnrollment ? getWorkspaceDisplayrEnrollment(selectedCompanyId) : null,
         ]);
         const selectedActiveDashboardConfigs = selectedDashboardConfigs.filter(
           (config) => config.isActive && config.displayrEmbedUrl,
@@ -301,6 +319,13 @@ export default async function AdminWorkspacesPage({
 
             {selectedView === "users" ? (
               <section className="grid items-start gap-5 xl:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+                {showDisplayrEnrollment ? (
+                  <AdminWorkspaceDisplayrEnrollment
+                    key={selectedCompanyId}
+                    companyId={selectedCompanyId}
+                    initialEnabled={displayrEnrollment}
+                  />
+                ) : null}
                 <div className="rounded-md border border-slate-200 bg-white p-5 sm:p-6">
                   {selectedCompany && selectedSubscription ? (
                     <>

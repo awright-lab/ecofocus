@@ -10,7 +10,7 @@ import {
   getDisplayrPermissionPlan,
   getDisplayrPermissionState,
 } from "@/lib/portal/displayr-permission-store";
-import { isAutomaticDisplayrUser, isDisplayrManagedUser } from "@/lib/portal/displayr-gateway-config";
+import { getDisplayrEnrollment } from "@/lib/portal/displayr-enrollment";
 import {
   invitationRepairReason,
   invitationRepairWindowOpen,
@@ -103,15 +103,15 @@ export async function GET(req: NextRequest) {
       results.push(
         ...(await Promise.all(
           ids.slice(offset, offset + 10).map(async (userId) => {
-            const [plan, state] = await Promise.all([
+            const [plan, state, enrollment] = await Promise.all([
               getDisplayrPermissionPlan(userId),
               getDisplayrPermissionState(userId),
+              getDisplayrEnrollment(userId),
             ]);
             const provisioning = onboarding.get(userId);
             const repair = parseInvitationRepair(provisioning?.reason);
             const canManageInvitation =
-              process.env.DISPLAYR_GATEWAY_ENABLED === "true" &&
-              isAutomaticDisplayrUser(userId) &&
+              enrollment.gateway && enrollment.automatic &&
               !plan.blocked &&
               plan.groupIds.length > 0 &&
               plan.assignments.some(
@@ -128,7 +128,7 @@ export async function GET(req: NextRequest) {
             return {
               userId,
               name: users.data.find((u) => u.id === userId)?.name || userId,
-              ...(isDisplayrManagedUser(userId)
+              ...(enrollment.managed
                 ? permissionStatus(plan, state)
                 : { status: "needs_attention", reason: "viewer_not_enrolled" }),
               checkedAt: state?.checked_at || null,

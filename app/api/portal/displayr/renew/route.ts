@@ -2,7 +2,7 @@ import { getPortalOrigin } from '@/lib/portal/host';
 import { NextRequest, NextResponse } from 'next/server';
 import { getPortalAccessContext } from '@/lib/portal/auth';
 import { getServerSupabase } from '@/lib/supabase/server';
-import { isDisplayrGatewayPilotUser } from '@/lib/portal/displayr-gateway-config';
+import { getDisplayrEnrollment } from '@/lib/portal/displayr-enrollment';
 import { launchDisplayrGateway } from '@/lib/portal/displayr-gateway';
 
 const headers = { 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' };
@@ -27,7 +27,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Invalid request' }, { status: 400, headers });
     }
     const access = await getPortalAccessContext();
-    if (!access?.session || access.isPreviewMode || !isDisplayrGatewayPilotUser(access.user.id)) {
+    if (!access?.session || access.isPreviewMode || !(await getDisplayrEnrollment(access.user.id)).gateway) {
       return NextResponse.json({ error: 'Session unavailable' }, { status: 403, headers });
     }
     const supabase = await getServerSupabase();

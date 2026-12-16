@@ -14,6 +14,7 @@ test("provisioning requires a private worker, current lease, eligibility and per
   const f = (globalThis.__provisionRoute = {
     enabled: true,
     eligible: true,
+    workspaceUserIds: new Set(["u"]),
     row: {
       email: "viewer@example.org",
       stage: "credentials_verified",
@@ -109,15 +110,17 @@ test("provisioning requires a private worker, current lease, eligibility and per
             b.onResolve(
               {
                 filter:
-                  /^@\/lib\/(supabase\/server|portal\/(displayr-provisioning-store|displayr-permission-store|displayr-mailbox-reader))$/,
+                  /^@\/lib\/(supabase\/server|portal\/(displayr-enrollment|displayr-provisioning-store|displayr-permission-store|displayr-mailbox-reader))$/,
               },
               (a) => ({ path: a.path, namespace: "fixture" }),
             );
             b.onLoad({ filter: /.*/, namespace: "fixture" }, (a) => ({
               contents: a.path.includes("supabase")
                 ? "export const getServiceSupabase=()=>globalThis.__provisionRoute.db;"
-                : a.path.endsWith("displayr-provisioning-store")
-                  ? 'export const provisioningEnabled=()=>globalThis.__provisionRoute.enabled;export const provisioningEligible=async()=>globalThis.__provisionRoute.eligible;export const ensureProvisioning=async()=>{};export const openProvisioningCredential=()=>{const fixture=globalThis.__provisionRoute;if(!fixture.fixtureCredential)throw Error("Unexpected credential read");return fixture.fixtureCredential};'
+                : a.path.endsWith("displayr-enrollment")
+                  ? "export const getDisplayrWorkspaceEnrollmentIds=async()=>globalThis.__provisionRoute.workspaceUserIds;"
+                  : a.path.endsWith("displayr-provisioning-store")
+                    ? 'export const provisioningEnabled=()=>globalThis.__provisionRoute.enabled;export const provisioningEligible=async(id,scope,workspaceIds)=>{const f=globalThis.__provisionRoute;if(workspaceIds!==undefined&&workspaceIds!==f.workspaceUserIds)throw Error("Unexpected workspace enrollment");return f.eligible};export const ensureProvisioning=async()=>{};export const openProvisioningCredential=()=>{const fixture=globalThis.__provisionRoute;if(!fixture.fixtureCredential)throw Error("Unexpected credential read");return fixture.fixtureCredential};'
                   : a.path.endsWith("displayr-permission-store")
                     ? 'export const getDisplayrPermissionPlan=async()=>globalThis.__provisionRoute.plan;export const getDisplayrPermissionState=async()=>globalThis.__provisionRoute.state;'
                     : 'export const getProvisioningMailboxReader=async()=>{throw Error("Unexpected mailbox read")};',
