@@ -3,6 +3,7 @@ import { getPortalAccessContext } from "@/lib/portal/auth";
 import { getServiceSupabase } from "@/lib/supabase/server";
 import { hasPortalWriteOrigin } from "@/lib/portal/host";
 import {
+  DisplayrCompanyIdUsedAsGroup,
   validateDisplayrBinding,
   permissionStatus,
 } from "@/lib/portal/displayr-permissions";
@@ -350,11 +351,12 @@ export async function POST(req: NextRequest) {
       projectId: body.projectId,
       groupIds: body.groupIds,
     });
-  } catch {
+  } catch (error) {
     return json(
       {
-        error:
-          "Enter a valid project ID and restricted viewing group IDs matching the assigned report.",
+        error: error instanceof DisplayrCompanyIdUsedAsGroup
+          ? error.message
+          : "Enter a valid project ID and restricted viewing group IDs matching the assigned report.",
       },
       400,
     );

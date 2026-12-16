@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  DisplayrCompanyIdUsedAsGroup,
   permissionPlan,
   permissionStatus,
   validateDisplayrBinding,
@@ -14,6 +15,21 @@ const assignment = (companyId, projectId, groupIds) => ({
     projectId,
     groupIds,
   },
+});
+
+test("the Displayr company ID is rejected as a viewer group in new and saved mappings", () => {
+  const key = "DISPLAYR_SYNC_COMPANY_ID";
+  const previous = process.env[key];
+  try {
+    process.env[key] = "12345";
+    const incorrect = assignment("a", "123", ["12345"]);
+    assert.throws(() => validateDisplayrBinding(incorrect.binding), DisplayrCompanyIdUsedAsGroup);
+    assert.equal(permissionPlan({ userId: "u", assignments: [incorrect] }).blocked, true);
+    assert.deepEqual(validateDisplayrBinding(assignment("a", "123", ["45678"]).binding).groupIds, ["45678"]);
+  } finally {
+    if (previous === undefined) delete process.env[key];
+    else process.env[key] = previous;
+  }
 });
 test("permission union retains groups needed by other workspaces and supports removing all groups", () => {
   const first = assignment("a", "123", ["1", "2"]),

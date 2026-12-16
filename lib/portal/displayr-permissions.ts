@@ -18,6 +18,12 @@ export type DisplayrSnapshot = {
 const forbiddenGroups = new Set(["2886362", "2886363", "2886364"]);
 const numericId = /^[1-9][0-9]{0,15}$/;
 
+export class DisplayrCompanyIdUsedAsGroup extends Error {
+  constructor() {
+    super("Use the ID of the viewing group in Displayr Account Settings → Groups. The ID entered belongs to the Displayr company.");
+  }
+}
+
 export function validateDisplayrBinding(value: DisplayrBinding) {
   if (
     !value ||
@@ -36,6 +42,8 @@ export function validateDisplayrBinding(value: DisplayrBinding) {
       "Use a numeric project ID and verified, restricted viewing group IDs.",
     );
   }
+  const companyId = process.env.DISPLAYR_SYNC_COMPANY_ID?.trim();
+  if (companyId && value.groupIds.includes(companyId)) throw new DisplayrCompanyIdUsedAsGroup();
   const url = new URL(value.sourceUrl);
   if (
     url.origin !== "https://app.displayr.com" ||
