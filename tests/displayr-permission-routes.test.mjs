@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { build } from "esbuild";
 import { NextRequest } from "next/server.js";
-test("worker handles workspace-enrolled viewers and reconciles revocation", async () => {
+test("worker handles workspace-enrolled viewers and reconciles revocation", async (t) => {
   const dir = await mkdtemp(join(tmpdir(), "displayr-sync-route-"));
   const old = process.env.DISPLAYR_PERMISSION_SYNC_SECRET;
   process.env.DISPLAYR_PERMISSION_SYNC_SECRET = "x".repeat(32);
@@ -116,6 +116,26 @@ test("worker handles workspace-enrolled viewers and reconciles revocation", asyn
     const authorization = { Authorization: "Bearer " + "x".repeat(32) };
     await POST(req(authorization));
     assert.equal(fixture.writes[1].args.p_status, "verified");
+
+    const logs = t.mock.method(console, "warn", () => {});
+    await POST(req(authorization, {
+      ...body,
+      verified: false,
+      reason: "group_update_failed",
+      stage: "group_submission",
+      submissionDiagnostic: {
+        exactPostObserved: false,
+        saveCount: 1,
+        blockedTransport: "xhr",
+        responseStatus: "private body",
+        email: "private@example.org",
+      },
+    }));
+    assert.equal(fixture.writes.at(-1).args.p_reason, "group_update_failed:group_submission");
+    assert.deepEqual(logs.mock.calls[0].arguments, [
+      "[displayr-permissions] group submission diagnostic",
+      { viewer: "0bfe935e70c3", exactPostObserved: false, blockedTransport: "xhr", saveCount: 1 },
+    ]);
 
     const { job: active } = await (await POST(req(authorization, { operation: "claim" }))).json();
     assert.equal(active.userId, "u");

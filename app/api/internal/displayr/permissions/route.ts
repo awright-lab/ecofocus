@@ -1,5 +1,5 @@
 import { getDisplayrEnrollment, getDisplayrWorkspaceEnrollmentIds } from "@/lib/portal/displayr-enrollment";
-import { timingSafeEqual } from "node:crypto";
+import { createHash, timingSafeEqual } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { getServiceSupabase } from "@/lib/supabase/server";
 import { getDisplayrPermissionPlan } from "@/lib/portal/displayr-permission-store";
@@ -10,6 +10,23 @@ const headers = {
 };
 const json = (body: unknown, status = 200) =>
   NextResponse.json(body, { status, headers });
+
+function summarizeGroupSubmission(value: unknown) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const input = value as Record<string, unknown>;
+  const summary: Record<string, boolean | number | string> = {};
+  for (const key of ["saveDisabled", "clickFailed", "responseTimedOut", "exactPostObserved", "otherEditPostBlocked", "bootstrapBlocked"]) {
+    if (typeof input[key] === "boolean") summary[key] = input[key];
+  }
+  for (const key of ["transport", "blockedTransport"]) {
+    if (typeof input[key] === "string" && ["document", "xhr", "fetch", "other"].includes(input[key])) summary[key] = input[key];
+  }
+  if (typeof input.saveCount === "number" && [0, 1, 2].includes(input.saveCount)) summary.saveCount = input.saveCount;
+  if (typeof input.responseStatus === "number" && Number.isInteger(input.responseStatus) &&
+    input.responseStatus >= 100 && input.responseStatus <= 599) summary.responseStatus = input.responseStatus;
+  return Object.keys(summary).length ? summary : null;
+}
+
 export async function POST(req: NextRequest) {
   const secret = process.env.DISPLAYR_PERMISSION_SYNC_SECRET || "";
   const actual = Buffer.from(req.headers.get("authorization") || "");
@@ -157,6 +174,13 @@ export async function POST(req: NextRequest) {
                 : "group_update_failed",
       });
       if (result.error) throw new Error();
+      if (result.data === true && !stale && !verified && body.reason === "group_update_failed" && body.stage === "group_submission") {
+        const summary = summarizeGroupSubmission(body.submissionDiagnostic);
+        if (summary) console.warn("[displayr-permissions] group submission diagnostic", {
+          viewer: createHash("sha256").update(body.userId).digest("hex").slice(0, 12),
+          ...summary,
+        });
+      }
       return json({ accepted: result.data === true });
     }
     return json({ error: "Invalid operation" }, 400);
