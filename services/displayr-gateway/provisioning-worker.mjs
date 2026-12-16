@@ -153,23 +153,26 @@ export function createProvisioningWorker({
           invitationMissing &&
           job.inspectInvitationForm === true
         ) {
-          if (!invitationInspections.has(job.userId)) {
-            const groupId = job.invitationInspectionGroupId;
+          const {
+            invitationInspectionGroupId: groupId,
+            invitationInspectionRevision: revision,
+          } = job;
+          let cached = invitationInspections.get(job.userId);
+          if (!cached || cached.groupId !== groupId || cached.revision !== revision) {
             const variants = typeof groupId === "string" && /^[1-9]\d{0,15}$/.test(groupId)
               ? [{ variant: "empty_group" }, { variant: "verified_group", groupId }]
               : [{}];
             const inspections = [];
-            for (const { groupId, variant } of variants) {
+            for (const { groupId: selectedGroupId, variant } of variants) {
               const diagnostic = await browser.inspectInvitationSubmission({
                 email: job.credential.email,
                 fullName: job.fullName,
-                ...(groupId ? { groupId } : {}),
+                ...(selectedGroupId ? { groupId: selectedGroupId } : {}),
               }).catch(() => null);
               inspections.push({
                 diagnostic,
                 variant,
-                groupId,
-                revision: groupId ? job.invitationInspectionRevision : undefined,
+                groupId: selectedGroupId,
                 reported: false,
               });
               if (diagnostic) {
@@ -181,14 +184,15 @@ export function createProvisioningWorker({
                 console.warn("[displayr-provisioning] invitation form inspection unavailable");
               }
             }
-            invitationInspections.set(job.userId, inspections);
+            cached = { groupId, revision, inspections };
+            invitationInspections.set(job.userId, cached);
           }
-          for (const inspection of invitationInspections.get(job.userId)) {
+          for (const inspection of cached.inspections) {
             if (!inspection.diagnostic || inspection.reported) continue;
             const collection = await call("invitation_inspection", {
               report: inspection.diagnostic,
               ...(inspection.variant ? { variant: inspection.variant } : {}),
-              ...(inspection.groupId ? { groupId: inspection.groupId, revision: inspection.revision } : {}),
+              ...(inspection.groupId ? { groupId: inspection.groupId, revision } : {}),
             }).catch(() => null);
             inspection.reported = collection?.accepted === true;
             if (!inspection.reported) {

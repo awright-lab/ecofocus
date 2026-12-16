@@ -324,6 +324,86 @@ test("a spent traced invitation is inspected once and its report is retried with
     [["[displayr-provisioning] invitation form inspection report unavailable"]],
   );
 });
+
+test("invitation inspection runs again when the approved group or permission revision changes", async (t) => {
+  t.mock.method(console, "info", () => {});
+  const firstRevision = "a".repeat(64);
+  const nextRevision = "b".repeat(64);
+  const firstApproval = {
+    invitationInspectionGroupId: "12",
+    invitationInspectionRevision: firstRevision,
+  };
+  const secondApproval = { ...firstApproval, invitationInspectionRevision: nextRevision };
+  const scopes = [
+    {},
+    firstApproval,
+    firstApproval,
+    secondApproval,
+    { ...secondApproval, invitationInspectionGroupId: "14" },
+    {},
+  ];
+  const inspectedGroups = [];
+  const reports = [];
+  let claimCount = 0;
+
+  const worker = createProvisioningWorker({
+    endpoint: "https://portal.example/api/internal/displayr/provisioning",
+    secret: "x".repeat(32),
+    viewers: new Map(),
+    viewerIds: {},
+    broker: { invalidate: () => {} },
+    send: async (_url, { body }) => {
+      const request = JSON.parse(body);
+      switch (request.operation) {
+        case "credentials":
+          return Response.json({ records: [] });
+        case "claim":
+          return Response.json({ job: {
+            ...scopes[claimCount],
+            userId: "fixture-viewer",
+            leaseId: `fixture-lease-${++claimCount}`,
+            stage: "invitation_pending",
+            invitationAttempted: true,
+            inspectInvitationForm: true,
+            credential: { email: "fixture@example.org", password: "fixture-password" },
+          } });
+        case "eligible":
+          return Response.json({ eligible: true });
+        case "invitation":
+          return Response.json({ status: "none" });
+        case "invitation_inspection":
+          reports.push(request);
+          return Response.json({ accepted: true });
+        case "release":
+          return Response.json({ accepted: true });
+        default:
+          assert.fail(`Unexpected worker operation: ${request.operation}`);
+      }
+    },
+    browser: {
+      inspectInvitationSubmission: async ({ groupId }) => {
+        inspectedGroups.push(groupId);
+        return { stage: "captured", directoryStatus: "absent", groupCount: groupId ? 1 : 0 };
+      },
+    },
+  });
+
+  for (const _ of scopes) {
+    assert.deepEqual(await worker.tick(), { status: "waiting" });
+  }
+  assert.deepEqual(inspectedGroups, [undefined, undefined, "12", undefined, "12", undefined, "14", undefined]);
+  assert.equal(reports.length, inspectedGroups.length);
+  assert.deepEqual(
+    reports.filter(({ variant }) => variant === "verified_group")
+      .map(({ leaseId, groupId, revision }) => [leaseId, groupId, revision]),
+    [
+      ["fixture-lease-2", "12", firstRevision],
+      ["fixture-lease-4", "12", nextRevision],
+      ["fixture-lease-5", "14", nextRevision],
+    ],
+  );
+});
+
 test("a failed credential refresh preserves working identities and does not claim a job", async () => {
   const viewers = new Map([
     ["existing", { email: "e@example.org", password: "secret" }],
