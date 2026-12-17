@@ -1,6 +1,6 @@
-import Link from "next/link";
 import { ArrowRight, Clock3, LockKeyhole, LockKeyholeOpen } from "lucide-react";
 import type { PortalDashboard } from "@/lib/portal/types";
+import { PortalLink, PortalLinkIcon } from "./PortalLink";
 
 export function DashboardCard({
   dashboard,
@@ -42,13 +42,15 @@ export function DashboardCard({
           <p className="mt-1 text-xs text-amber-800">Dashboard access is paused until hours are reset or expanded.</p>
         </div>
       ) : hasConfiguredAccess ? (
-        <Link
+        <PortalLink
           href={href || `/portal/dashboards/${dashboard.slug}`}
           className="mt-5 inline-flex items-center gap-2 rounded bg-slate-950 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-slate-800"
         >
           <span>Open Dashboard</span>
-          <ArrowRight className="h-4 w-4" />
-        </Link>
+          <PortalLinkIcon>
+            <ArrowRight aria-hidden="true" className="h-4 w-4" />
+          </PortalLinkIcon>
+        </PortalLink>
       ) : (
         <div className="mt-5">
           <span className="inline-flex items-center gap-2 rounded-md border border-slate-200 bg-slate-100 px-4 py-2.5 text-sm font-semibold text-slate-500">

@@ -1,5 +1,5 @@
 import Image from "next/image";
-import Link from "next/link";
+import { PortalLink } from "@/components/portal/PortalLink";
 import { PreviewModeControls } from "@/components/portal/PreviewModeControls";
 import { PortalSessionMenu } from "@/components/portal/PortalSessionMenu";
 import { PortalSidebar } from "@/components/portal/PortalSidebar";
@@ -42,7 +42,7 @@ async function PortalShellInner({
       <header className="border-b border-emerald-950/10 bg-white">
         <div className="flex min-h-16 flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-2 sm:px-6">
           <div className="flex min-w-0 items-center gap-3 sm:gap-5">
-            <Link href="/portal/home" className="shrink-0 rounded-sm focus-visible:outline-emerald-700">
+            <PortalLink href="/portal/home" className="shrink-0 rounded-sm focus-visible:outline-emerald-700">
               <Image
                 src="/images/ef-logo-3.png"
                 alt="EcoFocus home"
@@ -52,7 +52,7 @@ async function PortalShellInner({
                 className="h-auto w-[120px]"
                 priority
               />
-            </Link>
+            </PortalLink>
             <div className="flex min-w-0 items-center gap-2 border-l border-slate-200 pl-3 sm:pl-5">
               {!isSupportAdmin && access.company.logoUrl ? (
                 <Image src={access.company.logoUrl} alt="" width={32} height={32} className="hidden h-8 w-8 object-contain sm:block" />

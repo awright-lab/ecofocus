@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import { PortalLink } from "@/components/portal/PortalLink";
 import { useDeferredValue, useEffect, useState } from "react";
 import { Search } from "lucide-react";
 import { DashboardCard } from "@/components/portal/DashboardCard";
@@ -141,9 +141,9 @@ export function DashboardLibrary({
                       A preview of the dashboards headed your way. We will unlock these next so you can start planning and get excited.
                     </p>
                   </div>
-                  <Link href="/portal/support/new?issueType=Login%20%2F%20Access" className="rounded border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 transition hover:border-emerald-300 hover:text-emerald-700">
+                  <PortalLink href="/portal/support/new?issueType=Login%20%2F%20Access" className="rounded border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 transition hover:border-emerald-300 hover:text-emerald-700">
                     Ask about timing
-                  </Link>
+                  </PortalLink>
                 </div>
                 <div className="grid gap-5 xl:grid-cols-2">
                   {paginatedDashboards

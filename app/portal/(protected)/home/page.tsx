@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { PortalLink } from "@/components/portal/PortalLink";
 import { ArrowRight } from "lucide-react";
 import { DashboardCard } from "@/components/portal/DashboardCard";
 import { PriorityBadge } from "@/components/portal/PriorityBadge";
@@ -86,12 +86,12 @@ export default async function PortalHomePage() {
               <p className="mt-1.5 text-sm text-slate-600">Welcome back, {access.user.name.split(" ")[0]}.</p>
             </div>
             <div className="flex flex-wrap gap-2">
-              <Link href="/portal/admin/support" className="rounded border border-slate-300 px-3 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-50 focus-visible:outline-emerald-700">
+              <PortalLink href="/portal/admin/support" className="rounded border border-slate-300 px-3 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-50 focus-visible:outline-emerald-700">
                 View support queue
-              </Link>
-              <Link href="/portal/admin/workspaces" className="rounded bg-emerald-800 px-3 py-2 text-sm font-semibold text-white hover:bg-emerald-950 focus-visible:outline-emerald-700">
+              </PortalLink>
+              <PortalLink href="/portal/admin/workspaces" className="rounded bg-emerald-800 px-3 py-2 text-sm font-semibold text-white hover:bg-emerald-950 focus-visible:outline-emerald-700">
                 Manage workspaces
-              </Link>
+              </PortalLink>
             </div>
           </div>
           <dl className="grid divide-y divide-slate-200 border-t border-slate-200 sm:grid-cols-3 sm:divide-x sm:divide-y-0">
@@ -111,7 +111,7 @@ export default async function PortalHomePage() {
               <ul className="divide-y divide-slate-200">
                 {limitedTickets.map((ticket) => (
                   <li key={ticket.id}>
-                    <Link href={`/portal/support/tickets/${ticket.id}`} className="block px-5 py-4 hover:bg-emerald-50/50 focus-visible:outline-emerald-700 sm:px-6">
+                    <PortalLink href={`/portal/support/tickets/${ticket.id}`} className="block px-5 py-4 hover:bg-emerald-50/50 focus-visible:outline-emerald-700 sm:px-6">
                       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
                         <h3 className="text-sm font-semibold text-emerald-950">{ticket.subject}</h3>
                         <div className="flex flex-wrap items-center gap-2">
@@ -123,7 +123,7 @@ export default async function PortalHomePage() {
                         <span>{ticket.dashboardName}</span>
                         <span>Updated {formatDate(ticket.updatedAt)}</span>
                       </div>
-                    </Link>
+                    </PortalLink>
                   </li>
                 ))}
               </ul>
@@ -135,9 +135,9 @@ export default async function PortalHomePage() {
           <section className="rounded-md border border-slate-200 bg-white">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-5 py-4 sm:px-6">
               <h2 className="text-lg font-semibold text-emerald-950">Recent audit events</h2>
-              <Link href="/portal/admin/library" className="rounded text-sm font-semibold text-emerald-800 hover:underline focus-visible:outline-emerald-700">
+              <PortalLink href="/portal/admin/library" className="rounded text-sm font-semibold text-emerald-800 hover:underline focus-visible:outline-emerald-700">
                 Dashboard library
-              </Link>
+              </PortalLink>
             </div>
             {recentOperationalEvents.length ? (
               <ul className="divide-y divide-slate-200">
@@ -189,13 +189,13 @@ export default async function PortalHomePage() {
             {access.isPreviewMode ? (
               <span className="text-sm text-slate-600">Request submission disabled in preview.</span>
             ) : (
-              <Link href="/portal/support/new" className="rounded border border-slate-300 px-3 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-50 focus-visible:outline-emerald-700">
+              <PortalLink href="/portal/support/new" className="rounded border border-slate-300 px-3 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-50 focus-visible:outline-emerald-700">
                 Start support request
-              </Link>
+              </PortalLink>
             )}
-            <Link href="/portal/dashboards" className="rounded bg-emerald-800 px-3 py-2 text-sm font-semibold text-white hover:bg-emerald-950 focus-visible:outline-emerald-700">
+            <PortalLink href="/portal/dashboards" className="rounded bg-emerald-800 px-3 py-2 text-sm font-semibold text-white hover:bg-emerald-950 focus-visible:outline-emerald-700">
               Open dashboards
-            </Link>
+            </PortalLink>
           </div>
         </div>
         <dl className="grid divide-y divide-slate-200 border-t border-slate-200 sm:grid-cols-3 sm:divide-x sm:divide-y-0">
@@ -214,9 +214,9 @@ export default async function PortalHomePage() {
           <section className="rounded-md border border-slate-200 bg-white">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-5 py-4 sm:px-6">
               <h2 className="text-lg font-semibold text-emerald-950">Your dashboards</h2>
-              <Link href="/portal/dashboards" className="rounded text-sm font-semibold text-emerald-800 hover:underline focus-visible:outline-emerald-700">
+              <PortalLink href="/portal/dashboards" className="rounded text-sm font-semibold text-emerald-800 hover:underline focus-visible:outline-emerald-700">
                 View all dashboards
-              </Link>
+              </PortalLink>
             </div>
             {dashboards.length ? (
               <div className="grid gap-4 p-5 sm:px-6 xl:grid-cols-2">
@@ -234,14 +234,14 @@ export default async function PortalHomePage() {
             <ul className="divide-y divide-slate-200">
               {articles.map((article) => (
                 <li key={article.id}>
-                  <Link href={`/portal/help/${article.slug}`} className="flex items-center justify-between gap-4 px-5 py-4 hover:bg-emerald-50/50 focus-visible:outline-emerald-700 sm:px-6">
+                  <PortalLink href={`/portal/help/${article.slug}`} className="flex items-center justify-between gap-4 px-5 py-4 hover:bg-emerald-50/50 focus-visible:outline-emerald-700 sm:px-6">
                     <div>
                       <p className="text-xs font-medium text-slate-600">{article.category}</p>
                       <h3 className="mt-1 text-sm font-semibold text-emerald-950">{article.title}</h3>
                       <p className="mt-1 text-sm leading-5 text-slate-600">{article.summary}</p>
                     </div>
                     <ArrowRight aria-hidden="true" className="h-4 w-4 shrink-0 text-emerald-800" />
-                  </Link>
+                  </PortalLink>
                 </li>
               ))}
             </ul>
@@ -251,15 +251,15 @@ export default async function PortalHomePage() {
         <section className="rounded-md border border-slate-200 bg-white">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-5 py-4 sm:px-6">
             <h2 className="text-lg font-semibold text-emerald-950">Recent request updates</h2>
-            <Link href="/portal/support/tickets" className="rounded text-sm font-semibold text-emerald-800 hover:underline focus-visible:outline-emerald-700">
+            <PortalLink href="/portal/support/tickets" className="rounded text-sm font-semibold text-emerald-800 hover:underline focus-visible:outline-emerald-700">
               View requests
-            </Link>
+            </PortalLink>
           </div>
           {limitedTickets.length ? (
             <ul className="divide-y divide-slate-200">
               {limitedTickets.map((ticket) => (
                 <li key={ticket.id}>
-                  <Link href={`/portal/support/tickets/${ticket.id}`} className="block px-5 py-4 hover:bg-emerald-50/50 focus-visible:outline-emerald-700 sm:px-6">
+                  <PortalLink href={`/portal/support/tickets/${ticket.id}`} className="block px-5 py-4 hover:bg-emerald-50/50 focus-visible:outline-emerald-700 sm:px-6">
                     <h3 className="text-sm font-semibold text-emerald-950">{ticket.subject}</h3>
                     <div className="mt-2 flex flex-wrap items-center gap-2">
                       <TicketStatusBadge status={ticket.status} />
@@ -273,7 +273,7 @@ export default async function PortalHomePage() {
                       <span>{ticket.issueType}</span>
                       <span>Updated {formatDate(ticket.updatedAt)}</span>
                     </div>
-                  </Link>
+                  </PortalLink>
                 </li>
               ))}
             </ul>
@@ -281,7 +281,7 @@ export default async function PortalHomePage() {
             <p className="px-5 py-4 text-sm text-slate-600 sm:px-6">No recent support requests.</p>
           )}
           <p className="border-t border-slate-200 px-5 py-4 text-sm text-slate-600 sm:px-6">
-            Find help in the <Link href="/portal/support" className="rounded font-semibold text-emerald-800 hover:underline focus-visible:outline-emerald-700">support center</Link>.
+            Find help in the <PortalLink href="/portal/support" className="rounded font-semibold text-emerald-800 hover:underline focus-visible:outline-emerald-700">support center</PortalLink>.
           </p>
         </section>
       </div>

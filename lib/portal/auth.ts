@@ -1,3 +1,4 @@
+import { cache } from "react";
 import { redirect } from "next/navigation";
 import { cookies } from "next/headers";
 import { getAuthenticatedUser } from "@/lib/supabase/server";
@@ -151,8 +152,11 @@ export async function getPortalAccessContext(): Promise<PortalAccessContext | nu
   };
 }
 
+// Layouts and pages can share authorization work during one server render.
+const getRenderPortalAccessContext = cache(getPortalAccessContext);
+
 export async function requirePortalAccess(redirectTarget = "/portal/home") {
-  const access = await getPortalAccessContext();
+  const access = await getRenderPortalAccessContext();
   if (!access) {
     redirect(`/portal/login?redirect=${encodeURIComponent(redirectTarget)}`);
   }

@@ -1,7 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   Activity,
@@ -18,6 +17,7 @@ import {
 } from "lucide-react";
 import { cx } from "@/lib/utils";
 import type { PortalRole } from "@/lib/portal/types";
+import { PortalLink, PortalLinkIcon } from "./PortalLink";
 
 const clientNavItems = [
   { href: "/portal/home", label: "Home", icon: Home },
@@ -107,7 +107,7 @@ export function PortalSidebar({
                 {section.items.map(({ href, label, icon: Icon }) => {
                   const isActive = normalizedPathname === href || normalizedPathname.startsWith(`${href}/`);
                   return (
-                    <Link
+                    <PortalLink
                       key={href}
                       href={href}
                       aria-current={isActive ? "page" : undefined}
@@ -119,7 +119,9 @@ export function PortalSidebar({
                           : "border-transparent text-white/90 hover:bg-white/10 hover:text-white",
                       )}
                     >
-                      <Icon aria-hidden="true" className="h-4 w-4 shrink-0" />
+                      <PortalLinkIcon>
+                        <Icon aria-hidden="true" className="h-4 w-4" />
+                      </PortalLinkIcon>
                       <span>{label}</span>
                       {href === "/portal/support" && supportNotificationCount > 0 ? (
                         <span className="ml-auto inline-flex min-w-5 items-center justify-center rounded-sm bg-rose-600 px-1.5 py-0.5 text-[11px] font-semibold leading-none text-white">
@@ -127,7 +129,7 @@ export function PortalSidebar({
                           <span aria-label={`${supportNotificationCount} unread updates`}>{supportNotificationCount > 9 ? "9+" : supportNotificationCount}</span>
                         </span>
                       ) : null}
-                    </Link>
+                    </PortalLink>
                   );
                 })}
               </nav>

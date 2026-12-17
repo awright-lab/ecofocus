@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import { PortalLink } from "@/components/portal/PortalLink";
 import { useEffect, useRef, useState } from "react";
 import { ChevronDown, LogOut, UserRound } from "lucide-react";
 
@@ -78,13 +78,13 @@ export function PortalSessionMenu({
               </div>
             ) : null}
             <div className="flex flex-wrap gap-2 pt-1">
-              <Link
+              <PortalLink
                 href="/portal/account"
                 onClick={() => setIsOpen(false)}
                 className="rounded border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-emerald-950 transition hover:bg-emerald-50"
               >
                 Account
-              </Link>
+              </PortalLink>
               {showDevBypassSession ? (
                 <form action="/portal/dev-logout" method="post">
                   <button

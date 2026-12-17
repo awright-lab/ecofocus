@@ -1,5 +1,5 @@
 import { getDisplayrGatewayOrigin } from "@/lib/portal/displayr-gateway-config";
-import Link from "next/link";
+import { PortalLink } from "@/components/portal/PortalLink";
 import { notFound, redirect } from "next/navigation";
 import { ArrowLeft, Clock3, ExternalLink, FileWarning, LifeBuoy } from "lucide-react";
 import { DisplayrEmbedFrame } from "@/components/portal/DisplayrEmbedFrame";
@@ -76,30 +76,30 @@ export default async function PortalDashboardDetailPage({
             <p className="mt-3 text-sm leading-7 text-slate-600">{dashboard.description}</p>
           </div>
           <div className="flex max-w-xl flex-wrap gap-3 xl:justify-end">
-            <Link href="/portal/dashboards" className="rounded border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700">
+            <PortalLink href="/portal/dashboards" className="rounded border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700">
               <span className="inline-flex items-center gap-2">
                 <ArrowLeft className="h-4 w-4" />
                 {isSupportAdmin ? "Back to Dashboard Library" : "Back to Dashboards"}
               </span>
-            </Link>
-            <Link href={`/portal/support?dashboard=${encodeURIComponent(dashboard.name)}`} className="rounded border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700">
+            </PortalLink>
+            <PortalLink href={`/portal/support?dashboard=${encodeURIComponent(dashboard.name)}`} className="rounded border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700">
               Need Help
-            </Link>
+            </PortalLink>
             {access.isPreviewMode ? (
               <span className="rounded-md bg-slate-200 px-4 py-2 text-sm font-semibold text-slate-500">
                 Reporting disabled in preview
               </span>
             ) : (
-              <Link href={`/portal/support/new?dashboard=${encodeURIComponent(dashboard.name)}&issueType=${encodeURIComponent("Possible Bug")}`} className="rounded bg-slate-950 px-4 py-2 text-sm font-semibold text-white">
+              <PortalLink href={`/portal/support/new?dashboard=${encodeURIComponent(dashboard.name)}&issueType=${encodeURIComponent("Possible Bug")}`} className="rounded bg-slate-950 px-4 py-2 text-sm font-semibold text-white">
                 Report an Issue
-              </Link>
+              </PortalLink>
             )}
-            <Link
+            <PortalLink
               href="/portal/help/exporting-charts-and-tables"
               className="rounded border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700"
             >
               Export Tips
-            </Link>
+            </PortalLink>
           </div>
         </div>
       </section>
@@ -161,11 +161,11 @@ export default async function PortalDashboardDetailPage({
             <h3 className="text-lg font-semibold text-slate-950">Related help articles</h3>
             <div className="mt-4 space-y-3">
               {relatedArticles.map((article) => (
-                <Link key={article.id} href={`/portal/help/${article.slug}`} className="block rounded bg-slate-50 p-4 transition hover:bg-slate-100">
+                <PortalLink key={article.id} href={`/portal/help/${article.slug}`} className="block rounded bg-slate-50 p-4 transition hover:bg-slate-100">
                   <p className="text-xs font-semibold uppercase tracking-[0.22em] text-slate-500">{article.category}</p>
                   <p className="mt-2 text-sm font-semibold text-slate-900">{article.title}</p>
                   <p className="mt-2 text-sm text-slate-600">{article.summary}</p>
-                </Link>
+                </PortalLink>
               ))}
             </div>
           </div>
