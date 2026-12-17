@@ -3,6 +3,7 @@ import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { createGateway } from '../../experiments/displayr-gateway/gateway.mjs';
 
 const opaque = () => randomBytes(32).toString('base64url');
+const DASHBOARD_SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const send = (res, status, body) => {
   res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' });
   res.end(JSON.stringify(body));
@@ -25,7 +26,17 @@ function validDecision(value) {
 
 // authorizeScope is a trusted server adapter, never browser input. It must
 // validate the live portal session, workspace, subscription and entitlement.
-export function createPilotService({ gatewayOrigin, portalOrigin, controlSecret, broker, authorizeScope, now = Date.now, upstreamOrigin = 'https://app.displayr.com', assetOrigins = [] }) {
+export function createPilotService({
+  gatewayOrigin,
+  portalOrigin,
+  controlSecret,
+  broker,
+  authorizeScope,
+  recordDashboardTimeout,
+  now = Date.now,
+  upstreamOrigin = 'https://app.displayr.com',
+  assetOrigins = [],
+}) {
   if (typeof controlSecret !== 'string' || controlSecret.length < 32) throw new Error('Strong control secret required');
   const leases = new Map();
   const checks = new Map();
@@ -61,7 +72,18 @@ export function createPilotService({ gatewayOrigin, portalOrigin, controlSecret,
     resolveDocumentIds: ({ dashboardId }) => leases.get(dashboardId)?.documentIds || [],
     resolveRenewalBinding: ({ dashboardId }) => {
       const lease = leases.get(dashboardId);
-      return lease && JSON.stringify([lease.userId, lease.scope.companyId, lease.scope.dashboardSlug, lease.sessionId]);
+      if (!lease) return;
+      const { companyId, dashboardSlug, dashboardSessionId } = lease.scope;
+      const identity = [lease.userId, companyId, dashboardSlug, lease.sessionId];
+      if (dashboardSessionId) identity.push(dashboardSessionId, lease.viewerKey ?? null);
+      return JSON.stringify(identity);
+    },
+    tracksDashboardTimeout: ({ dashboardId }) => Boolean(recordDashboardTimeout && leases.get(dashboardId)?.scope.dashboardSessionId),
+    recordDashboardTimeout: async ({ dashboardId, timedOutAt }) => {
+      const lease = leases.get(dashboardId);
+      if (!recordDashboardTimeout || !lease?.scope.dashboardSessionId || lease.expiresAt <= now()) return false;
+      const { companyId, dashboardSlug, dashboardSessionId } = lease.scope;
+      return recordDashboardTimeout({ userId: lease.userId, companyId, dashboardSlug, dashboardSessionId, timedOutAt });
     },
     getInitialCookies: ({ userId }) => broker.getCookies(userId),
   });
@@ -79,11 +101,18 @@ export function createPilotService({ gatewayOrigin, portalOrigin, controlSecret,
         chunks.push(chunk);
       }
       const scope = JSON.parse(Buffer.concat(chunks).toString('utf8'));
-      if (!scope || !['accessToken', 'companyId', 'dashboardSlug'].every(key => typeof scope[key] === 'string' && scope[key].length > 0) || Object.keys(scope).some(key => !['accessToken', 'companyId', 'dashboardSlug'].includes(key))) return send(res, 400, { error: 'Invalid scope' });
+      const tagged = scope?.dashboardSessionId !== undefined;
+      if (!scope || !['accessToken', 'companyId', 'dashboardSlug'].every(key => typeof scope[key] === 'string' && scope[key].length > 0) ||
+          Object.keys(scope).some(key => !['accessToken', 'companyId', 'dashboardSlug', 'dashboardSessionId'].includes(key)) ||
+          (tagged && (typeof scope.dashboardSessionId !== 'string' || !DASHBOARD_SESSION_ID.test(scope.dashboardSessionId)))) {
+        return send(res, 400, { error: 'Invalid scope' });
+      }
+      if (tagged) scope.dashboardSessionId = scope.dashboardSessionId.toLowerCase();
       reap();
       if (leases.size >= 1000) return send(res, 503, { error: 'Pilot capacity reached' });
       const decision = await authorizeScope(scope);
-      if (!validDecision(decision) || decision.expiresAt <= now() || (req.url === '/renew' && (typeof decision.sessionId !== 'string' || !decision.sessionId))) return send(res, 403, { error: 'Access denied' });
+      if (!validDecision(decision) || decision.expiresAt <= now() ||
+          ((tagged || req.url === '/renew') && (typeof decision.sessionId !== 'string' || !decision.sessionId))) return send(res, 403, { error: 'Access denied' });
       // Identity and upstream route come solely from the verified decision.
       const leaseId = opaque();
       const lease = { ...decision, scope, expiresAt: Math.min(decision.expiresAt, now() + 15 * 60_000) };

@@ -5,12 +5,13 @@
  * inside opaque application API payloads. Keep it isolated from production.
  */
 import http from 'node:http';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 
 const COOKIE_NAME = 'ef_gateway_session';
 const MAX_SESSIONS = 1000;
+const DASHBOARD_TIMEOUT_RETENTION_MS = 30 * 60_000;
 const MAX_BODY_BYTES = 2 * 1024 * 1024;
 // The public Displayr viewer currently ships a 17,337,844-byte JS module.
 const MAX_TEXT_BYTES = 24 * 1024 * 1024;
@@ -30,6 +31,7 @@ function originOnly(value, label) {
 }
 
 function opaque() { return randomBytes(32).toString('base64url'); }
+function cookieDigest(token) { return createHash('sha256').update(token).digest('hex'); }
 
 function normalizePath(path) {
   try {
@@ -184,7 +186,22 @@ function contentPolicy(upstreamPolicy, portalOrigin, upstream, gateway, assets) 
 }
 
 /** Create an isolated HTTP server. Binding and trusted launch issuance are the caller's responsibility. */
-export function createGateway({ upstreamOrigin, gatewayOrigin, portalOrigin, assetOrigins = [], authorize, resolveDashboard, resolveDocumentIds = () => [], resolveRenewalBinding = ({ dashboardId }) => dashboardId, getInitialCookies = async () => [], sessionTtlMs = 15 * 60_000, ticketTtlMs = 30_000, now = Date.now }) {
+export function createGateway({
+  upstreamOrigin,
+  gatewayOrigin,
+  portalOrigin,
+  assetOrigins = [],
+  authorize,
+  resolveDashboard,
+  resolveDocumentIds = () => [],
+  resolveRenewalBinding = ({ dashboardId }) => dashboardId,
+  tracksDashboardTimeout = () => false,
+  recordDashboardTimeout = async () => false,
+  getInitialCookies = async () => [],
+  sessionTtlMs = 15 * 60_000,
+  ticketTtlMs = 30_000,
+  now = Date.now,
+}) {
   const upstream = originOnly(upstreamOrigin, 'upstreamOrigin');
   const configuredGateway = originOnly(gatewayOrigin, 'gatewayOrigin');
   const portal = originOnly(portalOrigin, 'portalOrigin');
@@ -194,6 +211,7 @@ export function createGateway({ upstreamOrigin, gatewayOrigin, portalOrigin, ass
   if (!(sessionTtlMs > 0) || !(ticketTtlMs > 0)) throw new TypeError('Session and ticket TTLs must be positive');
   const tickets = new Map();
   const sessions = new Map();
+  const dashboardDeadlines = new Map();
   const counts = { launches: 0, requests: 0, denied: 0, upstreamRequests: 0, upstreamErrors: 0, blockedRedirects: 0, websocketAttempts: 0 };
   const paths = new Map();
   const pending = new Set();
@@ -212,6 +230,56 @@ export function createGateway({ upstreamOrigin, gatewayOrigin, portalOrigin, ass
     const time = now();
     for (const [key, ticket] of tickets) if (ticket.expires <= time) tickets.delete(key);
     for (const [key, session] of sessions) if (session.expires <= time) { session.jar.clear(); sessions.delete(key); }
+    for (const [binding, deadline] of dashboardDeadlines) {
+      if (deadline.expires + DASHBOARD_TIMEOUT_RETENTION_MS <= time) dashboardDeadlines.delete(binding);
+    }
+  }
+
+  function rememberDashboardDeadline(session, token) {
+    // Keep only the most recent proven deadline for this exact visit. This is not an auth session.
+    dashboardDeadlines.delete(session.renewalBinding);
+    if (dashboardDeadlines.size >= MAX_SESSIONS) dashboardDeadlines.delete(dashboardDeadlines.keys().next().value);
+    const deadline = {
+      userId: session.userId,
+      path: session.path,
+      documentIds: JSON.stringify([...session.documentIds]),
+      cookieDigest: cookieDigest(token),
+      expires: session.expires,
+    };
+    dashboardDeadlines.set(session.renewalBinding, deadline);
+    session.dashboardDeadline = deadline;
+  }
+
+  function revokeSession(session, invalidateDeadline = true) {
+    session.jar.clear();
+    session.revoked = true;
+    if (invalidateDeadline && session.dashboardDeadline && dashboardDeadlines.get(session.renewalBinding) === session.dashboardDeadline) {
+      dashboardDeadlines.delete(session.renewalBinding);
+    }
+  }
+
+  async function confirmDashboardTimeout({ userId, dashboardId, binding, path, documentIds, sessionToken }) {
+    const deadline = dashboardDeadlines.get(binding);
+    if (!deadline || deadline.userId !== userId || deadline.path !== path || deadline.documentIds !== documentIds ||
+        deadline.expires > now() || (sessionToken !== undefined && cookieDigest(sessionToken) !== deadline.cookieDigest)) return false;
+
+    deadline.recording ??= Promise.resolve().then(() => recordDashboardTimeout({
+      dashboardId, timedOutAt: new Date(deadline.expires).toISOString(),
+    })).catch(() => false);
+    const recording = deadline.recording;
+    const accepted = await recording;
+    if (accepted !== true && deadline.recording === recording) deadline.recording = undefined;
+    return accepted === true && dashboardDeadlines.get(binding) === deadline;
+  }
+
+  function sendRenewalMessage(res, type, cookie) {
+    const nonce = opaque();
+    res.writeHead(200, {
+      'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'referrer-policy': 'no-referrer',
+      ...(cookie ? { 'set-cookie': cookie } : {}),
+      'content-security-policy': `default-src 'none'; script-src 'nonce-${nonce}'; frame-ancestors ${portal.origin}; base-uri 'none'`,
+    });
+    res.end(`<script nonce="${nonce}">parent.postMessage({type:${JSON.stringify(type)}},${JSON.stringify(portal.origin)})</script>`);
   }
 
   function send(res, status, message) {
@@ -324,29 +392,47 @@ export function createGateway({ upstreamOrigin, gatewayOrigin, portalOrigin, ass
           ...[...selected.searchParams].filter(([key]) => key.toLowerCase() === 'id' || DOCUMENT_KEYS.has(key.toLowerCase())).map(([, value]) => value),
           ...aliases.map(String),
         ]);
+        const path = selected.pathname + selected.search;
         if (ticket.renewal) {
           const sessionToken = parseRequestCookies(req.headers.cookie).get(COOKIE_NAME);
           const session = sessions.get(sessionToken);
           const binding = await resolveRenewalBinding({ dashboardId: ticket.dashboardId });
-          if (!session || session.revoked || session.expires <= now() || session.userId !== ticket.userId ||
-              session.renewalBinding !== binding || session.path !== selected.pathname + selected.search ||
-              JSON.stringify([...session.documentIds]) !== JSON.stringify([...documentIds])) {
-            send(res, 403, 'Dashboard renewal denied'); return;
+          const serializedDocumentIds = JSON.stringify([...documentIds]);
+          const deadline = dashboardDeadlines.get(binding);
+          const mismatchedSession = session && (session.revoked || session.userId !== ticket.userId ||
+            session.renewalBinding !== binding || session.path !== path ||
+            JSON.stringify([...session.documentIds]) !== serializedDocumentIds ||
+            (session.dashboardDeadline && deadline && session.dashboardDeadline !== deadline));
+          if (mismatchedSession || (!session && !deadline)) {
+            send(res, 403, 'Dashboard renewal denied');
+            return;
           }
           // Recheck after awaited authorization; never replace or reload the viewer.
-          if (!(await allowed(ticket)) || session.revoked || session.expires <= now()) {
-            send(res, 403, 'Dashboard renewal denied'); return;
+          if (!(await allowed(ticket)) || session?.revoked) {
+            send(res, 403, 'Dashboard renewal denied');
+            return;
+          }
+          if (!session || session.expires <= now()) {
+            const confirmed = await confirmDashboardTimeout({
+              userId: ticket.userId,
+              dashboardId: ticket.dashboardId,
+              binding,
+              path,
+              documentIds: serializedDocumentIds,
+              sessionToken,
+            });
+            if (confirmed) sendRenewalMessage(res, 'ecofocus-dashboard-timed-out');
+            else send(res, 403, 'Dashboard renewal denied');
+            return;
           }
           session.dashboardId = ticket.dashboardId;
           session.expires = now() + sessionTtlMs;
+          if (session.dashboardDeadline && dashboardDeadlines.get(binding) === session.dashboardDeadline) {
+            session.dashboardDeadline.expires = session.expires;
+          }
           const cookiePolicy = gateway.protocol === 'https:' ? 'SameSite=None; Secure; Partitioned' : 'SameSite=Lax';
-          const nonce = opaque();
-          res.writeHead(200, {
-            'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'referrer-policy': 'no-referrer',
-            'set-cookie': `${COOKIE_NAME}=${sessionToken}; Path=/; HttpOnly; ${cookiePolicy}; Max-Age=${Math.floor(sessionTtlMs / 1000)}`,
-            'content-security-policy': `default-src 'none'; script-src 'nonce-${nonce}'; frame-ancestors ${portal.origin}; base-uri 'none'`,
-          });
-          res.end(`<script nonce="${nonce}">parent.postMessage({type:"ecofocus-dashboard-renewed"},${JSON.stringify(portal.origin)})</script>`);
+          const cookie = `${COOKIE_NAME}=${sessionToken}; Path=/; HttpOnly; ${cookiePolicy}; Max-Age=${Math.floor(sessionTtlMs / 1000)}`;
+          sendRenewalMessage(res, 'ecofocus-dashboard-renewed', cookie);
           return;
         }
         const jar = new Map();
@@ -358,13 +444,23 @@ export function createGateway({ upstreamOrigin, gatewayOrigin, portalOrigin, ass
         if (!(await allowed(ticket))) { counts.denied++; send(res, 403, 'Dashboard access denied'); return; }
         if (sessions.size >= MAX_SESSIONS) { send(res, 503, 'Prototype session capacity reached'); return; }
         const sessionToken = opaque();
-        sessions.set(sessionToken, { userId: ticket.userId, dashboardId: ticket.dashboardId, path: selected.pathname + selected.search, renewalBinding: await resolveRenewalBinding({ dashboardId: ticket.dashboardId }), expires: now() + sessionTtlMs, documentIds, jar });
+        const session = {
+          userId: ticket.userId,
+          dashboardId: ticket.dashboardId,
+          path,
+          renewalBinding: await resolveRenewalBinding({ dashboardId: ticket.dashboardId }),
+          expires: now() + sessionTtlMs,
+          documentIds,
+          jar,
+        };
+        sessions.set(sessionToken, session);
+        if (tracksDashboardTimeout({ dashboardId: ticket.dashboardId })) rememberDashboardDeadline(session, sessionToken);
         counts.launches++;
         // The portal embeds the HTTPS gateway on a different site. Partition
         // its cookie by the top-level site so it works inside that iframe
         // without sharing the browser session with other embedding sites.
         const cookiePolicy = gateway.protocol === 'https:' ? 'SameSite=None; Secure; Partitioned' : 'SameSite=Lax';
-        res.writeHead(303, { location: selected.pathname + selected.search, 'set-cookie': `${COOKIE_NAME}=${sessionToken}; Path=/; HttpOnly; ${cookiePolicy}; Max-Age=${Math.floor(sessionTtlMs / 1000)}`, 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' });
+        res.writeHead(303, { location: path, 'set-cookie': `${COOKIE_NAME}=${sessionToken}; Path=/; HttpOnly; ${cookiePolicy}; Max-Age=${Math.floor(sessionTtlMs / 1000)}`, 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' });
         res.end();
         return;
       }
@@ -373,8 +469,7 @@ export function createGateway({ upstreamOrigin, gatewayOrigin, portalOrigin, ass
       if (!session || session.expires <= now()) { counts.denied++; send(res, 401, 'EcoFocus gateway session required'); return; }
       if (!(await allowed(session))) {
         counts.denied++;
-        session.jar.clear();
-        session.revoked = true;
+        revokeSession(session);
         send(res, 403, 'Dashboard access revoked');
         return;
       }
@@ -420,11 +515,11 @@ export function createGateway({ upstreamOrigin, gatewayOrigin, portalOrigin, ass
       const response = await fetch(target, { method: req.method, headers, body, redirect: 'manual', signal: controller.signal });
       stage = 'upstream_response';
       if (!assetOrigin) for (const cookie of response.headers.getSetCookie()) receiveCookie(session.jar, cookie, target, now());
-      if (!(await allowed(session)) || session.expires <= now()) {
+      const authorized = session.expires <= now() || await allowed(session);
+      if (!authorized || session.expires <= now()) {
         await response.body?.cancel();
         counts.denied++;
-        session.jar.clear();
-        session.revoked = true;
+        revokeSession(session, !authorized);
         send(res, 403, 'Dashboard access revoked');
         return;
       }
@@ -471,10 +566,10 @@ export function createGateway({ upstreamOrigin, gatewayOrigin, portalOrigin, ass
         const bytes = response.body ? await readLimited(Readable.fromWeb(response.body), MAX_TEXT_BYTES) : Buffer.alloc(0);
         // Text is buffered before delivery; check again so access revoked while
         // fetching a large bundle/page does not release that buffered response.
-        if (!(await allowed(session)) || session.expires <= now()) {
+        const authorized = session.expires <= now() || await allowed(session);
+        if (!authorized || session.expires <= now()) {
           counts.denied++;
-          session.jar.clear();
-          session.revoked = true;
+          revokeSession(session, !authorized);
           send(res, 403, 'Dashboard access revoked');
           return;
         }
@@ -537,6 +632,7 @@ export function createGateway({ upstreamOrigin, gatewayOrigin, portalOrigin, ass
       for (const controller of pending) controller.abort();
       for (const session of sessions.values()) session.jar.clear();
       sessions.clear();
+      dashboardDeadlines.clear();
       tickets.clear();
       if (!server.listening) return;
       await new Promise((resolve, reject) => {
