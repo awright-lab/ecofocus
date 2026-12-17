@@ -41,7 +41,8 @@ try {
       return;
     }
     res.setHeader('Content-Type', 'text/html');
-    res.end('<h1>Private pilot report</h1><button>Export Excel</button><script src="/viewer.js"></script>');
+    res.setHeader('Content-Security-Policy', "script-src 'nonce-viewerNonce' 'strict-dynamic'");
+    res.end('<html><body><h1>Private pilot report</h1><button>Export Excel</button><script nonce="viewerNonce" src="/viewer.js"></script></body></html>');
   });
   const upstreamPort = await listen(upstream);
   ingress = https.createServer({ key: await readFile(join(dir, 'key.pem')), cert: await readFile(join(dir, 'cert.pem')) }, (req, res) => {
@@ -68,9 +69,26 @@ try {
   browser = await chromium.launch({ headless: true, args: ['--no-proxy-server', '--host-resolver-rules=MAP portal.test 127.0.0.1, MAP gateway.test 127.0.0.1, MAP other.test 127.0.0.1'], ...(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH ? { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH } : {}) });
   const context = await browser.newContext({ ignoreHTTPSErrors: true });
   const page = await context.newPage();
+  await page.addInitScript(() => {
+    window.activitySignals = [];
+    window.addEventListener('message', (event) => {
+      if (event.data?.type === 'ecofocus-dashboard-activity') {
+        window.activitySignals.push({
+          origin: event.origin, viewerSource: event.source === document.querySelector('iframe')?.contentWindow, data: event.data,
+        });
+      }
+    });
+  });
   const ticket = gateway.issueLaunch({ userId: 'test-viewer', dashboardId: '101' });
   await page.goto(portalOrigin + '/?launch=' + encodeURIComponent(gatewayOrigin + '/__gateway/launch?ticket=' + ticket));
-  await page.frameLocator('iframe').getByRole('heading', { name: 'Private pilot report' }).waitFor();
+  const report = page.frameLocator('iframe').getByRole('heading', { name: 'Private pilot report' });
+  await report.dispatchEvent('pointerdown');
+  assert.equal(await page.evaluate(() => new Promise((resolve) => setTimeout(() => resolve(window.activitySignals.length), 100))), 0);
+  await report.click();
+  await page.waitForFunction(() => window.activitySignals.length > 0);
+  assert.deepEqual(await page.evaluate(() => window.activitySignals), [{
+    origin: gatewayOrigin, viewerSource: true, data: { type: 'ecofocus-dashboard-activity' },
+  }]);
   const cookie = (await context.cookies()).find(value => value.name === 'ef_gateway_session');
   assert.ok(cookie);
   assert.equal(cookie.httpOnly, true);
@@ -134,7 +152,7 @@ try {
   const denied = page.waitForResponse(r => r.url().startsWith(gatewayOrigin + '/Dashboard'));
   await page.goto(`https://other.test:${port}`);
   assert.equal((await denied).status(), 401);
-  console.log('PASS: iframe launch, reload, renewal beyond 15 minutes and exact-byte export work; anonymous exports and other embedding sites remain denied.');
+  console.log('PASS: trusted iframe input, launch, reload, renewal beyond 15 minutes and exact-byte export work; anonymous exports and other embedding sites remain denied.');
 } finally {
   await browser?.close();
   await gateway?.close();

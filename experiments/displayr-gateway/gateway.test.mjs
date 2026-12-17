@@ -178,6 +178,43 @@ test('authorization is enforced at launch and on every subsequent request', asyn
   assert.equal(f.requests.length, 1);
 });
 
+test('activity bridge is served locally and injected only in the selected dashboard HTML', async (t) => {
+  const bridge = '/__gateway/dashboard-activity.js';
+  const policy = "script-src 'nonce-viewerNonce' 'strict-dynamic'";
+  const f = await fixture(t, {
+    respond({ res, url }) {
+      if (!['/Dashboard', '/api/other-html'].includes(url.pathname)) return false;
+      res.writeHead(200, { 'content-type': 'text/html', 'content-security-policy': policy });
+      res.end('<html><body><script nonce="viewerNonce">const marker = "</body>";</script>Report</body></html>');
+      return true;
+    },
+  });
+  assert.equal((await f.get(bridge)).status, 401);
+  const { cookie } = await f.launch();
+  const source = await f.get(bridge, cookie);
+  assert.equal(source.status, 200);
+  assert.match(source.headers.get('content-type'), /^application\/javascript/);
+  assert.match(source.headers.get('cache-control'), /no-store/);
+  assert.match(await source.text(), /postMessage\(\{ type: 'ecofocus-dashboard-activity' \}, "http:\/\/portal\.example"\)/);
+  assert.equal((await f.get(bridge, cookie, { method: 'HEAD' })).status, 200);
+  assert.equal((await f.get(bridge, cookie, { method: 'POST', headers: { origin: f.origin } })).status, 405);
+  assert.equal((await f.get(bridge, cookie, { headers: { 'service-worker': 'script' } })).status, 403);
+  assert.equal((await f.get(`${bridge}?other=1`, cookie)).status, 404);
+  assert.equal(f.requests.length, 0);
+
+  const dashboard = await f.get('/Dashboard?project_id=101', cookie);
+  assert.ok(dashboard.headers.get('content-security-policy').startsWith(`${policy}, `));
+  const html = await dashboard.text();
+  assert.ok(html.endsWith(`Report<script nonce="viewerNonce" src="${bridge}" defer></script></body></html>`));
+  assert.equal(html.split(bridge).length, 2);
+  for (const path of ['/api/other-html', '/Dashboard?project_id=101&extra=1']) {
+    assert.ok(!(await (await f.get(path, cookie)).text()).includes(bridge));
+  }
+  assert.ok(!(await (await f.get('/Dashboard?project_id=101', cookie, { method: 'POST', headers: { origin: f.origin } })).text()).includes(bridge));
+  f.revoke();
+  assert.equal((await f.get(bridge, cookie)).status, 403);
+});
+
 test('expired sessions cannot continue querying the dashboard', async (t) => {
   const f = await fixture(t);
   const { cookie } = await f.launch();

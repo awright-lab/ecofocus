@@ -45,12 +45,6 @@ if (
 const callbackSecret = process.env.DISPLAYR_AUTHORIZATION_SECRET;
 if (!callbackSecret || callbackSecret.length < 32)
   throw new Error("Strong authorization secret required");
-const timeoutCallback = new URL("/api/internal/displayr/timeout", callback);
-const portalCallbackHeaders = {
-  "Content-Type": "application/json",
-  "X-Ecofocus-Gateway-Authorization": `Bearer ${callbackSecret}`,
-  Authorization: `Bearer ${callbackSecret}`,
-};
 if (
   process.env.DISPLAYR_VIEWER_SECRETS_JSON &&
   process.env.DISPLAYR_VIEWER_SECRET_FILE
@@ -93,20 +87,6 @@ const service = createPilotService({
     "https://displayr-app-image.displayr.com",
     "https://widget-cdn.displayr.com",
   ],
-  recordDashboardTimeout: async (event) => {
-    try {
-      const response = await fetch(timeoutCallback, {
-        method: "POST",
-        redirect: "error",
-        signal: AbortSignal.timeout(5000),
-        headers: portalCallbackHeaders,
-        body: JSON.stringify({ ...event, callbackSecret }),
-      });
-      return response.ok && (await response.json())?.accepted === true;
-    } catch {
-      return false;
-    }
-  },
   authorizeScope: async (scope) => {
     let response;
     try {
@@ -114,7 +94,11 @@ const service = createPilotService({
         method: "POST",
         redirect: "error",
         signal: AbortSignal.timeout(5000),
-        headers: portalCallbackHeaders,
+        headers: {
+          "Content-Type": "application/json",
+          "X-Ecofocus-Gateway-Authorization": `Bearer ${callbackSecret}`,
+          Authorization: `Bearer ${callbackSecret}`,
+        },
         body: JSON.stringify({ ...scope, callbackSecret }),
       });
     } catch {
