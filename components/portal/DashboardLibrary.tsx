@@ -2,9 +2,16 @@
 
 import { PortalLink } from "@/components/portal/PortalLink";
 import { useDeferredValue, useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { Search } from "lucide-react";
 import { DashboardCard } from "@/components/portal/DashboardCard";
 import { EmptyState } from "@/components/portal/EmptyState";
+import {
+  DASHBOARD_SEARCH_MAX_LENGTH,
+  getDashboardLibraryReportHref,
+  readDashboardLibraryState,
+  writeDashboardLibraryState,
+} from "@/lib/portal/dashboard-library-navigation";
 import type { PortalDashboard } from "@/lib/portal/types";
 
 const DASHBOARDS_PER_PAGE = 6;
@@ -12,18 +19,19 @@ const DASHBOARDS_PER_PAGE = 6;
 export function DashboardLibrary({
   dashboards,
   usageLocked = false,
-  companyId,
+  adminLibrary,
 }: {
   dashboards: PortalDashboard[];
   usageLocked?: boolean;
-  companyId?: string | null;
+  adminLibrary?: { viewerCompanyId: string; filterCompanyId: string | null };
 }) {
-  const [query, setQuery] = useState("");
-  const [tag, setTag] = useState("All");
-  const [page, setPage] = useState(1);
+  const searchParams = useSearchParams();
+  const [state, setState] = useState(() => readDashboardLibraryState(searchParams));
+  const { query } = state;
   const deferredQuery = useDeferredValue(query);
 
-  const tags = ["All", ...Array.from(new Set(dashboards.map((dashboard) => dashboard.accessTag)))];
+  const tags = [...new Set(["All", ...dashboards.map((dashboard) => dashboard.accessTag)])];
+  const tag = tags.includes(state.tag) ? state.tag : "All";
   const normalizedQuery = deferredQuery.trim().toLowerCase();
   const filteredDashboards = dashboards.filter((dashboard) => {
     const matchesTag = tag === "All" || dashboard.accessTag === tag;
@@ -37,6 +45,7 @@ export function DashboardLibrary({
     );
   });
   const totalPages = Math.max(1, Math.ceil(filteredDashboards.length / DASHBOARDS_PER_PAGE));
+  const page = Math.min(state.page, totalPages);
   const paginatedDashboards = filteredDashboards.slice(
     (page - 1) * DASHBOARDS_PER_PAGE,
     page * DASHBOARDS_PER_PAGE,
@@ -44,15 +53,21 @@ export function DashboardLibrary({
   const availableCount = filteredDashboards.filter((dashboard) => Boolean(dashboard.embedUrl)).length;
   const unavailableCount = filteredDashboards.length - availableCount;
 
-  useEffect(() => {
-    setPage(1);
-  }, [normalizedQuery, tag]);
+  const visibleState = { query, tag, page };
 
+  function updateState(next: typeof state) {
+    setState(next);
+    const url = new URL(window.location.href);
+    writeDashboardLibraryState(url.searchParams, next);
+    window.history.replaceState(null, "", url);
+  }
+
+  // Read the current address when navigation settles. The router's previous
+  // search-parameter snapshot can lag behind rapid keystrokes.
   useEffect(() => {
-    if (page > totalPages) {
-      setPage(totalPages);
-    }
-  }, [page, totalPages]);
+    const next = readDashboardLibraryState(new URL(window.location.href).searchParams);
+    setState((current) => current.query === next.query && current.tag === next.tag && current.page === next.page ? current : next);
+  }, [searchParams]);
 
   return (
     <div className="space-y-5">
@@ -63,7 +78,8 @@ export function DashboardLibrary({
               <Search className="h-4 w-4 text-slate-400" />
               <input
                 value={query}
-                onChange={(event) => setQuery(event.target.value)}
+                onChange={(event) => updateState({ query: event.target.value, tag, page: 1 })}
+                maxLength={DASHBOARD_SEARCH_MAX_LENGTH}
                 placeholder="Search dashboards by name, tag, or topic"
                 className="w-full bg-transparent outline-none"
               />
@@ -75,7 +91,8 @@ export function DashboardLibrary({
                   <button
                     key={option}
                     type="button"
-                    onClick={() => setTag(option)}
+                    aria-pressed={isActive}
+                    onClick={() => updateState({ query, tag: option, page: 1 })}
                     className={`rounded px-4 py-2 text-sm font-semibold transition ${
                       isActive ? "bg-slate-950 text-white" : "bg-slate-100 text-slate-700 hover:bg-slate-200"
                     }`}
@@ -121,11 +138,7 @@ export function DashboardLibrary({
                         key={dashboard.id}
                         dashboard={dashboard}
                         usageLocked={usageLocked}
-                        href={
-                          companyId
-                            ? `/portal/dashboards/${dashboard.slug}?company=${encodeURIComponent(companyId)}`
-                            : undefined
-                        }
+                        href={getDashboardLibraryReportHref(dashboard.slug, visibleState, adminLibrary)}
                       />
                     ))}
                 </div>
@@ -153,11 +166,6 @@ export function DashboardLibrary({
                         key={dashboard.id}
                         dashboard={dashboard}
                         usageLocked={usageLocked}
-                        href={
-                          companyId
-                            ? `/portal/dashboards/${dashboard.slug}?company=${encodeURIComponent(companyId)}`
-                            : undefined
-                        }
                       />
                     ))}
                 </div>
@@ -176,7 +184,7 @@ export function DashboardLibrary({
               <div className="flex flex-wrap gap-2">
                 <button
                   type="button"
-                  onClick={() => setPage((current) => Math.max(1, current - 1))}
+                  onClick={() => updateState({ query, tag, page: page - 1 })}
                   disabled={page === 1}
                   className="rounded border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 transition hover:border-slate-400 disabled:cursor-not-allowed disabled:opacity-40"
                 >
@@ -187,7 +195,7 @@ export function DashboardLibrary({
                 </span>
                 <button
                   type="button"
-                  onClick={() => setPage((current) => Math.min(totalPages, current + 1))}
+                  onClick={() => updateState({ query, tag, page: page + 1 })}
                   disabled={page === totalPages}
                   className="rounded border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 transition hover:border-slate-400 disabled:cursor-not-allowed disabled:opacity-40"
                 >

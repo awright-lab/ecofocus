@@ -128,7 +128,11 @@ export default async function AdminDashboardLibraryPage({
             </section>
 
             {dashboards.length ? (
-              <DashboardLibrary dashboards={dashboards} companyId={selectedCompany?.id || access.company.id} />
+              <DashboardLibrary
+                key={selectedCompany?.id || "all"}
+                dashboards={dashboards}
+                adminLibrary={{ viewerCompanyId: availabilityCompanyId, filterCompanyId: selectedCompany?.id ?? null }}
+              />
             ) : (
               <div className="rounded-md border border-slate-200 bg-white p-10 text-center">
                 <BarChart3 className="mx-auto h-10 w-10 text-slate-400" />

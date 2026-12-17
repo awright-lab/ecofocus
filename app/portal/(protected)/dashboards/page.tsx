@@ -72,7 +72,7 @@ export default async function PortalDashboardsPage() {
       </section>
 
       {dashboards.length ? (
-        <DashboardLibrary dashboards={dashboards} usageLocked={usage.isLocked} />
+        <DashboardLibrary key={access.company.id} dashboards={dashboards} usageLocked={usage.isLocked} />
       ) : (
         <EmptyState
           icon={LayoutDashboard}

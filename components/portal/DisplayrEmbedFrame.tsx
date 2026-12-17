@@ -1,12 +1,14 @@
 "use client";
 
-import { useEffect, useRef, useState, useTransition, type RefObject } from "react";
+import { useEffect, useRef, useState, useTransition, type ReactNode, type RefObject } from "react";
 import { useRouter } from "next/navigation";
 import { DashboardLoading } from "./DashboardLoading";
 import { DisplayrSessionRenewal } from "./DisplayrSessionRenewal";
 import { useDashboardUsageTracking } from "./useDashboardUsageTracking";
 import { Expand, MonitorPlay, RotateCw, X } from "lucide-react";
 import type { PortalDashboard } from "@/lib/portal/types";
+
+const inlineViewerClassName = "flex h-[460px] flex-col overflow-hidden rounded-md border border-slate-200 bg-slate-100 xl:h-[560px]";
 
 export function DisplayrEmbedFrame({
   dashboard,
@@ -98,43 +100,16 @@ export function DisplayrEmbedFrame({
   }
 
   return (
-    <div className="rounded-md border border-slate-200 bg-white p-5">
-      {isSupportAdmin ? (
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-md bg-slate-950 px-4 py-3 text-sm text-white">
-          <div className="flex items-center gap-3">
-            <span>Displayr embed</span>
-            <span className="rounded-sm bg-white/10 px-2 py-0.5 text-xs text-slate-200">Portal-routed access</span>
-          </div>
-          <span className="text-xs text-slate-300">Published Displayr document rendered inside the private portal</span>
-        </div>
-      ) : null}
-
-      {isSupportAdmin ? (
-        <div className="mb-4 rounded-md border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
-          The EcoFocus portal controls who can reach this embed route. The dashboard content itself remains hosted and authorized by Displayr.
-        </div>
-      ) : null}
-
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-md border border-slate-200 bg-slate-50 px-4 py-3 text-xs text-slate-600">
-        <span>{isSupportAdmin ? `Confidential licensed access for ${dashboard.name}` : "Confidential licensed dashboard access"}</span>
-        <span>{isSupportAdmin ? "Do not forward or redistribute dashboard access outside your approved portal team." : "Licensed for your approved portal team."}</span>
-      </div>
-
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-md border border-slate-200 bg-slate-50 px-4 py-3 text-xs text-slate-600">
-        <span>Open the dashboard in a larger modal view when you need more room to work.</span>
-        <div className="flex flex-wrap gap-2">
+    <DisplayrViewerChrome
+      dashboardName={dashboard.name}
+      isSupportAdmin={isSupportAdmin}
+      actions={
+        <>
           {isModalOpen ? null : <ReconnectButton onReconnect={reconnect} reconnecting={reconnecting} />}
-          <button
-            type="button"
-            onClick={() => setShowModal(true)}
-            className="inline-flex items-center gap-2 rounded border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-700 transition hover:border-emerald-400 hover:text-emerald-700"
-          >
-            <Expand className="h-4 w-4" />
-            Open large view
-          </button>
-        </div>
-      </div>
-
+          <OpenLargeViewButton onOpen={() => setShowModal(true)} />
+        </>
+      }
+    >
       {isModalOpen ? (
         <button
           type="button"
@@ -148,7 +123,7 @@ export function DisplayrEmbedFrame({
         className={
           isModalOpen
             ? "fixed inset-x-4 bottom-4 top-4 z-[140] flex flex-col overflow-hidden rounded-md border border-slate-200 bg-white shadow-lg"
-            : "flex h-[460px] flex-col overflow-hidden rounded-md border border-slate-200 bg-slate-100 xl:h-[560px]"
+            : inlineViewerClassName
         }
       >
         {isModalOpen ? (
@@ -195,16 +170,86 @@ export function DisplayrEmbedFrame({
           reconnecting={reconnecting}
         />
       </div>
+    </DisplayrViewerChrome>
+  );
+}
+
+
+export function DisplayrEmbedLoading({ dashboardName, isSupportAdmin = false }: {
+  dashboardName?: string;
+  isSupportAdmin?: boolean;
+}) {
+  return (
+    <DisplayrViewerChrome
+      dashboardName={dashboardName}
+      isSupportAdmin={isSupportAdmin}
+      actions={<><ReconnectButton /><OpenLargeViewButton /></>}
+    >
+      <div className={inlineViewerClassName}>
+        <DashboardLoading />
+      </div>
+    </DisplayrViewerChrome>
+  );
+}
+
+function DisplayrViewerChrome({ dashboardName, isSupportAdmin, actions, children }: {
+  dashboardName?: string;
+  isSupportAdmin: boolean;
+  actions: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <div className="rounded-md border border-slate-200 bg-white p-5">
+      {isSupportAdmin ? (
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-md bg-slate-950 px-4 py-3 text-sm text-white">
+          <div className="flex items-center gap-3">
+            <span>Displayr embed</span>
+            <span className="rounded-sm bg-white/10 px-2 py-0.5 text-xs text-slate-200">Portal-routed access</span>
+          </div>
+          <span className="text-xs text-slate-300">Published Displayr document rendered inside the private portal</span>
+        </div>
+      ) : null}
+
+      {isSupportAdmin ? (
+        <div className="mb-4 rounded-md border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
+          The EcoFocus portal controls who can reach this embed route. The dashboard content itself remains hosted and authorized by Displayr.
+        </div>
+      ) : null}
+
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-md border border-slate-200 bg-slate-50 px-4 py-3 text-xs text-slate-600">
+        <span>{isSupportAdmin ? `Confidential licensed access for ${dashboardName}` : "Confidential licensed dashboard access"}</span>
+        <span>{isSupportAdmin ? "Do not forward or redistribute dashboard access outside your approved portal team." : "Licensed for your approved portal team."}</span>
+      </div>
+
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-md border border-slate-200 bg-slate-50 px-4 py-3 text-xs text-slate-600">
+        <span>Open the dashboard in a larger modal view when you need more room to work.</span>
+        <div className="flex flex-wrap gap-2">{actions}</div>
+      </div>
+      {children}
     </div>
   );
 }
 
-function ReconnectButton({ onReconnect, reconnecting }: { onReconnect: () => void; reconnecting: boolean }) {
+function OpenLargeViewButton({ onOpen }: { onOpen?: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onOpen}
+      disabled={!onOpen}
+      className="inline-flex items-center gap-2 rounded border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-700 transition hover:border-emerald-400 hover:text-emerald-700 disabled:opacity-60"
+    >
+      <Expand aria-hidden="true" className="h-4 w-4" />
+      Open large view
+    </button>
+  );
+}
+
+function ReconnectButton({ onReconnect, reconnecting = false }: { onReconnect?: () => void; reconnecting?: boolean }) {
   return (
     <button
       type="button"
       onClick={onReconnect}
-      disabled={reconnecting}
+      disabled={!onReconnect || reconnecting}
       className="inline-flex items-center gap-2 rounded border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-700 transition hover:border-emerald-400 hover:text-emerald-700 disabled:opacity-60"
     >
       <RotateCw aria-hidden="true" className={reconnecting ? "h-4 w-4 motion-safe:animate-spin" : "h-4 w-4"} />
