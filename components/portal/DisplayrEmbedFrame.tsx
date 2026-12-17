@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect, useRef, useState, type RefObject } from "react";
+import { useEffect, useRef, useState, useTransition, type RefObject } from "react";
+import { useRouter } from "next/navigation";
 import { DashboardLoading } from "./DashboardLoading";
 import { DisplayrSessionRenewal } from "./DisplayrSessionRenewal";
 import { useDashboardUsageTracking } from "./useDashboardUsageTracking";
-import { Expand, MonitorPlay, X } from "lucide-react";
+import { Expand, MonitorPlay, RotateCw, X } from "lucide-react";
 import type { PortalDashboard } from "@/lib/portal/types";
 
 export function DisplayrEmbedFrame({
@@ -22,6 +23,8 @@ export function DisplayrEmbedFrame({
   renewalOrigin?: string | null;
   usageWorkspaceId?: string | null;
 }) {
+  const router = useRouter();
+  const [reconnecting, startReconnect] = useTransition();
   const [showModal, setShowModal] = useState(false);
   const [dashboardSessionId, setDashboardSessionId] = useState<string>();
   const viewerFrame = useRef<HTMLIFrameElement>(null);
@@ -39,6 +42,10 @@ export function DisplayrEmbedFrame({
     viewerOrigin: renewalOrigin,
   });
   const isModalOpen = showModal && !timedOut;
+
+  function reconnect() {
+    startReconnect(() => router.refresh());
+  }
 
   useEffect(() => {
     if (!isModalOpen) return;
@@ -115,14 +122,17 @@ export function DisplayrEmbedFrame({
 
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-md border border-slate-200 bg-slate-50 px-4 py-3 text-xs text-slate-600">
         <span>Open the dashboard in a larger modal view when you need more room to work.</span>
-        <button
-          type="button"
-          onClick={() => setShowModal(true)}
-          className="inline-flex items-center gap-2 rounded border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-700 transition hover:border-emerald-400 hover:text-emerald-700"
-        >
-          <Expand className="h-4 w-4" />
-          Open large view
-        </button>
+        <div className="flex flex-wrap gap-2">
+          {isModalOpen ? null : <ReconnectButton onReconnect={reconnect} reconnecting={reconnecting} />}
+          <button
+            type="button"
+            onClick={() => setShowModal(true)}
+            className="inline-flex items-center gap-2 rounded border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-700 transition hover:border-emerald-400 hover:text-emerald-700"
+          >
+            <Expand className="h-4 w-4" />
+            Open large view
+          </button>
+        </div>
       </div>
 
       {isModalOpen ? (
@@ -142,19 +152,22 @@ export function DisplayrEmbedFrame({
         }
       >
         {isModalOpen ? (
-          <div className="flex items-center justify-between gap-4 border-b border-slate-200 px-5 py-4">
+          <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 px-5 py-4">
             <div>
               <p className="text-xs font-semibold uppercase tracking-[0.2em] text-emerald-700">Large view</p>
               <h3 className="mt-1 text-lg font-semibold text-slate-950">{dashboard.name}</h3>
             </div>
-            <button
-              type="button"
-              onClick={() => setShowModal(false)}
-              className="inline-flex items-center gap-2 rounded border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-700 transition hover:border-rose-300 hover:text-rose-600"
-            >
-              <X className="h-4 w-4" />
-              Close
-            </button>
+            <div className="flex flex-wrap gap-2">
+              <ReconnectButton onReconnect={reconnect} reconnecting={reconnecting} />
+              <button
+                type="button"
+                onClick={() => setShowModal(false)}
+                className="inline-flex items-center gap-2 rounded border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-700 transition hover:border-rose-300 hover:text-rose-600"
+              >
+                <X className="h-4 w-4" />
+                Close
+              </button>
+            </div>
           </div>
         ) : null}
 
@@ -178,18 +191,36 @@ export function DisplayrEmbedFrame({
           name={dashboard.name}
           slug={dashboard.slug}
           renewalOrigin={renewalOrigin}
+          onReconnect={reconnect}
+          reconnecting={reconnecting}
         />
       </div>
     </div>
   );
 }
 
-function DashboardViewer({ src, iframeRef, name, slug, renewalOrigin }: {
+function ReconnectButton({ onReconnect, reconnecting }: { onReconnect: () => void; reconnecting: boolean }) {
+  return (
+    <button
+      type="button"
+      onClick={onReconnect}
+      disabled={reconnecting}
+      className="inline-flex items-center gap-2 rounded border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-700 transition hover:border-emerald-400 hover:text-emerald-700 disabled:opacity-60"
+    >
+      <RotateCw aria-hidden="true" className={reconnecting ? "h-4 w-4 motion-safe:animate-spin" : "h-4 w-4"} />
+      {reconnecting ? "Reconnecting…" : "Reconnect dashboard"}
+    </button>
+  );
+}
+
+function DashboardViewer({ src, iframeRef, name, slug, renewalOrigin, onReconnect, reconnecting }: {
   src: string;
   iframeRef: RefObject<HTMLIFrameElement>;
   name: string;
   slug: string;
   renewalOrigin: string | null;
+  onReconnect: () => void;
+  reconnecting: boolean;
 }) {
   const [mounted, setMounted] = useState(false);
   const [loaded, setLoaded] = useState(false);
@@ -206,7 +237,7 @@ function DashboardViewer({ src, iframeRef, name, slug, renewalOrigin }: {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      {renewalOrigin ? <DisplayrSessionRenewal origin={renewalOrigin} dashboardSlug={slug} ready={loaded} /> : null}
+      {renewalOrigin ? <DisplayrSessionRenewal origin={renewalOrigin} dashboardSlug={slug} ready={loaded} viewerFrame={iframeRef} /> : null}
       <div className="relative min-h-0 flex-1">
         <div aria-busy={!loaded} className="absolute inset-0">
           {mounted ? (
@@ -226,13 +257,7 @@ function DashboardViewer({ src, iframeRef, name, slug, renewalOrigin }: {
           <div className="absolute inset-0">
             <DashboardLoading slow={slow}>
               {slow ? (
-                <button
-                  type="button"
-                  onClick={() => window.location.reload()}
-                  className="rounded border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-700 hover:border-emerald-400 hover:text-emerald-700"
-                >
-                  Reload dashboard
-                </button>
+                <ReconnectButton onReconnect={onReconnect} reconnecting={reconnecting} />
               ) : null}
             </DashboardLoading>
           </div>
