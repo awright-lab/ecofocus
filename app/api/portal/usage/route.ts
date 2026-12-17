@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { getPortalAccessContext } from "@/lib/portal/auth";
 import { isDashboardSessionId } from "@/lib/portal/dashboard-session";
 import {
+  formatPortalUsageDuration,
+  getPortalBilledUsageMinutes,
   getPortalDashboardsForUser,
   getPortalUsageAllowanceByCompany,
   getPortalUsageLogsForAdmin,
@@ -86,28 +88,20 @@ export async function POST(req: NextRequest) {
 
   try {
     const admin = getServiceSupabase();
-    await admin.from("portal_usage_logs").insert(payload);
+    const { error: writeError } = await admin.from("portal_usage_logs").insert(payload);
+    if (writeError) throw writeError;
 
     try {
       const allowance = await getPortalUsageAllowanceByCompany(access.billingCompany.id);
-      if (allowance && allowance.annualHoursLimit > 0) {
+      const billedUsage = allowance && allowance.annualHoursLimit > 0
+        ? await getPortalBilledUsageMinutes(access.billingCompany.id, allowance)
+        : null;
+
+      if (allowance && billedUsage) {
         const hasAllowanceWindow = Boolean(allowance.periodStart && allowance.periodEnd);
-        const loggedUsage = await getPortalUsageLogsForAdmin({
-          companyId: access.billingCompany.id,
-          ...(hasAllowanceWindow
-            ? {
-                startAt: `${allowance.periodStart}T00:00:00Z`,
-                endAt: `${allowance.periodEnd}T23:59:59Z`,
-              }
-            : {}),
-          limit: 500,
-        });
-        const loggedMinutes = loggedUsage.reduce((total, log) => total + log.minutesTracked, 0);
-        const hoursUsed = Number(((allowance.hoursUsed * 60 + loggedMinutes) / 60).toFixed(1));
-        const utilizationPct = Math.min(
-          100,
-          Math.round((hoursUsed / Math.max(allowance.annualHoursLimit, 1)) * 100),
-        );
+        const usedMinutes = allowance.hoursUsed * 60 + billedUsage.totalMinutes;
+        const annualMinutes = allowance.annualHoursLimit * 60;
+        const utilizationPct = Math.min(100, Math.round((usedMinutes / annualMinutes) * 100));
 
         if (utilizationPct >= USAGE_WARNING_THRESHOLD) {
           const warningLogs = await getPortalUsageLogsForAdmin({
@@ -133,7 +127,7 @@ export async function POST(req: NextRequest) {
               .map((member) => member.email);
 
             if (adminRecipients.length) {
-              const hoursRemaining = Math.max(allowance.annualHoursLimit - hoursUsed, 0);
+              const minutesRemaining = Math.max(annualMinutes - usedMinutes, 0);
               const periodLabel =
                 allowance.periodStart && allowance.periodEnd
                   ? `${allowance.periodStart} to ${allowance.periodEnd}`
@@ -142,7 +136,7 @@ export async function POST(req: NextRequest) {
               await sendPortalUsageLimitWarningEmail({
                 to: adminRecipients,
                 companyName: access.billingCompany.name,
-                hoursRemainingDisplay: `${hoursRemaining} hours`,
+                hoursRemainingDisplay: formatPortalUsageDuration(minutesRemaining),
                 annualHoursLimit: allowance.annualHoursLimit,
                 utilizationPct,
                 periodLabel,

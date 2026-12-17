@@ -45,14 +45,16 @@ export default async function PortalDashboardsPage() {
           description={
             access.isPreviewMode
               ? "This read-only preview shows the dashboards and allowance messaging a workspace member would see."
-              : "Open the dashboards assigned to your workspace and keep track of shared usage for the current access period."
+              : "Open the dashboards assigned to your workspace and check how many hours remain this period."
           }
         />
         {usage.annualHoursLimit ? (
           <div className="mt-6 rounded-md bg-slate-50 p-5">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <p className="text-sm font-semibold text-slate-900">Dashboard usage allowance</p>
+                <p className="text-sm font-semibold text-slate-900">
+                  {usage.allocation ? "Your dashboard allowance" : "Company dashboard allowance"}
+                </p>
                 <p className="mt-1 text-sm text-slate-600">
                   {usage.hoursUsedDisplay} of {usage.annualHoursLimit} hours used. {usage.hoursRemainingDisplay} remaining this period.
                 </p>
@@ -65,7 +67,7 @@ export default async function PortalDashboardsPage() {
               <div className={`h-full rounded-full ${usage.isLocked ? "bg-amber-500" : "bg-emerald-500"}`} style={{ width: `${usage.utilizationPct}%` }} />
             </div>
             <p className="mt-3 text-xs text-slate-500">
-              Usage is tracked at the workspace level. If you need additional hours or believe the total is incorrect, contact EcoFocus Support for review.
+              If you need additional hours or believe the total is incorrect, contact EcoFocus Support for review.
             </p>
           </div>
         ) : null}

@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { formatPortalUsageDuration } from "@/lib/portal/data";
 import type { getTeamMemberHourActivity } from "@/lib/portal/team-hour-activity";
 
 const sessionDateTime = new Intl.DateTimeFormat("en-US", {
@@ -30,11 +31,23 @@ export function TeamMemberHourActivity({
   memberId,
   memberName,
   activity,
+  balance,
+  companyRemaining,
 }: {
   memberId: string;
   memberName: string;
   activity: Awaited<ReturnType<typeof getTeamMemberHourActivity>>;
+  balance: { allocatedMinutes: number | null; usedMinutes: number | null; remainingMinutes: number | null };
+  companyRemaining: string;
 }) {
+  const remaining = balance.remainingMinutes === null ? "Unavailable" : formatPortalUsageDuration(balance.remainingMinutes);
+  const totals = [
+    ["Allocated", balance.allocatedMinutes === null ? "No allocation" : formatPortalUsageDuration(balance.allocatedMinutes)],
+    ["Teammate hours used", balance.usedMinutes === null ? "Unavailable" : formatPortalUsageDuration(balance.usedMinutes)],
+    ["Teammate hours remaining", balance.allocatedMinutes === null ? "No allocation" : remaining],
+    ["Company hours remaining", companyRemaining],
+  ];
+
   return (
     <section
       id="team-hour-activity"
@@ -53,6 +66,14 @@ export function TeamMemberHourActivity({
           Close activity
         </Link>
       </div>
+      <dl className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        {totals.map(([label, value]) => (
+          <div key={label} className="rounded border border-slate-200 bg-white px-3 py-2.5">
+            <dt className="text-xs text-slate-600">{label}</dt>
+            <dd className="mt-1 font-semibold tabular-nums text-slate-950">{value}</dd>
+          </div>
+        ))}
+      </dl>
       {activity === null ? (
         <p className="mt-3 text-sm text-slate-600">Hour activity couldn’t be loaded. Try again shortly.</p>
       ) : activity.entries.length === 0 ? (
@@ -60,50 +81,55 @@ export function TeamMemberHourActivity({
           {activity.hasCursor ? "No older sessions were found." : "No dashboard time has been recorded in this workspace."}
         </p>
       ) : (
-        <div className="mt-4 overflow-x-auto rounded border border-slate-200 bg-white">
-          <table className="w-full text-left text-sm">
-            <thead className="border-b border-slate-200 text-xs font-semibold text-slate-600">
-              <tr>
-                <th scope="col" className="px-3 py-2.5">Session (UTC)</th>
-                <th scope="col" className="px-3 py-2.5">Dashboard</th>
-                <th scope="col" className="px-3 py-2.5 text-right">Tracked time</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {activity.entries.map((entry) => {
-                const timeoutAt = entry.timedOutAt ? Date.parse(entry.timedOutAt) : null;
-                const startAt = Date.parse(entry.startedAt);
-                // A sleeping tab may send its last usage checkpoint after the cutoff.
-                const displayStart = timeoutAt !== null && startAt > timeoutAt
-                  ? new Date(timeoutAt - entry.minutesTracked * 60_000)
-                  : new Date(startAt);
+        <>
+          <p className="mt-4 text-xs text-slate-600">Dashboards close after 15 minutes without activity. Tracked time comes from recorded usage.</p>
+          <div className="mt-2 overflow-x-auto rounded border border-slate-200 bg-white">
+            <table className="w-full text-left text-sm">
+              <thead className="border-b border-slate-200 text-xs font-semibold text-slate-600">
+                <tr>
+                  <th scope="col" className="px-3 py-2.5">Session (UTC)</th>
+                  <th scope="col" className="px-3 py-2.5">Dashboard</th>
+                  <th scope="col" className="px-3 py-2.5 text-right">Tracked time</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {activity.entries.map((entry) => {
+                  const timeoutAt = entry.timedOutAt ? Date.parse(entry.timedOutAt) : null;
+                  const startAt = Date.parse(entry.startedAt);
+                  const overlaps = entry.minutesTracked * 60_000 > Date.parse(entry.endedAt) - startAt + 1000;
+                  // A sleeping tab may send its last usage checkpoint after the cutoff.
+                  const displayStart = timeoutAt !== null && startAt > timeoutAt
+                    ? new Date(timeoutAt - entry.minutesTracked * 60_000)
+                    : new Date(startAt);
 
-                return (
-                  <tr key={entry.id}>
-                    <td className="px-3 py-2.5 text-slate-600">
-                      <time dateTime={displayStart.toISOString()}>{sessionDateTime.format(displayStart)}</time>
-                      {entry.timedOutAt && entry.timeoutReason ? (
-                        <span className="block text-xs font-semibold text-amber-800">
-                          {timeoutLabels[entry.timeoutReason]} <time dateTime={entry.timedOutAt}>
-                            {sessionDateTime.format(new Date(entry.timedOutAt))}
-                          </time>
-                        </span>
-                      ) : (
-                        <span className="block text-xs">
-                          Through <time dateTime={entry.endedAt}>{sessionDateTime.format(new Date(entry.endedAt))}</time>
-                        </span>
-                      )}
-                    </td>
-                    <td className="px-3 py-2.5 font-medium text-slate-900">{entry.dashboardName}</td>
-                    <td className="whitespace-nowrap px-3 py-2.5 text-right font-medium tabular-nums text-slate-900">
-                      {formatTrackedTime(entry.minutesTracked)}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
+                  return (
+                    <tr key={entry.id}>
+                      <td className="px-3 py-2.5 text-slate-600">
+                        <time dateTime={displayStart.toISOString()}>{sessionDateTime.format(displayStart)}</time>
+                        {entry.timedOutAt && entry.timeoutReason ? (
+                          <span className="block text-xs font-semibold text-amber-800">
+                            {timeoutLabels[entry.timeoutReason]} <time dateTime={entry.timedOutAt}>
+                              {sessionDateTime.format(new Date(entry.timedOutAt))}
+                            </time>
+                          </span>
+                        ) : (
+                          <span className="block text-xs">
+                            Through <time dateTime={entry.endedAt}>{sessionDateTime.format(new Date(entry.endedAt))}</time>
+                          </span>
+                        )}
+                      </td>
+                      <td className="px-3 py-2.5 font-medium text-slate-900">{entry.dashboardName}</td>
+                      <td className="whitespace-nowrap px-3 py-2.5 text-right font-medium tabular-nums text-slate-900">
+                        {formatTrackedTime(entry.minutesTracked)}
+                        {overlaps ? <span className="block text-xs text-amber-800">Overlapping records</span> : null}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </>
       )}
       {activity && (activity.hasCursor || activity.nextCursor) ? (
         <nav aria-label="Hour activity history" className="mt-4 flex flex-wrap gap-3 text-sm font-semibold text-emerald-800">

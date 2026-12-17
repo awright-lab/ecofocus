@@ -158,10 +158,10 @@ export default async function AccountPage() {
             <div>
               <div className="flex items-center gap-3 text-sm font-semibold text-slate-900">
                 <Clock3 className="h-5 w-5 text-emerald-700" />
-                Dashboard hour allowance
+                {usage.allocation ? "Your dashboard allowance" : "Company dashboard allowance"}
               </div>
               <p className="mt-3 text-sm text-slate-600">
-                {usage.hoursUsedDisplay} of {usage.annualHoursLimit} annual hours have been used across this workspace for embedded dashboard access.
+                {usage.hoursUsedDisplay} of {usage.annualHoursLimit} hours used this period.
               </p>
             </div>
             <span className={`rounded-sm px-2 py-0.5 text-xs font-semibold ${usage.isLocked ? "bg-amber-100 text-amber-800" : "bg-emerald-100 text-emerald-800"}`}>

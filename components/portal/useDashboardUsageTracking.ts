@@ -45,7 +45,6 @@ export function useDashboardUsageTracking({
 
     const scope = { dashboardId, workspaceCompanyId, dashboardSessionId };
     const startedAt = Date.now();
-    let lastFlushedAt = startedAt;
     let totalMinutesSent = 0;
     let lastActivityAt = startedAt;
     let deadline = startedAt + IDLE_TIMEOUT_MS;
@@ -56,13 +55,14 @@ export function useDashboardUsageTracking({
     function flushUsage(forceRemainder = false) {
       if (ended) return;
       const through = Math.min(Date.now(), deadline);
-      let minutesTracked = Math.floor((through - lastFlushedAt) / 60_000);
-      if (forceRemainder && minutesTracked === 0 && through - startedAt >= 30_000 && totalMinutesSent === 0) {
+      const elapsedMs = through - startedAt;
+      // Measure from the visit start so delayed checkpoints keep their partial minutes.
+      let minutesTracked = Math.floor(elapsedMs / 60_000) - totalMinutesSent;
+      if (forceRemainder && minutesTracked === 0 && elapsedMs >= 30_000 && totalMinutesSent === 0) {
         minutesTracked = 1;
       }
       if (minutesTracked <= 0) return;
 
-      lastFlushedAt = through;
       totalMinutesSent += minutesTracked;
       postUsage("/api/portal/usage", {
         ...scope,

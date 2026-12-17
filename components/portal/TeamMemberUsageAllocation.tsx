@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useRouter } from "next/navigation";
 
 export function TeamMemberUsageAllocation({
   userId,
@@ -11,6 +12,7 @@ export function TeamMemberUsageAllocation({
   allocatedHours?: number | null;
   canManage: boolean;
 }) {
+  const router = useRouter();
   const [value, setValue] = useState(String(allocatedHours ?? ""));
   const [isSaving, setIsSaving] = useState(false);
   const [status, setStatus] = useState<"idle" | "saved" | "error">("idle");
@@ -37,6 +39,7 @@ export function TeamMemberUsageAllocation({
 
       setStatus("saved");
       setIsSaving(false);
+      router.refresh();
     } catch {
       setStatus("error");
       setIsSaving(false);

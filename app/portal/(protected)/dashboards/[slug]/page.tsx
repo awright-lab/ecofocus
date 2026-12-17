@@ -100,7 +100,7 @@ export default async function PortalDashboardDetailPage({
       <section className="space-y-6">
         <Suspense fallback={
           usage.isLocked
-            ? <PausedDashboard annualHoursLimit={usage.annualHoursLimit} />
+            ? <PausedDashboard usage={usage} />
             : <DisplayrEmbedLoading dashboardName={dashboard.name} isSupportAdmin={isSupportAdmin} />
         }>
           <DashboardViewerContent access={access} dashboard={dashboard} selectedCompany={selectedCompany} usage={usage} />
@@ -130,7 +130,7 @@ async function DashboardViewerContent({ access, dashboard, selectedCompany, usag
   return (
     <>
       {usage.isLocked ? (
-        <PausedDashboard annualHoursLimit={usage.annualHoursLimit} />
+        <PausedDashboard usage={usage} />
       ) : (
         <DisplayrEmbedFrame
           key={`${access.company.id}:${dashboard.id}`}
@@ -238,7 +238,7 @@ async function DashboardViewerContent({ access, dashboard, selectedCompany, usag
   );
 }
 
-function PausedDashboard({ annualHoursLimit }: { annualHoursLimit: number | null }) {
+function PausedDashboard({ usage }: { usage: Awaited<ReturnType<typeof getPortalUsageStatus>> }) {
   return (
     <div className="rounded-md border border-amber-200 bg-amber-50 p-8">
       <div className="flex items-center gap-3 text-amber-900">
@@ -248,7 +248,9 @@ function PausedDashboard({ annualHoursLimit }: { annualHoursLimit: number | null
         <div>
           <h3 className="text-xl font-semibold">Dashboard access paused</h3>
           <p className="mt-1 text-sm text-amber-800">
-            This company has reached the annual portal usage allowance of {annualHoursLimit} hours.
+            {usage.allocation
+              ? `You’ve used your ${usage.annualHoursLimit} allocated dashboard hours.`
+              : `This company has reached its ${usage.annualHoursLimit}-hour dashboard allowance.`}
           </p>
         </div>
       </div>

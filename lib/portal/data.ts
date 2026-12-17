@@ -126,7 +126,7 @@ export function isPortalWorkspaceManager(role: PortalRole) {
   return role === "client_admin" || role === "agency_admin" || role === "support_admin";
 }
 
-function formatPortalUsageDuration(totalMinutes: number) {
+export function formatPortalUsageDuration(totalMinutes: number) {
   const normalizedMinutes = Math.max(Math.round(totalMinutes), 0);
   const hours = Math.floor(normalizedMinutes / 60);
   const minutes = normalizedMinutes % 60;
@@ -1247,6 +1247,40 @@ export async function getPortalUsageAllowanceByCompany(companyId: string) {
   return portalUsageAllowances.find((allowance) => allowance.companyId === companyId) ?? null;
 }
 
+export async function getPortalBilledUsageMinutes(
+  companyId: string,
+  allowance: Pick<PortalUsageAllowance, "periodStart" | "periodEnd"> | null,
+): Promise<{ totalMinutes: number; minutesByUser: Record<string, number> } | null> {
+  try {
+    const { data, error } = await getServiceSupabase().rpc("portal_billed_usage_minutes", {
+      p_company_id: companyId,
+      p_period_start: allowance?.periodStart ?? null,
+      p_period_end: allowance?.periodEnd ?? null,
+    });
+    if (error) {
+      console.warn("[portal/data] Billed usage totals lookup failed.", { companyId, error: error.message });
+      return null;
+    }
+
+    const row = Array.isArray(data) && data.length === 1 ? data[0] : null;
+    if (!row || row.total_minutes == null || !row.minutes_by_user || typeof row.minutes_by_user !== "object" ||
+        Array.isArray(row.minutes_by_user)) return null;
+
+    const totalMinutes = Number(row.total_minutes);
+    const minutesByUser = Object.entries(row.minutes_by_user).map(([userId, minutes]) => [userId, Number(minutes)] as const);
+    if (!Number.isSafeInteger(totalMinutes) || totalMinutes < 0 ||
+        minutesByUser.some(([, minutes]) => !Number.isSafeInteger(minutes) || minutes < 0)) return null;
+
+    return { totalMinutes, minutesByUser: Object.fromEntries(minutesByUser) };
+  } catch (error) {
+    console.warn("[portal/data] Billed usage totals unavailable.", {
+      companyId,
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return null;
+  }
+}
+
 export async function getPortalUsageAllocationsByCompany(companyId: string) {
   const runtimeAllocations = await queryPortalUsageAllocations(companyId);
   if (runtimeAllocations.length) return runtimeAllocations;
@@ -1269,31 +1303,27 @@ function calculateUsageSummary({
   loggedMinutes: number;
   devOverride?: "available" | "exhausted" | null;
 }) {
-  const baselineMinutesUsed = baselineHoursUsed * 60;
-  const trackedMinutesUsed = baselineMinutesUsed + loggedMinutes;
-  const trackedHoursUsed = Number((trackedMinutesUsed / 60).toFixed(1));
-  const overriddenHoursUsed =
-    devOverride === "available"
-      ? Math.min(trackedHoursUsed, Math.max(0, annualHoursLimit - 1))
-      : devOverride === "exhausted"
-        ? annualHoursLimit
-        : trackedHoursUsed;
-  const overriddenMinutesUsed = Math.round(overriddenHoursUsed * 60);
   const annualMinutesLimit = annualHoursLimit * 60;
+  const trackedMinutesUsed = baselineHoursUsed * 60 + loggedMinutes;
+  const overriddenMinutesUsed =
+    devOverride === "available"
+      ? Math.min(trackedMinutesUsed, Math.max(0, annualMinutesLimit - 60))
+      : devOverride === "exhausted"
+        ? annualMinutesLimit
+        : trackedMinutesUsed;
   const remainingMinutes = Math.max(0, annualMinutesLimit - overriddenMinutesUsed);
-  const hoursRemaining = Number((remainingMinutes / 60).toFixed(1));
-  const utilizationPct = annualHoursLimit
-    ? Math.min(100, Math.round((overriddenHoursUsed / annualHoursLimit) * 100))
+  const utilizationPct = annualMinutesLimit
+    ? Math.min(100, Math.round((overriddenMinutesUsed / annualMinutesLimit) * 100))
     : 0;
 
   return {
-    hoursUsed: overriddenHoursUsed,
+    hoursUsed: overriddenMinutesUsed / 60,
     hoursUsedDisplay: formatPortalUsageDuration(overriddenMinutesUsed),
     annualHoursLimit,
-    hoursRemaining,
+    hoursRemaining: remainingMinutes / 60,
     hoursRemainingDisplay: formatPortalUsageDuration(remainingMinutes),
     utilizationPct,
-    isLocked: overriddenHoursUsed >= annualHoursLimit,
+    isLocked: overriddenMinutesUsed >= annualMinutesLimit,
   };
 }
 
@@ -1306,38 +1336,9 @@ export async function getPortalUsageStatus(user: PortalUser) {
     user.role === "client_user" || user.role === "agency_user"
       ? await getPortalUsageAllocationByUser(billingCompanyId, user.id)
       : null;
-
-  if (allocation && allocation.allocatedHours > 0) {
-    const hasAllowanceWindow = Boolean(allowance?.periodStart && allowance?.periodEnd);
-    const loggedUsage = await getPortalUsageLogsForAdmin({
-      companyId: billingCompanyId,
-      userId: user.id,
-      ...(hasAllowanceWindow
-        ? {
-            startAt: `${allowance?.periodStart}T00:00:00Z`,
-            endAt: `${allowance?.periodEnd}T23:59:59Z`,
-          }
-        : {}),
-      limit: 500,
-    });
-    const loggedMinutes = loggedUsage.reduce((total, log) => total + log.minutesTracked, 0);
-    const devOverride = await getPortalDevUsageOverrideFromCookies();
-    const summary = calculateUsageSummary({
-      annualHoursLimit: allocation.allocatedHours,
-      baselineHoursUsed: 0,
-      loggedMinutes,
-      devOverride,
-    });
-
-    return {
-      allowance,
-      allocation,
-      ...summary,
-      devOverride,
-    };
-  }
-
-  if (!allowance) {
+  const allocatedHours = allocation?.allocatedHours ?? 0;
+  const hasAllocation = allocatedHours > 0;
+  if (!allowance && !hasAllocation) {
     return {
       allowance: null,
       allocation: null,
@@ -1352,29 +1353,35 @@ export async function getPortalUsageStatus(user: PortalUser) {
     };
   }
 
-  const hasAllowanceWindow = Boolean(allowance.periodStart && allowance.periodEnd);
-  const loggedUsage = await getPortalUsageLogsForAdmin({
-    companyId: billingCompanyId,
-    ...(hasAllowanceWindow
-      ? {
-          startAt: `${allowance.periodStart}T00:00:00Z`,
-          endAt: `${allowance.periodEnd}T23:59:59Z`,
-        }
-      : {}),
-    limit: 500,
-  });
-  const loggedMinutes = loggedUsage.reduce((total, log) => total + log.minutesTracked, 0);
+  const billedUsage = await getPortalBilledUsageMinutes(billingCompanyId, allowance);
+  let loggedMinutes: number;
+  if (billedUsage) {
+    loggedMinutes = billedUsage.totalMinutes;
+    if (hasAllocation) {
+      loggedMinutes = Object.hasOwn(billedUsage.minutesByUser, user.id) ? billedUsage.minutesByUser[user.id] : 0;
+    }
+  } else {
+    // Keep balances available on deployments that have not yet received the aggregate migration.
+    const logs = await getPortalUsageLogsForAdmin({
+      companyId: billingCompanyId,
+      userId: hasAllocation ? user.id : undefined,
+      startAt: allowance?.periodStart ? `${allowance.periodStart}T00:00:00Z` : undefined,
+      endAt: allowance?.periodEnd ? `${allowance.periodEnd}T23:59:59.999999Z` : undefined,
+      limit: 500,
+    });
+    loggedMinutes = logs.reduce((total, log) => total + log.minutesTracked, 0);
+  }
   const devOverride = await getPortalDevUsageOverrideFromCookies();
   const summary = calculateUsageSummary({
-    annualHoursLimit: allowance.annualHoursLimit,
-    baselineHoursUsed: allowance.hoursUsed,
+    annualHoursLimit: hasAllocation ? allocatedHours : allowance?.annualHoursLimit ?? 0,
+    baselineHoursUsed: hasAllocation ? 0 : allowance?.hoursUsed ?? 0,
     loggedMinutes,
     devOverride,
   });
 
   return {
     allowance,
-    allocation: null,
+    allocation: hasAllocation ? allocation : null,
     ...summary,
     devOverride,
   };
