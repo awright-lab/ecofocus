@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { DisplayrSessionRenewal } from "./DisplayrSessionRenewal";
+import { useDashboardUsageTracking } from "./useDashboardUsageTracking";
 import { Expand, MonitorPlay, X } from "lucide-react";
 import type { PortalDashboard } from "@/lib/portal/types";
 
@@ -11,15 +12,33 @@ export function DisplayrEmbedFrame({
   isConfigured,
   isSupportAdmin = false,
   renewalOrigin = null,
+  usageWorkspaceId = null,
 }: {
   dashboard: PortalDashboard;
   iframeSrc: string | null;
   isConfigured: boolean;
   isSupportAdmin?: boolean;
   renewalOrigin?: string | null;
+  usageWorkspaceId?: string | null;
 }) {
   const [viewerReady, setViewerReady] = useState(false);
-  const [isModalOpen, setIsModalOpen] = useState(false);
+  const [showModal, setShowModal] = useState(false);
+  const [dashboardSessionId, setDashboardSessionId] = useState<string>();
+  const viewerFrame = useRef<HTMLIFrameElement>(null);
+
+  useEffect(() => {
+    if (usageWorkspaceId) setDashboardSessionId((id) => id ?? globalThis.crypto?.randomUUID?.() ?? "");
+  }, [usageWorkspaceId]);
+
+  const { idleWarning, timedOut, keepWorking } = useDashboardUsageTracking({
+    dashboardId: dashboard.id,
+    workspaceCompanyId: usageWorkspaceId,
+    dashboardSessionId: dashboardSessionId || undefined,
+    enabled: Boolean(isConfigured && iframeSrc && usageWorkspaceId && dashboardSessionId !== undefined),
+    viewerFrame,
+    viewerOrigin: renewalOrigin,
+  });
+  const isModalOpen = showModal && !timedOut;
 
   useEffect(() => {
     if (!isModalOpen) return;
@@ -55,6 +74,22 @@ export function DisplayrEmbedFrame({
     );
   }
 
+  if (timedOut) {
+    return (
+      <section role="status" className="rounded-md border border-amber-200 bg-amber-50 p-6">
+        <h3 className="text-lg font-semibold text-slate-950">Dashboard closed due to inactivity</h3>
+        <p className="mt-2 text-sm text-slate-700">Reopen the dashboard to start a new session.</p>
+        <button
+          type="button"
+          onClick={() => window.location.reload()}
+          className="mt-4 rounded bg-emerald-800 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-900"
+        >
+          Reopen dashboard
+        </button>
+      </section>
+    );
+  }
+
   return (
     <div className="rounded-md border border-slate-200 bg-white p-5">
       {renewalOrigin ? <DisplayrSessionRenewal origin={renewalOrigin} dashboardSlug={dashboard.slug} ready={viewerReady} /> : null}
@@ -83,7 +118,7 @@ export function DisplayrEmbedFrame({
         <span>Open the dashboard in a larger modal view when you need more room to work.</span>
         <button
           type="button"
-          onClick={() => setIsModalOpen(true)}
+          onClick={() => setShowModal(true)}
           className="inline-flex items-center gap-2 rounded border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-700 transition hover:border-emerald-400 hover:text-emerald-700"
         >
           <Expand className="h-4 w-4" />
@@ -95,7 +130,7 @@ export function DisplayrEmbedFrame({
         <button
           type="button"
           aria-label="Close large dashboard view"
-          onClick={() => setIsModalOpen(false)}
+          onClick={() => setShowModal(false)}
           className="fixed inset-0 z-[139] bg-slate-950/70"
         />
       ) : null}
@@ -104,7 +139,7 @@ export function DisplayrEmbedFrame({
         className={
           isModalOpen
             ? "fixed inset-x-4 bottom-4 top-4 z-[140] flex flex-col overflow-hidden rounded-md border border-slate-200 bg-white shadow-lg"
-            : "h-[460px] overflow-hidden rounded-md border border-slate-200 bg-slate-100 xl:h-[560px]"
+            : "flex h-[460px] flex-col overflow-hidden rounded-md border border-slate-200 bg-slate-100 xl:h-[560px]"
         }
       >
         {isModalOpen ? (
@@ -115,7 +150,7 @@ export function DisplayrEmbedFrame({
             </div>
             <button
               type="button"
-              onClick={() => setIsModalOpen(false)}
+              onClick={() => setShowModal(false)}
               className="inline-flex items-center gap-2 rounded border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-700 transition hover:border-rose-300 hover:text-rose-600"
             >
               <X className="h-4 w-4" />
@@ -124,11 +159,25 @@ export function DisplayrEmbedFrame({
           </div>
         ) : null}
 
+        {idleWarning ? (
+          <div role="alert" className="flex flex-wrap items-center justify-between gap-2 border-b border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950">
+            <p>This dashboard will close soon due to inactivity.</p>
+            <button
+              type="button"
+              onClick={keepWorking}
+              className="rounded border border-amber-300 bg-white px-3 py-1.5 font-semibold hover:bg-amber-100"
+            >
+              Keep working
+            </button>
+          </div>
+        ) : null}
+
         <iframe
+          ref={viewerFrame}
           onLoad={() => setViewerReady(true)}
           title={dashboard.name}
           src={iframeSrc}
-          className="h-full w-full"
+          className="min-h-0 w-full flex-1"
           loading="lazy"
           referrerPolicy="strict-origin-when-cross-origin"
           allow="fullscreen"

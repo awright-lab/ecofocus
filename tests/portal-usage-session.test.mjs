@@ -4,6 +4,7 @@ import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 import { NextRequest, NextResponse } from "next/server.js";
 import ts from "typescript";
+import { isDashboardSessionId } from "../lib/portal/dashboard-session.ts";
 
 const workspace = "fixture-workspace";
 const user = { id: "fixture-user" };
@@ -27,6 +28,7 @@ function fixture() {
   const modules = {
     "next/server": { NextRequest, NextResponse },
     "@/lib/portal/auth": { getPortalAccessContext: async () => access },
+    "@/lib/portal/dashboard-session": { isDashboardSessionId },
     "@/lib/portal/data": {
       async getPortalDashboardsForUser(viewer, companyId) {
         assert.equal(viewer, user);

@@ -7,6 +7,12 @@ const sessionDateTime = new Intl.DateTimeFormat("en-US", {
   timeZone: "UTC",
 });
 
+const timeoutLabels = {
+  dashboard_expired: "Dashboard timed out",
+  signin_expired: "Sign-in timed out",
+  inactivity: "Timed out due to inactivity",
+};
+
 function formatTrackedTime(totalMinutes: number) {
   const hours = Math.floor(totalMinutes / 60);
   const minutes = totalMinutes % 60;
@@ -64,20 +70,37 @@ export function TeamMemberHourActivity({
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {activity.entries.map((entry) => (
-                <tr key={entry.id}>
-                  <td className="px-3 py-2.5 text-slate-600">
-                    <time dateTime={entry.startedAt}>{sessionDateTime.format(new Date(entry.startedAt))}</time>
-                    <span className="block text-xs">
-                      Through <time dateTime={entry.endedAt}>{sessionDateTime.format(new Date(entry.endedAt))}</time>
-                    </span>
-                  </td>
-                  <td className="px-3 py-2.5 font-medium text-slate-900">{entry.dashboardName}</td>
-                  <td className="whitespace-nowrap px-3 py-2.5 text-right font-medium tabular-nums text-slate-900">
-                    {formatTrackedTime(entry.minutesTracked)}
-                  </td>
-                </tr>
-              ))}
+              {activity.entries.map((entry) => {
+                const timeoutAt = entry.timedOutAt ? Date.parse(entry.timedOutAt) : null;
+                const startAt = Date.parse(entry.startedAt);
+                // A sleeping tab may send its last usage checkpoint after the cutoff.
+                const displayStart = timeoutAt !== null && startAt > timeoutAt
+                  ? new Date(timeoutAt - entry.minutesTracked * 60_000)
+                  : new Date(startAt);
+
+                return (
+                  <tr key={entry.id}>
+                    <td className="px-3 py-2.5 text-slate-600">
+                      <time dateTime={displayStart.toISOString()}>{sessionDateTime.format(displayStart)}</time>
+                      {entry.timedOutAt && entry.timeoutReason ? (
+                        <span className="block text-xs font-semibold text-amber-800">
+                          {timeoutLabels[entry.timeoutReason]} <time dateTime={entry.timedOutAt}>
+                            {sessionDateTime.format(new Date(entry.timedOutAt))}
+                          </time>
+                        </span>
+                      ) : (
+                        <span className="block text-xs">
+                          Through <time dateTime={entry.endedAt}>{sessionDateTime.format(new Date(entry.endedAt))}</time>
+                        </span>
+                      )}
+                    </td>
+                    <td className="px-3 py-2.5 font-medium text-slate-900">{entry.dashboardName}</td>
+                    <td className="whitespace-nowrap px-3 py-2.5 text-right font-medium tabular-nums text-slate-900">
+                      {formatTrackedTime(entry.minutesTracked)}
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>

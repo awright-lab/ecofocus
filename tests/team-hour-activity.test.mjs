@@ -75,17 +75,24 @@ test("Team hour activity checks workspace-specific admin access and pages scoped
     ended_at: endedAt,
     dashboard_name: "Private dashboard",
     minutes_tracked: 32,
+    timed_out_at: index === 0 ? "2026-12-17T00:11:18.123456+00:00" : null,
+    timeout_reason: index === 0 ? "dashboard_expired" : null,
     notes: "internal details",
   }));
 
   const first = await getTeamMemberHourActivity(workspaceId, "member-id");
   assert.equal(first.entries.length, 25);
-  assert.deepEqual(first.entries[0], { id: rows[0].id, dashboardName: "Private dashboard", startedAt, endedAt, minutesTracked: 32 });
+  assert.deepEqual(first.entries[0], {
+    id: rows[0].id, dashboardName: "Private dashboard", startedAt, endedAt, minutesTracked: 32,
+    timedOutAt: rows[0].timed_out_at, timeoutReason: "dashboard_expired",
+  });
+  assert.equal(first.entries[1].timedOutAt, null);
+  assert.equal(first.entries[1].timeoutReason, null);
   assert.equal(first.hasCursor, false);
   assert.ok(first.nextCursor);
   assert.equal(requests.length, 1);
   const usageRequest = requests.pop();
-  assert.equal(usageRequest.url.pathname, "/rest/v1/rpc/portal_team_hour_sessions");
+  assert.equal(usageRequest.url.pathname, "/rest/v1/rpc/portal_team_hour_sessions_with_timeout");
   assert.deepEqual(usageRequest.body, {
     p_workspace_company_id: workspaceId,
     p_user_id: "member-id",

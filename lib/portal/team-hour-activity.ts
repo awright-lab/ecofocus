@@ -6,6 +6,10 @@ const PAGE_SIZE = 25;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const TIMESTAMP = /^((?!0000)\d{4}-\d{2}-\d{2})T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{1,6})?(?:Z|[+-](?:0\d|1[0-5]):[0-5]\d)$/;
 
+function readTimeoutReason(value: unknown): "dashboard_expired" | "signin_expired" | "inactivity" | null {
+  return value === "dashboard_expired" || value === "signin_expired" || value === "inactivity" ? value : null;
+}
+
 function readCursor(cursor?: string): [endedAt: string, id: string] | null {
   if (!cursor || !/^[A-Za-z0-9_-]{1,150}$/.test(cursor)) return null;
 
@@ -55,7 +59,7 @@ export async function getTeamMemberHourActivity(workspaceCompanyId: string, memb
   const before = readCursor(cursor);
 
   try {
-    const { data, error } = await getServiceSupabase().rpc("portal_team_hour_sessions", {
+    const { data, error } = await getServiceSupabase().rpc("portal_team_hour_sessions_with_timeout", {
       p_workspace_company_id: workspaceCompanyId,
       p_user_id: memberId,
       p_before_ended_at: before?.[0] ?? null,
@@ -70,6 +74,8 @@ export async function getTeamMemberHourActivity(workspaceCompanyId: string, memb
       startedAt: String(row.started_at),
       endedAt: String(row.ended_at),
       minutesTracked: Number(row.minutes_tracked),
+      timedOutAt: typeof row.timed_out_at === "string" ? row.timed_out_at : null,
+      timeoutReason: readTimeoutReason(row.timeout_reason),
     }));
     const last = entries.at(-1);
     const nextCursor = data.length > PAGE_SIZE && last

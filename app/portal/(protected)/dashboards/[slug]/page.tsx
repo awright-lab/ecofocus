@@ -2,7 +2,6 @@ import { getDisplayrGatewayOrigin } from "@/lib/portal/displayr-gateway-config";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { ArrowLeft, Clock3, ExternalLink, FileWarning, LifeBuoy } from "lucide-react";
-import { DashboardUsageTracker } from "@/components/portal/DashboardUsageTracker";
 import { DisplayrEmbedFrame } from "@/components/portal/DisplayrEmbedFrame";
 import { requirePortalAccess } from "@/lib/portal/auth";
 import {
@@ -125,21 +124,15 @@ export default async function PortalDashboardDetailPage({
             </p>
           </div>
         ) : (
-          <>
-            <DashboardUsageTracker
-              dashboardId={dashboard.id}
-              dashboardName={dashboard.name}
-              workspaceCompanyId={access.company.id}
-              enabled={embedState.isConfigured && !isSupportAdmin && !access.isPreviewMode}
-            />
-            <DisplayrEmbedFrame
-              dashboard={dashboard}
-              iframeSrc={embedState.iframeSrc}
-              renewalOrigin={!access.isPreviewMode && selectedCompany.id === access.company.id && embedState.viewerUsesGateway ? getDisplayrGatewayOrigin() : null}
-              isConfigured={embedState.isConfigured}
-              isSupportAdmin={isSupportAdmin}
-            />
-          </>
+          <DisplayrEmbedFrame
+            key={`${access.company.id}:${dashboard.id}`}
+            dashboard={dashboard}
+            iframeSrc={embedState.iframeSrc}
+            renewalOrigin={!access.isPreviewMode && selectedCompany.id === access.company.id && embedState.viewerUsesGateway ? getDisplayrGatewayOrigin() : null}
+            usageWorkspaceId={!isSupportAdmin && !access.isPreviewMode ? access.company.id : null}
+            isConfigured={embedState.isConfigured}
+            isSupportAdmin={isSupportAdmin}
+          />
         )}
 
         <div className="grid gap-6 xl:grid-cols-3">

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getPortalAccessContext } from "@/lib/portal/auth";
+import { isDashboardSessionId } from "@/lib/portal/dashboard-session";
 import {
   getPortalDashboardsForUser,
   getPortalUsageAllowanceByCompany,
@@ -14,7 +15,6 @@ const NOINDEX_HEADERS = {
   "X-Robots-Tag": "noindex, nofollow, noarchive, nosnippet",
 };
 const USAGE_WARNING_THRESHOLD = 85;
-const DASHBOARD_SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 type UsageBody = {
   dashboardId?: string;
@@ -56,8 +56,7 @@ export async function POST(req: NextRequest) {
   }
 
   const { dashboardSessionId, workspaceCompanyId } = body;
-  if (dashboardSessionId !== undefined && (eventType !== "viewer_session" ||
-      typeof dashboardSessionId !== "string" || !DASHBOARD_SESSION_ID.test(dashboardSessionId))) {
+  if (dashboardSessionId !== undefined && (eventType !== "viewer_session" || !isDashboardSessionId(dashboardSessionId))) {
     return asJson({ error: "Invalid dashboard session ID." }, 400);
   }
   if ((dashboardSessionId !== undefined || workspaceCompanyId !== undefined) && workspaceCompanyId !== access.company.id) {
