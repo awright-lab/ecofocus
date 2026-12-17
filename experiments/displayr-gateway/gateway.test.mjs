@@ -128,12 +128,15 @@ async function fixture(t, overrides = {}) {
 }
 
 test('unauthenticated dashboard and forged session never reach upstream', async (t) => {
+  const warning = t.mock.method(console, 'warn', () => {});
   const f = await fixture(t);
   for (const cookie of [undefined, 'ef_gateway_session=forged']) {
     const response = await f.get('/Dashboard?project_id=101', cookie);
     assert.equal(response.status, 401);
+    assert.equal(response.headers.get('server-timing'), 'ecofocus-gateway-session');
   }
   assert.equal(f.requests.length, 0);
+  assert.equal(warning.mock.callCount(), 0);
 });
 
 test('launch issues an HttpOnly session, redirects to its dashboard, and consumes its ticket', async (t) => {
@@ -145,7 +148,9 @@ test('launch issues an HttpOnly session, redirects to its dashboard, and consume
   assert.ok(cookie);
   assert.match(response.headers.get('set-cookie'), /HttpOnly/i);
   assert.match(response.headers.get('set-cookie'), /SameSite=/i);
-  assert.equal((await f.get(`/__gateway/launch?ticket=${ticket}`)).status, 401);
+  const replay = await f.get(`/__gateway/launch?ticket=${ticket}`);
+  assert.equal(replay.status, 401);
+  assert.equal(replay.headers.get('server-timing'), null);
   assert.equal((await f.get('/Dashboard?project_id=101', cookie)).status, 200);
 });
 
@@ -216,10 +221,18 @@ test('activity bridge is served locally and injected only in the selected dashbo
 });
 
 test('expired sessions cannot continue querying the dashboard', async (t) => {
+  const warning = t.mock.method(console, 'warn', () => {});
   const f = await fixture(t);
   const { cookie } = await f.launch();
   f.advance(10_001);
-  assert.equal((await f.get('/api/query', cookie)).status, 401);
+  for (const path of ['/api/query', '/api/export']) {
+    const response = await f.get(path, cookie);
+    assert.equal(response.status, 401);
+    assert.equal(response.headers.get('server-timing'), 'ecofocus-gateway-session');
+  }
+  assert.deepEqual(warning.mock.calls.map(({ arguments: args }) => args), [
+    ['[displayr-gateway] dashboard request unauthorized', { source: 'gateway' }],
+  ]);
   assert.equal(f.requests.length, 0);
 });
 
@@ -514,6 +527,8 @@ test('login redirects, login HTML, and upstream authentication challenges fail c
   for (const path of ['/Account/Login', '/api/redirect-login', '/api/login-html', '/api/unauthorized']) {
     const response = await f.get(path, cookie);
     assert.ok(response.status >= 400 && response.status < 600, `${path}: ${response.status}`);
+    if (path === '/api/unauthorized') assert.equal(response.status, 401);
+    assert.equal(response.headers.get('server-timing'), path === '/api/unauthorized' ? 'ecofocus-displayr-session' : null);
     assert.equal(response.headers.get('location'), null);
     assert.equal(response.headers.get('www-authenticate'), null);
     assert.doesNotMatch(await response.text(), /<input[^>]*type="password"/i);
@@ -544,9 +559,10 @@ test('allowlisted asset requests require a session and cannot exchange viewer cr
   const assetRequests = [];
   const assetServer = createServer((req, res) => {
     assetRequests.push({ headers: req.headers, url: req.url });
-    res.writeHead(200, {
+    res.writeHead(req.url === '/unauthorized.js' ? 401 : 200, {
       'content-type': 'application/json',
       'set-cookie': 'third_party_secret=must-not-enter-viewer-jar; Path=/',
+      'server-timing': 'ecofocus-displayr-session',
     });
     res.end(JSON.stringify({ headers: req.headers, url: req.url }));
   });
@@ -562,6 +578,7 @@ test('allowlisted asset requests require a session and cannot exchange viewer cr
   });
   assert.equal(response.status, 200);
   assert.equal(response.headers.get('set-cookie'), null);
+  assert.equal(response.headers.get('server-timing'), null);
   const echo = await response.json();
   assert.equal(echo.headers.cookie, undefined);
   assert.equal(echo.headers.authorization, undefined);
@@ -573,7 +590,10 @@ test('allowlisted asset requests require a session and cannot exchange viewer cr
     method: 'POST', headers: { origin: f.origin }, body: 'mutation',
   })).status, 405);
   assert.equal((await f.get('/__gateway/assets/99/library.js', cookie)).status, 404);
-  assert.equal(assetRequests.length, 1);
+  const unauthorizedAsset = await f.get('/__gateway/assets/0/unauthorized.js', cookie);
+  assert.equal(unauthorizedAsset.status, 401);
+  assert.equal(unauthorizedAsset.headers.get('server-timing'), null);
+  assert.equal(assetRequests.length, 2);
 });
 
 test('allowlisted asset URLs and redirects remain within their fixed gateway route', async (t) => {

@@ -27,6 +27,11 @@ try {
   execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', join(dir, 'key.pem'), '-out', join(dir, 'cert.pem'), '-days', '1', '-subj', '/CN=gateway.test'], { stdio: 'ignore' });
   const exportBytes = Buffer.from([0x50, 0x4b, 0x03, 0x04, 0xff, 0x80]);
   upstream = http.createServer((req, res) => {
+    if (req.url === '/viewer-401') {
+      res.writeHead(401, { 'Content-Type': 'application/json' });
+      res.end('{"error":"Viewer session expired"}');
+      return;
+    }
     if (req.url === '/viewer.js') {
       res.setHeader('Content-Type', 'text/javascript');
       // Preserve the observed Displayr handler shape so the browser exercises
@@ -71,9 +76,15 @@ try {
   const page = await context.newPage();
   await page.addInitScript(() => {
     window.activitySignals = [];
+    window.connectionSignals = [];
     window.addEventListener('message', (event) => {
       if (event.data?.type === 'ecofocus-dashboard-activity') {
         window.activitySignals.push({
+          origin: event.origin, viewerSource: event.source === document.querySelector('iframe')?.contentWindow, data: event.data,
+        });
+      }
+      if (event.data?.type === 'ecofocus-dashboard-connection-lost') {
+        window.connectionSignals.push({
           origin: event.origin, viewerSource: event.source === document.querySelector('iframe')?.contentWindow, data: event.data,
         });
       }
@@ -152,7 +163,28 @@ try {
   const denied = page.waitForResponse(r => r.url().startsWith(gatewayOrigin + '/Dashboard'));
   await page.goto(`https://other.test:${port}`);
   assert.equal((await denied).status(), 401);
-  console.log('PASS: trusted iframe input, launch, reload, renewal beyond 15 minutes and exact-byte export work; anonymous exports and other embedding sites remain denied.');
+
+  for (const source of ['displayr', 'gateway']) {
+    const ticket = gateway.issueLaunch({ userId: 'test-viewer', dashboardId: '101' });
+    await page.goto(portalOrigin + '/?launch=' + encodeURIComponent(gatewayOrigin + '/__gateway/launch?ticket=' + ticket));
+    if (source === 'gateway') clock += 15 * 60_000;
+    const statuses = await page.frameLocator('iframe').getByRole('heading', { name: 'Private pilot report' }).evaluate(async () => {
+      const fetchStatus = fetch('/viewer-401').then(response => response.status);
+      const xhrStatus = new Promise(resolve => {
+        const xhr = new XMLHttpRequest();
+        xhr.open('GET', '/viewer-401');
+        xhr.onload = () => resolve(xhr.status);
+        xhr.send();
+      });
+      return Promise.all([fetchStatus, xhrStatus]);
+    });
+    assert.deepEqual(statuses, [401, 401]);
+    await page.waitForFunction(() => window.connectionSignals.length > 0);
+    assert.deepEqual(await page.evaluate(() => window.connectionSignals), [{
+      origin: gatewayOrigin, viewerSource: true, data: { type: 'ecofocus-dashboard-connection-lost', source },
+    }]);
+  }
+  console.log('PASS: trusted iframe input, launch, reload, renewal beyond 15 minutes, exact-byte export and distinct 401 signals work. Anonymous exports and other embedding sites remain denied.');
 } finally {
   await browser?.close();
   await gateway?.close();

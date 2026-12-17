@@ -21,6 +21,8 @@ const DOCUMENT_KEYS = new Set(['documentid', 'document_id', 'dashboardid', 'dash
 const HOP_HEADERS = new Set(['connection', 'keep-alive', 'proxy-authenticate', 'proxy-authorization', 'te', 'trailer', 'transfer-encoding', 'upgrade']);
 const TEXT_TYPES = /^(?:text\/(?:html|css|javascript|plain)|application\/(?:javascript|x-javascript|json|manifest\+json|xml)|image\/svg\+xml)(?:;|$)/i;
 const DASHBOARD_ACTIVITY_PATH = '/__gateway/dashboard-activity.js';
+const CONNECTION_LOSS_TIMING = { gateway: 'ecofocus-gateway-session', displayr: 'ecofocus-displayr-session' };
+const CONNECTION_LOSS_LOG_INTERVAL_MS = 30_000;
 
 function originOnly(value, label) {
   const url = new URL(value);
@@ -215,6 +217,20 @@ export function createGateway({ upstreamOrigin, gatewayOrigin, portalOrigin, ass
     for (const type of ['pointerdown', 'pointermove', 'keydown', 'wheel', 'touchstart', 'touchmove']) {
       document.addEventListener(type, onActivity, { capture: true, passive: true });
     }
+    if (typeof PerformanceObserver !== 'function' || !PerformanceObserver.supportedEntryTypes?.includes('resource')) return;
+    const gatewayMarker = ${JSON.stringify(CONNECTION_LOSS_TIMING.gateway)};
+    const displayrMarker = ${JSON.stringify(CONNECTION_LOSS_TIMING.displayr)};
+    const observer = new PerformanceObserver((list) => {
+      for (const entry of list.getEntries()) {
+        if (!entry.name.startsWith(location.origin + '/')) continue;
+        const marker = entry.serverTiming?.find(({ name }) => name === gatewayMarker || name === displayrMarker);
+        if (!marker) continue;
+        observer.disconnect();
+        window.parent.postMessage({ type: 'ecofocus-dashboard-connection-lost', source: marker.name === gatewayMarker ? 'gateway' : 'displayr' }, ${JSON.stringify(portal.origin)});
+        return;
+      }
+    });
+    observer.observe({ type: 'resource', buffered: true });
   })();`;
   if (typeof authorize !== 'function' || typeof resolveDashboard !== 'function') throw new TypeError('authorize and resolveDashboard callbacks are required');
   if (typeof resolveDocumentIds !== 'function') throw new TypeError('resolveDocumentIds must be a server-side callback');
@@ -224,6 +240,7 @@ export function createGateway({ upstreamOrigin, gatewayOrigin, portalOrigin, ass
   const counts = { launches: 0, requests: 0, denied: 0, upstreamRequests: 0, upstreamErrors: 0, blockedRedirects: 0, websocketAttempts: 0 };
   const paths = new Map();
   const pending = new Set();
+  const lastConnectionLossLogAt = { gateway: -Infinity, displayr: -Infinity };
 
   function gatewayUrl() {
     const url = new URL(configuredGateway);
@@ -259,6 +276,13 @@ export function createGateway({ upstreamOrigin, gatewayOrigin, portalOrigin, ass
     }
     res.writeHead(status, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer' });
     res.end(message);
+  }
+
+  function logConnectionLost(source) {
+    const time = now();
+    if (time - lastConnectionLossLogAt[source] < CONNECTION_LOSS_LOG_INTERVAL_MS) return;
+    lastConnectionLossLogAt[source] = time;
+    console.warn('[displayr-gateway] dashboard request unauthorized', { source });
   }
 
   async function allowed(session) {
@@ -397,7 +421,16 @@ export function createGateway({ upstreamOrigin, gatewayOrigin, portalOrigin, ass
       }
       const token = parseRequestCookies(req.headers.cookie).get(COOKIE_NAME);
       const session = sessions.get(token);
-      if (!session || session.expires <= now()) { counts.denied++; send(res, 401, 'EcoFocus gateway session required'); return; }
+      if (!session || session.expires <= now()) {
+        counts.denied++;
+        const viewerRequest = /^[A-Za-z0-9_-]{43}$/.test(token || '') ||
+          (req.headers['sec-fetch-site'] === 'same-origin' && req.headers['sec-fetch-dest'] === 'empty');
+        if (viewerRequest) logConnectionLost('gateway');
+        // The iframe can observe this fixed marker without altering its requests.
+        res.setHeader('server-timing', CONNECTION_LOSS_TIMING.gateway);
+        send(res, 401, 'EcoFocus gateway session required');
+        return;
+      }
       if (!(await allowed(session))) {
         counts.denied++;
         session.jar.clear();
@@ -484,6 +517,10 @@ export function createGateway({ upstreamOrigin, gatewayOrigin, portalOrigin, ass
         return;
       }
       const responseHeaders = {};
+      if (!assetOrigin && response.status === 401) {
+        logConnectionLost('displayr');
+        responseHeaders['server-timing'] = CONNECTION_LOSS_TIMING.displayr;
+      }
       // Allow a small explicit set; no upstream cookies, CORS grants, refresh,
       // reporting endpoints, service-worker scope, or hop-by-hop headers escape.
       for (const name of ['content-type', 'content-disposition', 'content-range', 'accept-ranges', 'x-frame-options', 'cross-origin-resource-policy', 'cross-origin-opener-policy', 'cross-origin-embedder-policy']) {
