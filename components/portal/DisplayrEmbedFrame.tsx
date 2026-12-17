@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
+import { DashboardLoading } from "./DashboardLoading";
 import { DisplayrSessionRenewal } from "./DisplayrSessionRenewal";
 import { useDashboardUsageTracking } from "./useDashboardUsageTracking";
 import { Expand, MonitorPlay, X } from "lucide-react";
@@ -21,7 +22,6 @@ export function DisplayrEmbedFrame({
   renewalOrigin?: string | null;
   usageWorkspaceId?: string | null;
 }) {
-  const [viewerReady, setViewerReady] = useState(false);
   const [showModal, setShowModal] = useState(false);
   const [dashboardSessionId, setDashboardSessionId] = useState<string>();
   const viewerFrame = useRef<HTMLIFrameElement>(null);
@@ -92,7 +92,6 @@ export function DisplayrEmbedFrame({
 
   return (
     <div className="rounded-md border border-slate-200 bg-white p-5">
-      {renewalOrigin ? <DisplayrSessionRenewal origin={renewalOrigin} dashboardSlug={dashboard.slug} ready={viewerReady} /> : null}
       {isSupportAdmin ? (
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-md bg-slate-950 px-4 py-3 text-sm text-white">
           <div className="flex items-center gap-3">
@@ -172,17 +171,72 @@ export function DisplayrEmbedFrame({
           </div>
         ) : null}
 
-        <iframe
-          ref={viewerFrame}
-          onLoad={() => setViewerReady(true)}
-          title={dashboard.name}
+        <DashboardViewer
+          key={iframeSrc}
           src={iframeSrc}
-          className="min-h-0 w-full flex-1"
-          loading="lazy"
-          referrerPolicy="strict-origin-when-cross-origin"
-          allow="fullscreen"
-          allowFullScreen
+          iframeRef={viewerFrame}
+          name={dashboard.name}
+          slug={dashboard.slug}
+          renewalOrigin={renewalOrigin}
         />
+      </div>
+    </div>
+  );
+}
+
+function DashboardViewer({ src, iframeRef, name, slug, renewalOrigin }: {
+  src: string;
+  iframeRef: RefObject<HTMLIFrameElement>;
+  name: string;
+  slug: string;
+  renewalOrigin: string | null;
+}) {
+  const [mounted, setMounted] = useState(false);
+  const [loaded, setLoaded] = useState(false);
+  const [slow, setSlow] = useState(false);
+
+  // Start navigation after hydration so a fast iframe load cannot bypass React's listener.
+  useEffect(() => setMounted(true), []);
+
+  useEffect(() => {
+    if (!mounted || loaded) return;
+    const timer = window.setTimeout(() => setSlow(true), 30_000);
+    return () => window.clearTimeout(timer);
+  }, [mounted, loaded]);
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      {renewalOrigin ? <DisplayrSessionRenewal origin={renewalOrigin} dashboardSlug={slug} ready={loaded} /> : null}
+      <div className="relative min-h-0 flex-1">
+        <div aria-busy={!loaded} className="absolute inset-0">
+          {mounted ? (
+            <iframe
+              ref={iframeRef}
+              onLoad={() => setLoaded(true)}
+              title={name}
+              src={src}
+              className={`block h-full w-full ${loaded ? "" : "invisible"}`}
+              referrerPolicy="strict-origin-when-cross-origin"
+              allow="fullscreen"
+              allowFullScreen
+            />
+          ) : null}
+        </div>
+        {loaded ? null : (
+          <div className="absolute inset-0">
+            <DashboardLoading slow={slow}>
+              {slow ? (
+                <button
+                  type="button"
+                  onClick={() => window.location.reload()}
+                  className="rounded border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-700 hover:border-emerald-400 hover:text-emerald-700"
+                >
+                  Reload dashboard
+                </button>
+              ) : null}
+            </DashboardLoading>
+          </div>
+        )}
       </div>
     </div>
   );
