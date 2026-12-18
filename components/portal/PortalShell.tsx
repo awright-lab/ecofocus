@@ -95,7 +95,7 @@ async function PortalShellInner({
           showWorkspaceDirectory={showWorkspaceDirectory}
           supportNotificationCount={supportNotificationCount}
         />
-        <main id="portal-content" className="min-w-0 flex-1 px-4 py-6 sm:px-6 lg:px-8">
+        <main id="portal-content" className="min-w-0 flex-1 px-4 py-6 sm:px-6 lg:px-8 lg:peer-data-[dashboard-viewer=true]:[&>div]:max-w-none">
           <div className="mx-auto max-w-[1360px]">{children}</div>
         </main>
       </div>
