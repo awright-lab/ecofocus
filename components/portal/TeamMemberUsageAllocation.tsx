@@ -7,10 +7,12 @@ export function TeamMemberUsageAllocation({
   userId,
   allocatedHours,
   canManage,
+  readOnly = false,
 }: {
   userId: string;
   allocatedHours?: number | null;
   canManage: boolean;
+  readOnly?: boolean;
 }) {
   const router = useRouter();
   const [value, setValue] = useState(String(allocatedHours ?? ""));
@@ -18,6 +20,7 @@ export function TeamMemberUsageAllocation({
   const [status, setStatus] = useState<"idle" | "saved" | "error">("idle");
 
   async function saveAllocation() {
+    if (readOnly) return;
     setIsSaving(true);
     setStatus("idle");
 
@@ -57,13 +60,14 @@ export function TeamMemberUsageAllocation({
         min="0"
         value={value}
         onChange={(event) => setValue(event.target.value)}
-        className="h-9 w-24 rounded border border-slate-300 px-3 text-sm text-slate-900 outline-none focus:border-emerald-500"
+        disabled={readOnly}
+        className="h-9 w-24 rounded border border-slate-300 px-3 text-sm text-slate-900 outline-none focus:border-emerald-500 disabled:cursor-not-allowed disabled:bg-slate-100"
         placeholder="Hours"
       />
       <button
         type="button"
         onClick={() => void saveAllocation()}
-        disabled={isSaving}
+        disabled={readOnly || isSaving}
         className="rounded border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:border-emerald-400 hover:text-emerald-700 disabled:cursor-not-allowed disabled:opacity-60"
       >
         {isSaving ? "Saving" : "Save"}

@@ -9,7 +9,7 @@ type InviteItem = {
   invitedEmail: string;
   invitedRole: string;
   invitedByName: string;
-  inviteUrl: string;
+  inviteUrl: string | null;
   deliveryStatus: "sent" | "manual_only" | "failed";
   deliveryMessage?: string | null;
   createdAt: string;
@@ -25,16 +25,19 @@ function getStatusLabel(status: InviteItem["deliveryStatus"]) {
 export function TeamInviteHistory({
   invites,
   canManage,
+  readOnly = false,
 }: {
   invites: InviteItem[];
   canManage: boolean;
+  readOnly?: boolean;
 }) {
   const router = useRouter();
   const [resendingId, setResendingId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<Record<string, { error?: string; success?: string; warning?: string }>>({});
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
-  async function copyInviteUrl(inviteId: string, inviteUrl: string) {
+  async function copyInviteUrl(inviteId: string, inviteUrl: string | null) {
+    if (readOnly || !inviteUrl) return;
     try {
       await navigator.clipboard.writeText(inviteUrl);
       setCopiedId(inviteId);
@@ -44,6 +47,7 @@ export function TeamInviteHistory({
   }
 
   async function resendInvite(inviteId: string) {
+    if (readOnly) return;
     setResendingId(inviteId);
     setFeedback((current) => ({ ...current, [inviteId]: {} }));
 
@@ -123,14 +127,15 @@ export function TeamInviteHistory({
                 <button
                   type="button"
                   onClick={() => copyInviteUrl(invite.id, invite.inviteUrl)}
-                  className="rounded border border-emerald-300 px-3 py-2 text-xs font-semibold text-emerald-800 transition hover:bg-emerald-100"
+                  disabled={readOnly}
+                  className="rounded border border-emerald-300 px-3 py-2 text-xs font-semibold text-emerald-800 transition hover:bg-emerald-100 disabled:cursor-not-allowed disabled:opacity-60"
                 >
                   {copiedId === invite.id ? "Copied" : "Copy setup link"}
                 </button>
                 <button
                   type="button"
                   onClick={() => resendInvite(invite.id)}
-                  disabled={resendingId === invite.id}
+                  disabled={readOnly || resendingId === invite.id}
                   className="rounded border border-slate-300 px-3 py-2 text-xs font-semibold text-slate-700 transition hover:border-emerald-400 hover:text-emerald-700 disabled:cursor-not-allowed disabled:opacity-60"
                 >
                   {resendingId === invite.id ? "Refreshing..." : "Refresh setup link"}

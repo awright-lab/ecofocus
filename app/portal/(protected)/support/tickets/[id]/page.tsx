@@ -31,7 +31,7 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
 export default async function TicketDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const access = await requirePortalAccess(`/portal/support/tickets/${id}`);
-  const ticket = await getPortalTicketForUser(access.effectiveUser, id);
+  const ticket = await getPortalTicketForUser(access.effectiveUser, id, { readOnly: access.isPreviewMode });
   if (!ticket) {
     if (access.isPreviewMode) {
       redirect("/portal/home");
@@ -40,7 +40,7 @@ export default async function TicketDetailPage({ params }: { params: Promise<{ i
   }
 
   const showInternal = access.effectiveRole === "support_admin";
-  if (!showInternal && ticket.status === "completed") {
+  if (!access.isPreviewMode && !showInternal && ticket.status === "completed") {
     await markPortalCompletedTicketReviewed(ticket.id, access.effectiveUser, ticket);
   }
   const messages = await getPortalTicketMessages(ticket.id, showInternal);

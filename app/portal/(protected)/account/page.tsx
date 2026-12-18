@@ -12,14 +12,25 @@ export const metadata = buildPortalMetadata(
   "Private account and subscription summary for the EcoFocus portal.",
 );
 
+const secondaryActionClass = "rounded border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700";
+
+function DisabledAccountAction({ label }: { label: string }) {
+  return (
+    <button type="button" disabled className={`${secondaryActionClass} disabled:cursor-not-allowed disabled:opacity-60`}>
+      {label}
+    </button>
+  );
+}
+
 export default async function AccountPage() {
   const access = await requirePortalAccess("/portal/account");
+  const billingCompany = access.isPreviewMode ? access.company : access.billingCompany;
   const [dashboards, teamMembers, usage, usageLogsFull, invoices] = await Promise.all([
     getPortalDashboardsForUser(access.effectiveUser, access.company.id),
     getPortalTeamMembers(access.effectiveUser, access.company.id),
     getPortalUsageStatus(access.effectiveUser),
     getPortalUsageLogsForUser(access.effectiveUser),
-    listPortalInvoicesByCompany(access.billingCompany.id, 8),
+    listPortalInvoicesByCompany(billingCompany.id, 8),
   ]);
   const usageLogs = usageLogsFull.slice(0, 5);
   const teamMembersById = new Map(teamMembers.map((member) => [member.id, member]));
@@ -172,14 +183,12 @@ export default async function AccountPage() {
             <div className={`h-full rounded-full ${usage.isLocked ? "bg-amber-500" : "bg-emerald-500"}`} style={{ width: `${usage.utilizationPct}%` }} />
           </div>
           <div className="mt-4 flex flex-wrap gap-3">
-            {!access.isPreviewMode ? (
-              <Link
-                href={`/portal/support/new?issueType=${encodeURIComponent("Billing / Invoices")}`}
-                className="rounded bg-slate-950 px-4 py-2 text-sm font-semibold text-white"
-              >
-                Request additional hours
-              </Link>
-            ) : null}
+            <Link
+              href={`/portal/support/new?issueType=${encodeURIComponent("Billing / Invoices")}`}
+              className="rounded bg-slate-950 px-4 py-2 text-sm font-semibold text-white"
+            >
+              Request additional hours
+            </Link>
             <Link href="/portal/support" className="rounded border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700">
               Contact support
             </Link>
@@ -213,21 +222,18 @@ export default async function AccountPage() {
             Renewal date, plan status, seat usage, and invoice state shown above reflect the current account record on file for your company.
           </div>
           <div className="mt-6 flex flex-wrap gap-3">
-            {!access.isPreviewMode ? (
-              <Link
-                href={`/portal/support/new?issueType=${encodeURIComponent("Billing / Invoices")}`}
-                className="rounded bg-slate-950 px-4 py-2 text-sm font-semibold text-white"
-              >
-                Contact billing support
-              </Link>
-            ) : null}
-            {!access.isPreviewMode && access.billingCompany.stripeCustomerId ? (
-              <a
-                href="/api/portal/billing/portal"
-                className="rounded border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700"
-              >
-                Open billing portal
-              </a>
+            <Link
+              href={`/portal/support/new?issueType=${encodeURIComponent("Billing / Invoices")}`}
+              className="rounded bg-slate-950 px-4 py-2 text-sm font-semibold text-white"
+            >
+              Contact billing support
+            </Link>
+            {billingCompany.stripeCustomerId ? (
+              access.isPreviewMode ? <DisabledAccountAction label="Open billing portal" /> : (
+                <a href="/api/portal/billing/portal" className={secondaryActionClass}>
+                  Open billing portal
+                </a>
+              )
             ) : null}
             {access.effectiveRole === "client_admin" || access.effectiveRole === "agency_admin" ? (
               <Link href="/portal/team" className="rounded border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700">
@@ -246,16 +252,17 @@ export default async function AccountPage() {
           <div>
             <h3 className="text-lg font-semibold text-slate-950">Invoices</h3>
             <p className="mt-2 text-sm text-slate-600">
-              View recent invoices for your workspace and open the hosted Stripe invoice when you need payment details.
+              {access.isPreviewMode
+                ? "Review recent invoices for this workspace. Payment and downloads are disabled in preview."
+                : "View recent invoices for your workspace and open the hosted Stripe invoice when you need payment details."}
             </p>
           </div>
-          {access.billingCompany.stripeCustomerId && !access.isPreviewMode ? (
-            <a
-              href="/api/portal/billing/portal"
-              className="rounded border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700"
-            >
-              Manage billing
-            </a>
+          {billingCompany.stripeCustomerId ? (
+            access.isPreviewMode ? <DisabledAccountAction label="Manage billing" /> : (
+              <a href="/api/portal/billing/portal" className={secondaryActionClass}>
+                Manage billing
+              </a>
+            )
           ) : null}
         </div>
         <div className="mt-5 space-y-3">
@@ -284,24 +291,18 @@ export default async function AccountPage() {
                   </span>
                   <div className="flex flex-wrap gap-3">
                     {invoice.hostedInvoiceUrl ? (
-                      <a
-                        href={invoice.hostedInvoiceUrl}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="rounded border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700"
-                      >
-                        Open invoice
-                      </a>
+                      access.isPreviewMode ? <DisabledAccountAction label="Open invoice" /> : (
+                        <a href={invoice.hostedInvoiceUrl} target="_blank" rel="noreferrer" className={secondaryActionClass}>
+                          Open invoice
+                        </a>
+                      )
                     ) : null}
                     {invoice.invoicePdf ? (
-                      <a
-                        href={invoice.invoicePdf}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="rounded border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700"
-                      >
-                        PDF
-                      </a>
+                      access.isPreviewMode ? <DisabledAccountAction label="PDF" /> : (
+                        <a href={invoice.invoicePdf} target="_blank" rel="noreferrer" className={secondaryActionClass}>
+                          PDF
+                        </a>
+                      )
                     ) : null}
                   </div>
                 </div>
@@ -323,11 +324,11 @@ export default async function AccountPage() {
               Recent workspace-level usage events that support reviews and allowance questions can be checked against.
             </p>
           </div>
-          {!access.isPreviewMode ? (
-            <Link href="/api/portal/usage/export" className="rounded border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700">
+          {access.isPreviewMode ? <DisabledAccountAction label="Download CSV" /> : (
+            <Link href="/api/portal/usage/export" className={secondaryActionClass}>
               Download CSV
             </Link>
-          ) : null}
+          )}
         </div>
         <div className="mt-5 space-y-3">
           {usageLogs.map((log) => (
@@ -346,7 +347,9 @@ export default async function AccountPage() {
           ))}
         </div>
         <div className="mt-4 rounded-md bg-slate-50 p-4 text-xs text-slate-600">
-          Need a usage review? Export the log above or contact EcoFocus Support with the dates, dashboards, and activity you want reviewed.
+          {access.isPreviewMode
+            ? "CSV downloads are disabled in preview."
+            : "Need a usage review? Export the log above or contact EcoFocus Support with the dates, dashboards, and activity you want reviewed."}
         </div>
       </section>
     </div>

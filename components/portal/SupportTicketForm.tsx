@@ -1,8 +1,7 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { useRouter } from "next/navigation";
-import type { PortalDashboard } from "@/lib/portal/types";
 
 const issueTypes = [
   "Login / Access",
@@ -33,22 +32,24 @@ export function SupportTicketForm({
   userName,
   userEmail,
   companyName,
-  dashboards,
+  dashboardNames,
   defaultDashboard,
   defaultIssueType,
+  readOnly = false,
 }: {
   userName: string;
   userEmail: string;
   companyName: string;
-  dashboards: PortalDashboard[];
+  dashboardNames: string[];
   defaultDashboard?: string;
   defaultIssueType?: string;
+  readOnly?: boolean;
 }) {
   const [form, setForm] = useState<FormState>({
     name: userName,
     email: userEmail,
     company: companyName,
-    dashboardName: defaultDashboard || dashboards[0]?.name || "",
+    dashboardName: defaultDashboard || dashboardNames[0] || "",
     issueType: defaultIssueType || issueTypes[0],
     priority: "medium",
     description: "",
@@ -61,11 +62,6 @@ export function SupportTicketForm({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [attachmentFile, setAttachmentFile] = useState<File | null>(null);
   const router = useRouter();
-
-  const dashboardOptions = useMemo(
-    () => dashboards.map((dashboard) => ({ value: dashboard.name, label: dashboard.name })),
-    [dashboards],
-  );
 
   function update<K extends keyof FormState>(key: K, value: FormState[K]) {
     setForm((current) => ({ ...current, [key]: value }));
@@ -86,6 +82,8 @@ export function SupportTicketForm({
 
   async function onSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (readOnly) return;
+
     const nextErrors = validate();
     setErrors(nextErrors);
     setSubmitError(null);
@@ -150,96 +148,94 @@ export function SupportTicketForm({
       </label>
       <input type="hidden" name="amex" id="amex" value="" />
 
-      <div className="grid gap-5 md:grid-cols-2">
-        <Field label="Name" error={errors.name}>
-          <input value={form.name} onChange={(event) => update("name", event.target.value)} className={inputClass} />
-        </Field>
-        <Field label="Email" error={errors.email}>
-          <input value={form.email} onChange={(event) => update("email", event.target.value)} className={inputClass} />
-        </Field>
-        <Field label="Company" error={errors.company}>
-          <input value={form.company} onChange={(event) => update("company", event.target.value)} className={inputClass} />
-        </Field>
-        <Field label="Dashboard / Project" error={errors.dashboardName}>
-          <select
-            value={form.dashboardName}
-            onChange={(event) => update("dashboardName", event.target.value)}
-            className={inputClass}
-          >
-            {dashboardOptions.map((option) => (
-              <option key={option.value} value={option.value}>
-                {option.label}
-              </option>
-            ))}
-          </select>
-        </Field>
-        <Field label="Issue Type" error={errors.issueType}>
-          <select value={form.issueType} onChange={(event) => update("issueType", event.target.value)} className={inputClass}>
-            {issueTypes.map((option) => (
-              <option key={option} value={option}>
-                {option}
-              </option>
-            ))}
-          </select>
-        </Field>
-        <Field label="Priority" error={errors.priority}>
-          <select value={form.priority} onChange={(event) => update("priority", event.target.value)} className={inputClass}>
-            {priorities.map((option) => (
-              <option key={option} value={option}>
-                {option}
-              </option>
-            ))}
-          </select>
-        </Field>
-      </div>
-
-      <Field label="Description" error={errors.description}>
-        <textarea
-          value={form.description}
-          onChange={(event) => update("description", event.target.value)}
-          rows={6}
-          className={`${inputClass} resize-none`}
-          placeholder="Describe what happened, expected behavior, timing, and any blockers."
-        />
-      </Field>
-
-      <Field label="Screenshot / File upload">
-        <div className="rounded-md border border-dashed border-slate-300 bg-slate-50 p-4">
-          <input
-            type="file"
-            onChange={(event) => {
-              const file = event.target.files?.[0] || null;
-              setAttachmentFile(file);
-              update("attachmentName", file?.name || "");
-            }}
-            className="block w-full text-sm text-slate-600"
-          />
-          <p className="mt-2 text-xs text-slate-500">
-            Attach a screenshot or supporting file to include it with the request. {form.attachmentName ? `Selected: ${form.attachmentName}` : ""}
-          </p>
+      <fieldset disabled={readOnly} className="min-w-0 space-y-6 disabled:opacity-70">
+        <div className="grid gap-5 md:grid-cols-2">
+          <Field label="Name" error={errors.name}>
+            <input value={form.name} onChange={(event) => update("name", event.target.value)} className={inputClass} />
+          </Field>
+          <Field label="Email" error={errors.email}>
+            <input value={form.email} onChange={(event) => update("email", event.target.value)} className={inputClass} />
+          </Field>
+          <Field label="Company" error={errors.company}>
+            <input value={form.company} onChange={(event) => update("company", event.target.value)} className={inputClass} />
+          </Field>
+          <Field label="Dashboard / Project" error={errors.dashboardName}>
+            <select
+              value={form.dashboardName}
+              onChange={(event) => update("dashboardName", event.target.value)}
+              className={inputClass}
+            >
+              {dashboardNames.map((name) => <option key={name} value={name}>{name}</option>)}
+            </select>
+          </Field>
+          <Field label="Issue Type" error={errors.issueType}>
+            <select value={form.issueType} onChange={(event) => update("issueType", event.target.value)} className={inputClass}>
+              {issueTypes.map((option) => (
+                <option key={option} value={option}>
+                  {option}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <Field label="Priority" error={errors.priority}>
+            <select value={form.priority} onChange={(event) => update("priority", event.target.value)} className={inputClass}>
+              {priorities.map((option) => (
+                <option key={option} value={option}>
+                  {option}
+                </option>
+              ))}
+            </select>
+          </Field>
         </div>
-      </Field>
 
-      <Field label="Optional browser / environment notes">
-        <textarea
-          value={form.notes}
-          onChange={(event) => update("notes", event.target.value)}
-          rows={3}
-          className={`${inputClass} resize-none`}
-          placeholder="Browser version, device context, VPN, screen size, or reproducibility notes."
-        />
-      </Field>
+        <Field label="Description" error={errors.description}>
+          <textarea
+            value={form.description}
+            onChange={(event) => update("description", event.target.value)}
+            rows={6}
+            className={`${inputClass} resize-none`}
+            placeholder="Describe what happened, expected behavior, timing, and any blockers."
+          />
+        </Field>
 
-      <div className="flex flex-wrap items-center gap-3">
-        <button
-          type="submit"
-          disabled={isSubmitting}
-          className="rounded bg-slate-950 px-5 py-3 text-sm font-semibold text-white transition hover:bg-slate-800"
-        >
-          {isSubmitting ? "Submitting..." : "Submit support ticket"}
-        </button>
-        {submitError ? <p className="text-xs font-medium text-rose-600">{submitError}</p> : null}
-      </div>
+        <Field label="Screenshot / File upload">
+          <div className="rounded-md border border-dashed border-slate-300 bg-slate-50 p-4">
+            <input
+              type="file"
+              onChange={(event) => {
+                const file = event.target.files?.[0] || null;
+                setAttachmentFile(file);
+                update("attachmentName", file?.name || "");
+              }}
+              className="block w-full text-sm text-slate-600"
+            />
+            <p className="mt-2 text-xs text-slate-500">
+              Attach a screenshot or supporting file to include it with the request. {form.attachmentName ? `Selected: ${form.attachmentName}` : ""}
+            </p>
+          </div>
+        </Field>
+
+        <Field label="Optional browser / environment notes">
+          <textarea
+            value={form.notes}
+            onChange={(event) => update("notes", event.target.value)}
+            rows={3}
+            className={`${inputClass} resize-none`}
+            placeholder="Browser version, device context, VPN, screen size, or reproducibility notes."
+          />
+        </Field>
+
+        <div className="flex flex-wrap items-center gap-3">
+          <button
+            type="submit"
+            disabled={isSubmitting}
+            className="rounded bg-slate-950 px-5 py-3 text-sm font-semibold text-white transition hover:bg-slate-800"
+          >
+            {isSubmitting ? "Submitting..." : "Submit support ticket"}
+          </button>
+          {submitError ? <p className="text-xs font-medium text-rose-600">{submitError}</p> : null}
+        </div>
+      </fieldset>
     </form>
   );
 }

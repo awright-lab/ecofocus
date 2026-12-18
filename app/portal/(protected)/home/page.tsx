@@ -29,7 +29,7 @@ export default async function PortalHomePage() {
     access.effectiveUser.role === "support_admin" && access.company.subscriberType === "internal"
       ? getPortalActiveDashboardConfigs()
       : getPortalDashboardConfigsByCompany(access.company.id),
-    getPortalTicketsForUser(access.effectiveUser),
+    getPortalTicketsForUser(access.effectiveUser, { readOnly: access.isPreviewMode }),
     getPortalUsageStatus(access.effectiveUser),
     getPortalUnreadTicketIds(access.effectiveUser, access.company.id),
   ]);
@@ -186,13 +186,9 @@ export default async function PortalHomePage() {
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            {access.isPreviewMode ? (
-              <span className="text-sm text-slate-600">Request submission disabled in preview.</span>
-            ) : (
-              <PortalLink href="/portal/support/new" className="rounded border border-slate-300 px-3 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-50 focus-visible:outline-emerald-700">
-                Start support request
-              </PortalLink>
-            )}
+            <PortalLink href="/portal/support/new" className="rounded border border-slate-300 px-3 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-50 focus-visible:outline-emerald-700">
+              Start support request
+            </PortalLink>
             <PortalLink href="/portal/dashboards" className="rounded bg-emerald-800 px-3 py-2 text-sm font-semibold text-white hover:bg-emerald-950 focus-visible:outline-emerald-700">
               Open dashboards
             </PortalLink>

@@ -78,15 +78,9 @@ export default async function PortalDashboardDetailPage({
             <PortalLink href={`/portal/support?dashboard=${encodeURIComponent(dashboard.name)}`} className="rounded border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700">
               Need Help
             </PortalLink>
-            {access.isPreviewMode ? (
-              <span className="rounded-md bg-slate-200 px-4 py-2 text-sm font-semibold text-slate-500">
-                Reporting disabled in preview
-              </span>
-            ) : (
-              <PortalLink href={`/portal/support/new?dashboard=${encodeURIComponent(dashboard.name)}&issueType=${encodeURIComponent("Possible Bug")}`} className="rounded bg-slate-950 px-4 py-2 text-sm font-semibold text-white">
-                Report an Issue
-              </PortalLink>
-            )}
+            <PortalLink href={`/portal/support/new?dashboard=${encodeURIComponent(dashboard.name)}&issueType=${encodeURIComponent("Possible Bug")}`} className="rounded bg-slate-950 px-4 py-2 text-sm font-semibold text-white">
+              Report an Issue
+            </PortalLink>
             <PortalLink
               href="/portal/help/exporting-charts-and-tables"
               className="rounded border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700"

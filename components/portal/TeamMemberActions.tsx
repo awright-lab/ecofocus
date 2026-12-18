@@ -7,11 +7,13 @@ export function TeamMemberActions({
   memberId,
   memberStatus,
   canManage,
+  readOnly = false,
   isSelf = false,
 }: {
   memberId: string;
   memberStatus: "active" | "invited" | "inactive";
   canManage: boolean;
+  readOnly?: boolean;
   isSelf?: boolean;
 }) {
   const router = useRouter();
@@ -36,6 +38,7 @@ export function TeamMemberActions({
         : "Deactivate";
 
   async function onClick(action: "deactivate" | "reactivate" | "remove") {
+    if (readOnly) return;
     setIsSubmitting(true);
     setError(null);
 
@@ -66,7 +69,7 @@ export function TeamMemberActions({
       <button
         type="button"
         onClick={() => onClick(primaryAction)}
-        disabled={isSubmitting}
+        disabled={readOnly || isSubmitting}
         className="rounded border border-slate-300 px-3 py-2 text-sm font-semibold text-slate-700 transition hover:border-emerald-400 hover:text-emerald-700 disabled:cursor-not-allowed disabled:opacity-60"
       >
         {isSubmitting ? "Saving..." : primaryLabel}
@@ -75,7 +78,7 @@ export function TeamMemberActions({
         <button
           type="button"
           onClick={() => setIsRemoveModalOpen(true)}
-          disabled={isSubmitting}
+          disabled={readOnly || isSubmitting}
           className="rounded border border-rose-200 px-3 py-2 text-sm font-semibold text-rose-600 transition hover:border-rose-300 hover:text-rose-700 disabled:cursor-not-allowed disabled:opacity-60"
         >
           Remove
@@ -83,7 +86,7 @@ export function TeamMemberActions({
       ) : null}
       {error ? <p className="text-xs font-medium text-rose-600">{error}</p> : null}
 
-      {isRemoveModalOpen ? (
+      {!readOnly && isRemoveModalOpen ? (
         <div className="fixed inset-0 z-[140] flex items-center justify-center bg-slate-950/55 p-4">
           <div
             role="dialog"

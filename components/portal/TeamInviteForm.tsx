@@ -6,16 +6,18 @@ import { useRouter } from "next/navigation";
 export function TeamInviteForm({
   canManage,
   companyId,
+  readOnly = false,
   seatsAvailable,
   subscriberType,
 }: {
   canManage: boolean;
   companyId?: string;
+  readOnly?: boolean;
   seatsAvailable: number;
   subscriberType: "brand" | "agency" | "internal";
 }) {
   const router = useRouter();
-  const canSubmit = canManage && (Boolean(companyId) || seatsAvailable > 0);
+  const canSubmit = canManage && !readOnly && (Boolean(companyId) || seatsAvailable > 0);
   const defaultRole = subscriberType === "agency" ? "agency_user" : "client_user";
   const [form, setForm] = useState({
     name: "",
@@ -83,7 +85,7 @@ export function TeamInviteForm({
   }
 
   async function copyInviteUrl() {
-    if (!inviteUrl) return;
+    if (readOnly || !inviteUrl) return;
 
     try {
       await navigator.clipboard.writeText(inviteUrl);
@@ -150,9 +152,9 @@ export function TeamInviteForm({
       </button>
       {!canManage ? <p className="text-xs text-slate-500">Only workspace admins and EcoFocus support admins can add teammates.</p> : null}
       {canManage && seatsAvailable <= 0 ? <p className="text-xs text-amber-700">All purchased seats are currently assigned. Increase the seat count before inviting another teammate.</p> : null}
-      {success ? <p role="status" className="text-sm font-medium text-emerald-800">{success}</p> : null}
-      {error ? <p role="alert" className="text-sm font-medium text-rose-700">{error}</p> : null}
-      {inviteUrl ? (
+      {!readOnly && success ? <p role="status" className="text-sm font-medium text-emerald-800">{success}</p> : null}
+      {!readOnly && error ? <p role="alert" className="text-sm font-medium text-rose-700">{error}</p> : null}
+      {!readOnly && inviteUrl ? (
         <div className="rounded-md border border-emerald-200 bg-emerald-50 p-4">
           <p className="text-sm font-medium text-emerald-900">Invite link ready</p>
           <p className="mt-1 text-xs leading-5 text-emerald-800">

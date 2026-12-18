@@ -158,46 +158,48 @@ function isPortalTicketReadyForAutoArchive(ticket: PortalTicket) {
   return Boolean(autoArchiveAt && Date.now() >= new Date(autoArchiveAt).getTime());
 }
 
-async function syncPortalAutoArchivedTickets(tickets: PortalTicket[]) {
+async function resolvePortalAutoArchivedTickets(tickets: PortalTicket[], readOnly: boolean) {
   const eligibleTickets = tickets.filter((ticket) => isPortalTicketReadyForAutoArchive(ticket));
   if (!eligibleTickets.length) return tickets;
 
   const now = new Date().toISOString();
 
-  try {
-    const admin = getServiceSupabase();
-    const { error } = await admin
-      .from("portal_tickets")
-      .update({
-        status: "archived",
-        updated_at: now,
-      })
-      .in(
-        "id",
-        eligibleTickets.map((ticket) => ticket.id),
-      );
+  if (!readOnly) {
+    try {
+      const admin = getServiceSupabase();
+      const { error } = await admin
+        .from("portal_tickets")
+        .update({
+          status: "archived",
+          updated_at: now,
+        })
+        .in(
+          "id",
+          eligibleTickets.map((ticket) => ticket.id),
+        );
 
-    if (error) {
-      console.warn("[portal/data] automatic ticket archival failed.", { error: error.message });
+      if (error) {
+        console.warn("[portal/data] automatic ticket archival failed.", { error: error.message });
+        return tickets;
+      }
+    } catch (error) {
+      console.warn("[portal/data] automatic ticket archival storage unavailable.", {
+        error: error instanceof Error ? error.message : String(error),
+      });
       return tickets;
     }
-
-    const archivedIds = new Set(eligibleTickets.map((ticket) => ticket.id));
-    return tickets.map((ticket) =>
-      archivedIds.has(ticket.id)
-        ? {
-            ...ticket,
-            status: "archived" as const,
-            updatedAt: now,
-          }
-        : ticket,
-    );
-  } catch (error) {
-    console.warn("[portal/data] automatic ticket archival storage unavailable.", {
-      error: error instanceof Error ? error.message : String(error),
-    });
-    return tickets;
   }
+
+  const archivedIds = new Set(eligibleTickets.map((ticket) => ticket.id));
+  return tickets.map((ticket) =>
+    archivedIds.has(ticket.id)
+      ? {
+          ...ticket,
+          status: "archived" as const,
+          updatedAt: readOnly ? ticket.updatedAt : now,
+        }
+      : ticket,
+  );
 }
 
 async function queryPortalUserByEmail(email?: string | null): Promise<PortalUser | null> {
@@ -899,9 +901,11 @@ async function queryPortalUsageAllocations(companyId: string): Promise<PortalUsa
   }
 }
 
+type PortalTicketReadOptions = { includeArchived?: boolean; readOnly?: boolean };
+
 async function queryPortalTickets(
   user: PortalUser,
-  { includeArchived = false }: { includeArchived?: boolean } = {},
+  { includeArchived = false, readOnly = false }: PortalTicketReadOptions = {},
 ): Promise<PortalTicket[] | null> {
   try {
     const admin = getServiceSupabase();
@@ -936,7 +940,7 @@ async function queryPortalTickets(
           requesterId: ticket.requester_id,
           ownerId: ticket.owner_id,
         }));
-      const syncedTickets = await syncPortalAutoArchivedTickets(mappedTickets);
+      const syncedTickets = await resolvePortalAutoArchivedTickets(mappedTickets, readOnly);
       return syncedTickets.filter((ticket) => includeArchived || ticket.status !== "archived");
     }
 
@@ -968,7 +972,7 @@ async function queryPortalTickets(
           requesterId: ticket.requester_id,
           ownerId: ticket.owner_id,
         }));
-      const syncedTickets = await syncPortalAutoArchivedTickets(mappedTickets);
+      const syncedTickets = await resolvePortalAutoArchivedTickets(mappedTickets, readOnly);
       return syncedTickets.filter((ticket) => includeArchived || ticket.status !== "archived");
     }
 
@@ -995,7 +999,7 @@ async function queryPortalTickets(
         requesterId: ticket.requester_id,
         ownerId: ticket.owner_id,
       }));
-    const syncedTickets = await syncPortalAutoArchivedTickets(mappedTickets);
+    const syncedTickets = await resolvePortalAutoArchivedTickets(mappedTickets, readOnly);
     return syncedTickets.filter((ticket) => includeArchived || ticket.status !== "archived");
   } catch (error) {
     console.warn("[portal/data] portal_tickets storage unavailable.", {
@@ -1527,9 +1531,9 @@ export async function getPortalUsersByIds(userIds: string[]) {
 
 export async function getPortalTicketsForUser(
   user: PortalUser,
-  { includeArchived = false }: { includeArchived?: boolean } = {},
+  { includeArchived = false, readOnly = false }: PortalTicketReadOptions = {},
 ): Promise<PortalTicket[]> {
-  const runtimeTickets = await queryPortalTickets(user, { includeArchived });
+  const runtimeTickets = await queryPortalTickets(user, { includeArchived, readOnly });
   if (runtimeTickets) return runtimeTickets;
 
   if (user.role === "support_admin") {
@@ -1550,8 +1554,12 @@ export async function getPortalTicketsForUser(
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 }
 
-export async function getPortalTicketForUser(user: PortalUser, ticketId: string): Promise<PortalTicket | null> {
-  const runtimeTickets = await queryPortalTickets(user, { includeArchived: true });
+export async function getPortalTicketForUser(
+  user: PortalUser,
+  ticketId: string,
+  { readOnly = false }: Pick<PortalTicketReadOptions, "readOnly"> = {},
+): Promise<PortalTicket | null> {
+  const runtimeTickets = await queryPortalTickets(user, { includeArchived: true, readOnly });
   if (runtimeTickets) {
     return runtimeTickets.find((item) => item.id === ticketId) ?? null;
   }

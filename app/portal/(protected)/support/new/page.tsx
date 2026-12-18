@@ -15,19 +15,6 @@ export default async function NewSupportTicketPage({
   searchParams?: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const access = await requirePortalAccess("/portal/support/new");
-  if (access.isPreviewMode) {
-    return (
-      <div className="space-y-6">
-        <section className="rounded-md border border-slate-200 bg-white p-6">
-          <SectionHeader
-            eyebrow="Support"
-            title="Request submission is disabled in preview"
-            description="Support preview mode is read-only so EcoFocus admins can review the client experience without creating or changing account activity."
-          />
-        </section>
-      </div>
-    );
-  }
   const params = (await searchParams) || {};
   const dashboardParam = params.dashboard;
   const issueTypeParam = params.issueType;
@@ -49,9 +36,10 @@ export default async function NewSupportTicketPage({
         userName={access.effectiveUser.name}
         userEmail={access.effectiveUser.email}
         companyName={access.company.name}
-        dashboards={dashboards}
+        dashboardNames={dashboards.map((dashboard) => dashboard.name)}
         defaultDashboard={defaultDashboard}
         defaultIssueType={defaultIssueType}
+        readOnly={access.isPreviewMode}
       />
     </div>
   );

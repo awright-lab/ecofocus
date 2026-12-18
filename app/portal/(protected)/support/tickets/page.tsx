@@ -18,7 +18,7 @@ export const metadata = buildPortalMetadata(
 export default async function TicketsPage() {
   const access = await requirePortalAccess("/portal/support/tickets");
   const [tickets, unreadTicketIds] = await Promise.all([
-    getPortalTicketsForUser(access.effectiveUser),
+    getPortalTicketsForUser(access.effectiveUser, { readOnly: access.isPreviewMode }),
     getPortalUnreadTicketIds(access.effectiveUser, access.company.id),
   ]);
   const messagesByTicket = new Map(

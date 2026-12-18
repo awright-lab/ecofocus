@@ -32,7 +32,7 @@ export default async function TeamPage({
   searchParams?: Promise<{ hoursFor?: string | string[]; hoursBefore?: string | string[] }>;
 }) {
   const access = await requirePortalRole("client_admin", "/portal/team");
-  const canManageTeam = isPortalWorkspaceManager(access.effectiveRole) && !access.isPreviewMode;
+  const canManageTeam = isPortalWorkspaceManager(access.effectiveRole);
   const [params, teamMembers, usageAllowance, usageAllocations, inviteHistory, canViewActivity] = await Promise.all([
     searchParams,
     getPortalTeamMembers(access.effectiveUser, access.company.id),
@@ -255,6 +255,7 @@ export default async function TeamPage({
                       userId={member.id}
                       allocatedHours={usageAllocationsByUserId.get(member.id)?.allocatedHours ?? null}
                       canManage={canManageTeam}
+                      readOnly={access.isPreviewMode}
                     />
                   ) : (
                     <p className="text-sm text-slate-400">Admin account</p>
@@ -279,7 +280,8 @@ export default async function TeamPage({
                     memberId={member.id}
                     memberStatus={member.status}
                     canManage={canManageTeam}
-                    isSelf={member.id === access.user.id}
+                    readOnly={access.isPreviewMode}
+                    isSelf={!access.isPreviewMode && member.id === access.user.id}
                   />
                 </div>
               </div>
@@ -301,12 +303,11 @@ export default async function TeamPage({
         <div className="max-w-xl">
           <h3 className="text-lg font-semibold text-slate-950">Invite teammate</h3>
           <p className="mt-3 text-sm leading-6 text-slate-600">
-            {access.isPreviewMode
-              ? "Invites are disabled in support preview mode so you can inspect the screen without changing access."
-              : "Add a teammate by reserving a seat and sending them access for this workspace."}
+            Add a teammate by reserving a seat and sending them access for this workspace.
           </p>
           <TeamInviteForm
             canManage={canManageTeam}
+            readOnly={access.isPreviewMode}
             seatsAvailable={seatsAvailable}
             subscriberType={access.company.subscriberType || "brand"}
           />
@@ -323,15 +324,16 @@ export default async function TeamPage({
             {inviteHistory.length ? (
               <TeamInviteHistory
                 canManage={canManageTeam}
+                readOnly={access.isPreviewMode}
                 invites={inviteHistory.map((invite) => ({
                   id: invite.id,
                   invitedName: invite.invitedName,
                   invitedEmail: invite.invitedEmail,
                   invitedRole: invite.invitedRole,
                   invitedByName: inviteActorsById.get(invite.invitedByUserId)?.name || invite.invitedByUserId,
-                  inviteUrl: invite.inviteUrl,
+                  inviteUrl: access.isPreviewMode ? null : invite.inviteUrl,
                   deliveryStatus: invite.deliveryStatus,
-                  deliveryMessage: invite.deliveryMessage || null,
+                  deliveryMessage: access.isPreviewMode ? null : invite.deliveryMessage || null,
                   createdAt: formatDateTime(invite.createdAt),
                   lastSentAt: invite.lastSentAt ? formatDateTime(invite.lastSentAt) : null,
                 }))}
