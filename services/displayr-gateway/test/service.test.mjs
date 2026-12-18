@@ -4,6 +4,7 @@ import http from 'node:http';
 import { once } from 'node:events';
 import { AUTHORIZATION_UNAVAILABLE } from '../../../experiments/displayr-gateway/gateway.mjs';
 import { createPilotService } from '../service.mjs';
+import { createSessionBroker } from '../session-broker.mjs';
 
 const dashboardPath = '/Dashboard?project_id=123';
 
@@ -12,30 +13,38 @@ async function listen(server) {
   await once(server, 'listening');
   return `http://127.0.0.1:${server.address().port}`;
 }
-async function fixture(t, { authorizationDelayMs = 0, authorizationCapacity = Infinity } = {}) {
+async function fixture(t, { authorizationDelayMs = 0, authorizationCapacity = Infinity, viewerCookie = (id) => id, assetOrigins = [] } = {}) {
   let time = Date.now();
   let activeChecks = 0;
   const initialDecision = { userId: 'alice', sessionId: 'auth-session-one', expiresAt: time + 60_000, dashboardPath, documentIds: ['123'] };
   let decision = initialDecision;
-  let logins = 0;
+  const logins = [];
   let upstreamRequests = 0;
   let upstreamHook;
-  const upstream = http.createServer((req, res) => {
+  const upstream = http.createServer(async (req, res) => {
     upstreamRequests++;
-    upstreamHook?.();
+    res.statusCode = await upstreamHook?.(req) ?? 200;
     res.setHeader('Content-Type', 'text/plain');
     res.end(req.headers.cookie || 'missing');
   });
   const upstreamOrigin = await listen(upstream);
   const secret = 'test-control-secret-of-at-least-32-characters';
-  const service = createPilotService({ gatewayOrigin: 'http://127.0.0.1:0', portalOrigin: 'http://127.0.0.1:4300', upstreamOrigin, controlSecret: secret,
+  const broker = createSessionBroker({
     now: () => time,
-    broker: { getCookies: async id => { logins++; return [{ name: 'viewer', value: id, path: '/' }]; }, clear() {} },
+    authenticate: async (id) => {
+      logins.push(id);
+      const value = await viewerCookie(id, logins.filter((viewer) => viewer === id).length);
+      return [{ name: 'viewer', value, path: '/' }];
+    },
+  });
+  const service = createPilotService({ gatewayOrigin: 'http://127.0.0.1:0', portalOrigin: 'http://127.0.0.1:4300', upstreamOrigin, controlSecret: secret,
+    now: () => time, broker, assetOrigins,
     authorizeScope: async scope => {
       activeChecks++;
       try {
         if (activeChecks > authorizationCapacity) return null;
         if (authorizationDelayMs) await new Promise(resolve => setTimeout(resolve, authorizationDelayMs));
+        if (scope.accessToken === 'verified-bob-token') return { ...initialDecision, userId: 'bob', sessionId: 'auth-session-bob' };
         if (scope.accessToken !== 'verified-test-token') return null;
         return typeof decision === 'function' ? await decision() : decision;
       } finally { activeChecks--; }
@@ -51,13 +60,13 @@ async function fixture(t, { authorizationDelayMs = 0, authorizationCapacity = In
     restoreDecision: () => { decision = initialDecision; },
     advanceTime: delta => { time += delta; },
     setUpstreamHook: hook => { upstreamHook = hook; },
-    getLogins: () => logins,
+    getLogins: (id) => id ? logins.filter((viewer) => viewer === id).length : logins.length,
     getUpstreamRequests: () => upstreamRequests,
   };
 }
 
-async function startSession(fixture) {
-  const launch = await fixture.launch();
+async function startSession(fixture, overrides = {}) {
+  const launch = await fixture.launch(overrides);
   assert.equal(launch.status, 200);
   const { launchPath } = await launch.json();
   const started = await fetch(fixture.gateway + launchPath, { redirect: 'manual' });
@@ -103,6 +112,85 @@ test('opaque launch opens authorized session, burns ticket and stops after revoc
   const upstreamRequests = f.getUpstreamRequests();
   assert.equal((await fetch(f.gateway + '/Dashboard?project_id=123', { headers: { Cookie: cookie } })).status, 403);
   assert.equal(f.getUpstreamRequests(), upstreamRequests);
+});
+
+test('an upstream 401 refreshes only the rejected viewer snapshot on the next authorized launch', { timeout: 8_000 }, async t => {
+  const freshStarted = Promise.withResolvers();
+  const releaseFresh = Promise.withResolvers();
+  const oldRequestStarted = Promise.withResolvers();
+  const releaseOldRequest = Promise.withResolvers();
+  t.after(() => { releaseFresh.resolve(); releaseOldRequest.resolve(); });
+  const f = await fixture(t, {
+    viewerCookie: async (id, attempt) => {
+      if (id === 'alice' && attempt === 2) {
+        freshStarted.resolve();
+        await releaseFresh.promise;
+      }
+      return `${id}-${attempt}`;
+    },
+  });
+  f.setUpstreamHook(async (req) => {
+    if (req.url === '/late-upstream-denial') {
+      oldRequestStarted.resolve();
+      await releaseOldRequest.promise;
+      return 401;
+    }
+    return req.url === '/upstream-denial' ? 401 : 200;
+  });
+  const old = await startSession(f);
+  const bob = await startSession(f, { accessToken: 'verified-bob-token' });
+  const request = (path, cookie) => fetch(f.gateway + path, { headers: { Cookie: cookie } });
+  const renewal = await (await f.launch({}, {}, 'renew')).json();
+  assert.equal((await request(renewal.launchPath, old)).status, 200);
+  assert.equal(f.getLogins('alice'), 1);
+
+  const lateDenial = request('/late-upstream-denial', old);
+  await oldRequestStarted.promise;
+  const originalRequests = f.getUpstreamRequests();
+  const denied = await request('/upstream-denial', old);
+  assert.equal(denied.status, 401);
+  assert.equal(denied.headers.get('x-ecofocus-gateway-error'), 'UPSTREAM_UNAUTHORIZED');
+  assert.equal(await denied.text(), 'viewer=alice-1');
+  assert.equal(f.getUpstreamRequests(), originalRequests + 1);
+  assert.equal(f.getLogins('alice'), 1);
+  assert.equal((await f.launch({ accessToken: 'invalid' })).status, 403);
+  assert.equal(f.getLogins('alice'), 1);
+
+  const concurrent = Promise.all([startSession(f), startSession(f)]);
+  await freshStarted.promise;
+  assert.equal((await request('/upstream-denial', old)).status, 401);
+  releaseFresh.resolve();
+  const fresh = await concurrent;
+  for (const cookie of fresh) assert.equal(await (await request(dashboardPath, cookie)).text(), 'viewer=alice-2');
+  assert.equal(f.getLogins('alice'), 2);
+
+  releaseOldRequest.resolve();
+  assert.equal((await lateDenial).status, 401);
+  assert.equal(await (await request(dashboardPath, await startSession(f))).text(), 'viewer=alice-2');
+  assert.equal(await (await request(dashboardPath, bob)).text(), 'viewer=bob-1');
+  assert.equal(await (await request(dashboardPath, await startSession(f, { accessToken: 'verified-bob-token' }))).text(), 'viewer=bob-1');
+  assert.equal(f.getLogins('alice'), 2);
+  assert.equal(f.getLogins('bob'), 1);
+});
+
+test('unverified, gateway and asset 401s and upstream 403s do not discard viewer cookies', async t => {
+  const asset = http.createServer((_req, res) => res.writeHead(401).end());
+  const assetOrigin = await listen(asset);
+  t.after(async () => { asset.closeAllConnections(); await new Promise(resolve => asset.close(resolve)); });
+  const f = await fixture(t, { assetOrigins: [assetOrigin] });
+  const cookie = await startSession(f);
+  const request = (path) => fetch(f.gateway + path, { headers: { Cookie: cookie } });
+  assert.equal((await fetch(f.gateway + dashboardPath)).status, 401);
+  assert.equal((await request('/__gateway/assets/0/library.js')).status, 401);
+  f.setUpstreamHook(() => 403);
+  assert.equal((await request(dashboardPath)).status, 403);
+  f.setUpstreamHook(() => { f.setDecision(AUTHORIZATION_UNAVAILABLE); return 401; });
+  await assertAuthorizationUnavailable(await request(dashboardPath));
+  f.restoreDecision();
+  f.setUpstreamHook(null);
+  const fresh = await startSession(f);
+  assert.equal(await (await fetch(f.gateway + dashboardPath, { headers: { Cookie: fresh } })).text(), 'viewer=alice');
+  assert.equal(f.getLogins(), 1);
 });
 
 test('temporary pre-request authorization failure preserves the cookie and sends no upstream request', async t => {

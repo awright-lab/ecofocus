@@ -27,6 +27,7 @@ const CONNECTION_LOSS_TIMING = {
   authorization: 'ecofocus-gateway-authorization',
 };
 const CONNECTION_LOSS_LOG_INTERVAL_MS = 30_000;
+const UPSTREAM_UNAUTHORIZED = 'UPSTREAM_UNAUTHORIZED';
 
 export const AUTHORIZATION_UNAVAILABLE = Symbol('Authorization unavailable');
 class GatewayAuthorizationUnavailable extends Error {}
@@ -210,7 +211,12 @@ function injectDashboardActivity(html) {
 }
 
 /** Create an isolated HTTP server. Binding and trusted launch issuance are the caller's responsibility. */
-export function createGateway({ upstreamOrigin, gatewayOrigin, portalOrigin, assetOrigins = [], authorize, resolveDashboard, resolveDocumentIds = () => [], resolveRenewalBinding = ({ dashboardId }) => dashboardId, getInitialCookies = async () => [], sessionTtlMs = 15 * 60_000, ticketTtlMs = 30_000, now = Date.now }) {
+export function createGateway({
+  upstreamOrigin, gatewayOrigin, portalOrigin, assetOrigins = [], authorize, resolveDashboard,
+  resolveDocumentIds = () => [], resolveRenewalBinding = ({ dashboardId }) => dashboardId,
+  getInitialCookies = async () => [], getInitialSession = async (viewer) => ({ cookies: await getInitialCookies(viewer) }),
+  onUpstreamUnauthorized = () => {}, sessionTtlMs = 15 * 60_000, ticketTtlMs = 30_000, now = Date.now,
+}) {
   const upstream = originOnly(upstreamOrigin, 'upstreamOrigin');
   const configuredGateway = originOnly(gatewayOrigin, 'gatewayOrigin');
   const portal = originOnly(portalOrigin, 'portalOrigin');
@@ -238,7 +244,10 @@ export function createGateway({ upstreamOrigin, gatewayOrigin, portalOrigin, ass
         const marker = entry.serverTiming?.find(({ name }) => name === gatewayMarker || name === displayrMarker || name === authorizationMarker);
         if (!marker) continue;
         observer.disconnect();
-        window.parent.postMessage({ type: 'ecofocus-dashboard-connection-lost', source: marker.name === displayrMarker ? 'displayr' : 'gateway' }, ${JSON.stringify(portal.origin)});
+        const message = marker.name === displayrMarker
+          ? { type: 'ecofocus-dashboard-connection-lost', source: 'displayr', reason: ${JSON.stringify(UPSTREAM_UNAUTHORIZED)} }
+          : { type: 'ecofocus-dashboard-connection-lost', source: 'gateway' };
+        window.parent.postMessage(message, ${JSON.stringify(portal.origin)});
         return;
       }
     });
@@ -273,12 +282,14 @@ export function createGateway({ upstreamOrigin, gatewayOrigin, portalOrigin, ass
 
   function sendViewerFailure(res, status, source) {
     const nonce = opaque();
+    const message = { type: 'ecofocus-dashboard-connection-lost', source };
+    if (source === 'displayr' && status === 401) message.reason = UPSTREAM_UNAUTHORIZED;
     res.writeHead(status, {
       'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store, private',
       'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer',
       'content-security-policy': `default-src 'none'; script-src 'nonce-${nonce}'; frame-ancestors ${portal.origin}; base-uri 'none'; form-action 'none'`,
     });
-    res.end(`<!doctype html><html lang="en"><title>Dashboard unavailable</title><p>The dashboard could not connect. Select Reconnect dashboard in the portal.</p><script nonce="${nonce}">if (window.parent !== window) window.parent.postMessage({type:"ecofocus-dashboard-connection-lost",source:${JSON.stringify(source)}},${JSON.stringify(portal.origin)});</script></html>`);
+    res.end(`<!doctype html><html lang="en"><title>Dashboard unavailable</title><p>The dashboard could not connect. Select Reconnect dashboard in the portal.</p><script nonce="${nonce}">if (window.parent !== window) window.parent.postMessage(${JSON.stringify(message)},${JSON.stringify(portal.origin)});</script></html>`);
   }
 
   function send(res, status, message, viewerNavigation = false, source = 'gateway') {
@@ -446,15 +457,19 @@ export function createGateway({ upstreamOrigin, gatewayOrigin, portalOrigin, ass
         }
         const jar = new Map();
         stage = 'viewer_session';
-        const initial = await getInitialCookies({ userId: ticket.userId, dashboardId: ticket.dashboardId });
+        const { cookies, sessionKey } = await getInitialSession({ userId: ticket.userId, dashboardId: ticket.dashboardId });
         stage = 'session_setup';
-        if (!Array.isArray(initial)) throw new Error('Initial cookies must be an array');
-        for (const cookie of initial) storeCookie(jar, cookie, upstream);
+        if (!Array.isArray(cookies)) throw new Error('Initial cookies must be an array');
+        for (const cookie of cookies) storeCookie(jar, cookie, upstream);
         stage = 'launch_authorization';
         if (!(await allowed(ticket))) { counts.denied++; send(res, 403, 'Dashboard access denied', viewerNavigation); return; }
         if (sessions.size >= MAX_SESSIONS) { send(res, 503, 'Prototype session capacity reached', viewerNavigation); return; }
         const sessionToken = opaque();
-        sessions.set(sessionToken, { userId: ticket.userId, dashboardId: ticket.dashboardId, path: selected.pathname + selected.search, renewalBinding: await resolveRenewalBinding({ dashboardId: ticket.dashboardId }), expires: now() + sessionTtlMs, documentIds, jar });
+        sessions.set(sessionToken, {
+          userId: ticket.userId, dashboardId: ticket.dashboardId, path: selected.pathname + selected.search,
+          renewalBinding: await resolveRenewalBinding({ dashboardId: ticket.dashboardId }),
+          expires: now() + sessionTtlMs, documentIds, jar, sessionKey,
+        });
         counts.launches++;
         // The portal embeds the HTTPS gateway on a different site. Partition
         // its cookie by the top-level site so it works inside that iframe
@@ -574,9 +589,12 @@ export function createGateway({ upstreamOrigin, gatewayOrigin, portalOrigin, ass
       }
       const responseHeaders = {};
       if (!assetOrigin && response.status === 401) {
+        // Retire only this rejected snapshot after the live portal check above.
+        // A subsequent authorized launch can sign in without replaying this request.
+        if (typeof session.sessionKey === 'symbol') onUpstreamUnauthorized({ userId: session.userId, sessionKey: session.sessionKey });
         logConnectionLost('displayr');
         responseHeaders['server-timing'] = CONNECTION_LOSS_TIMING.displayr;
-        responseHeaders['x-ecofocus-gateway-error'] = 'UPSTREAM_UNAUTHORIZED';
+        responseHeaders['x-ecofocus-gateway-error'] = UPSTREAM_UNAUTHORIZED;
       }
       if (viewerNavigation && isViewerFailureStatus(response.status)) {
         // This is a new, locally authored error document. Keep the status and

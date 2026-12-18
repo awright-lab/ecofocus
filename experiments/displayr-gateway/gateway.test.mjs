@@ -150,7 +150,9 @@ function assertViewerFailure(response, status, code, source) {
   const nonce = response.html.match(/<script nonce="([\w-]{43})">/)?.[1];
   assert.ok(nonce);
   assert.equal(response.headers.get('content-security-policy'), `default-src 'none'; script-src 'nonce-${nonce}'; frame-ancestors http://portal.example; base-uri 'none'; form-action 'none'`);
-  assert.ok(response.html.includes(`window.parent.postMessage({type:"ecofocus-dashboard-connection-lost",source:"${source}"},"http://portal.example")`));
+  const message = { type: 'ecofocus-dashboard-connection-lost', source };
+  if (source === 'displayr' && status === 401) message.reason = 'UPSTREAM_UNAUTHORIZED';
+  assert.ok(response.html.includes(`window.parent.postMessage(${JSON.stringify(message)},"http://portal.example")`));
 }
 
 test('only exact viewer iframe GET failures get a protected connection-loss document', async (t) => {

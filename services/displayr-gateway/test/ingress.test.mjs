@@ -22,7 +22,7 @@ test('Railway ingress exposes health and authenticated launch while preserving g
   const upstream = http.createServer((_req, res) => { res.setHeader('Content-Type', 'text/plain'); res.end('private report'); });
   const upstreamOrigin = await listen(upstream);
   const service = createPilotService({ gatewayOrigin: 'http://gateway.example', portalOrigin: 'http://portal.example', upstreamOrigin,
-    controlSecret: secret, broker: { getCookies: async () => [], clear() {} },
+    controlSecret: secret, broker: { getSession: async () => ({ cookies: [], sessionKey: Symbol() }), discardSession() {}, clear() {} },
     authorizeScope: async scope => scope.accessToken === 'verified' ? { userId: 'pilot', expiresAt: Date.now() + 60_000, dashboardPath: '/Dashboard?project_id=123', documentIds: ['123'] } : null,
   });
   const ingress = createIngress({ service, gatewayOrigin: 'http://gateway.example' });

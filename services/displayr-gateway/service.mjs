@@ -73,7 +73,8 @@ export function createPilotService({ gatewayOrigin, portalOrigin, controlSecret,
       const lease = leases.get(dashboardId);
       return lease && JSON.stringify([lease.userId, lease.scope.companyId, lease.scope.dashboardSlug, lease.sessionId]);
     },
-    getInitialCookies: ({ userId }) => broker.getCookies(userId),
+    getInitialSession: ({ userId }) => broker.getSession(userId),
+    onUpstreamUnauthorized: ({ userId, sessionKey }) => broker.discardSession(userId, sessionKey),
   });
   const control = http.createServer(async (req, res) => {
     // This listener belongs on loopback/private networking, separate from the

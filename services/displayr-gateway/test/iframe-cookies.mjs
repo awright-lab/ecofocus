@@ -16,7 +16,7 @@ let browser, gateway, ingress, upstream;
 let clock = Date.now();
 let renewalRequests = 0;
 let denyRenewal = false;
-let dashboardUnavailable = false;
+let dashboardFailureStatus = 0;
 const client = await build({
   stdin: { contents: `import React from 'react'; import {createRoot} from 'react-dom/client';
     import {DisplayrSessionRenewal} from './components/portal/DisplayrSessionRenewal';
@@ -28,8 +28,8 @@ try {
   execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', join(dir, 'key.pem'), '-out', join(dir, 'cert.pem'), '-days', '1', '-subj', '/CN=gateway.test'], { stdio: 'ignore' });
   const exportBytes = Buffer.from([0x50, 0x4b, 0x03, 0x04, 0xff, 0x80]);
   upstream = http.createServer((req, res) => {
-    if (dashboardUnavailable && req.url.startsWith('/Dashboard?')) {
-      res.writeHead(503, { 'Content-Type': 'text/html', 'Content-Security-Policy': "frame-ancestors 'none'" });
+    if (dashboardFailureStatus && req.url.startsWith('/Dashboard?')) {
+      res.writeHead(dashboardFailureStatus, { 'Content-Type': 'text/html', 'Content-Security-Policy': "frame-ancestors 'none'" });
       res.end('<p>Private upstream failure details</p>');
       return;
     }
@@ -96,19 +96,21 @@ try {
       }
     });
   });
-  async function expectInitialConnectionLoss(launchTicket, source) {
+  async function expectInitialConnectionLoss(launchTicket, source, reason) {
     const launch = gatewayOrigin + '/__gateway/launch?ticket=' + launchTicket;
     await page.goto(portalOrigin + '/?launch=' + encodeURIComponent(launch));
     await page.waitForFunction(() => window.connectionSignals.length === 1);
     assert.deepEqual(await page.evaluate(() => window.connectionSignals), [{
-      origin: gatewayOrigin, viewerSource: true, data: { type: 'ecofocus-dashboard-connection-lost', source },
+      origin: gatewayOrigin, viewerSource: true, data: { type: 'ecofocus-dashboard-connection-lost', source, ...(reason ? { reason } : {}) },
     }]);
     await page.frameLocator('iframe').getByText('The dashboard could not connect.', { exact: false }).waitFor();
   }
   await expectInitialConnectionLoss('invalid-launch-ticket', 'gateway');
-  dashboardUnavailable = true;
+  dashboardFailureStatus = 503;
   await expectInitialConnectionLoss(gateway.issueLaunch({ userId: 'test-viewer', dashboardId: '101' }), 'displayr');
-  dashboardUnavailable = false;
+  dashboardFailureStatus = 401;
+  await expectInitialConnectionLoss(gateway.issueLaunch({ userId: 'test-viewer', dashboardId: '101' }), 'displayr', 'UPSTREAM_UNAUTHORIZED');
+  dashboardFailureStatus = 0;
   const ticket = gateway.issueLaunch({ userId: 'test-viewer', dashboardId: '101' });
   await page.goto(portalOrigin + '/?launch=' + encodeURIComponent(gatewayOrigin + '/__gateway/launch?ticket=' + ticket));
   const report = page.frameLocator('iframe').getByRole('heading', { name: 'Private pilot report' });
@@ -201,7 +203,10 @@ try {
     assert.deepEqual(statuses, [401, 401]);
     await page.waitForFunction(() => window.connectionSignals.length > 0);
     assert.deepEqual(await page.evaluate(() => window.connectionSignals), [{
-      origin: gatewayOrigin, viewerSource: true, data: { type: 'ecofocus-dashboard-connection-lost', source },
+      origin: gatewayOrigin, viewerSource: true, data: {
+        type: 'ecofocus-dashboard-connection-lost', source,
+        ...(source === 'displayr' ? { reason: 'UPSTREAM_UNAUTHORIZED' } : {}),
+      },
     }]);
   }
   console.log('PASS: trusted iframe input, launch, reload, renewal beyond 15 minutes, exact-byte export and distinct 401 signals work. Anonymous exports and other embedding sites remain denied.');
