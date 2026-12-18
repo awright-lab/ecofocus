@@ -234,6 +234,29 @@ export function createGateway({
     for (const type of ['pointerdown', 'pointermove', 'keydown', 'wheel', 'touchstart', 'touchmove']) {
       document.addEventListener(type, onActivity, { capture: true, passive: true });
     }
+
+    const toolbar = document.querySelector('body.dashboard.view #top');
+    const panels = document.getElementById('root-panels-group');
+    const tree = panels?.querySelector('#report-tree');
+    if (toolbar && tree && typeof ResizeObserver === 'function') {
+      let appliedTop = '';
+      const layout = new ResizeObserver(() => {
+        // Displayr can grow its toolbar on resize while keeping the original panel inset.
+        // Move the tree within its existing pane so its bottom stays anchored.
+        if (tree.style.top !== appliedTop) return;
+        const treeStyle = getComputedStyle(tree);
+        if (treeStyle.position !== 'absolute' || (!appliedTop && treeStyle.top !== '0px')) return;
+        const toolbarBottom = toolbar.getBoundingClientRect().bottom;
+        const inset = Math.max(0, toolbarBottom - panels.getBoundingClientRect().top);
+        const top = inset > 0 ? inset + 'px' : '';
+        if (top === appliedTop) return;
+        tree.style.top = top;
+        appliedTop = tree.style.top;
+      });
+      layout.observe(toolbar);
+      layout.observe(panels);
+    }
+
     if (typeof PerformanceObserver !== 'function' || !PerformanceObserver.supportedEntryTypes?.includes('resource')) return;
     const gatewayMarker = ${JSON.stringify(CONNECTION_LOSS_TIMING.gateway)};
     const displayrMarker = ${JSON.stringify(CONNECTION_LOSS_TIMING.displayr)};

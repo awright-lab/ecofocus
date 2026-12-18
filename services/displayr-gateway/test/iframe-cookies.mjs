@@ -53,7 +53,16 @@ try {
     }
     res.setHeader('Content-Type', 'text/html');
     res.setHeader('Content-Security-Policy', "script-src 'nonce-viewerNonce' 'strict-dynamic'");
-    res.end('<html><body><h1>Private pilot report</h1><button>Export Excel</button><script nonce="viewerNonce" src="/viewer.js"></script></body></html>');
+    res.end(`<html><head><style>
+      #top { position: absolute; top: 0; right: 0; width: 20px; height: 50px; }
+      #root-panels-group { position: absolute; top: 50px; right: 0; bottom: 0; width: 20px; }
+      #report-tree { position: absolute; top: 0; bottom: 0; }
+      @media (min-width: 400px) { #top { height: 64px; } }
+    </style></head><body class="dashboard view">
+      <h1>Private pilot report</h1><button>Export Excel</button>
+      <div id="top"></div><div id="root-panels-group"><div id="report-tree">Home</div></div>
+      <script nonce="viewerNonce" src="/viewer.js"></script>
+    </body></html>`);
   });
   const upstreamPort = await listen(upstream);
   ingress = https.createServer({ key: await readFile(join(dir, 'key.pem')), cert: await readFile(join(dir, 'cert.pem')) }, (req, res) => {
@@ -121,6 +130,27 @@ try {
   assert.deepEqual(await page.evaluate(() => window.activitySignals), [{
     origin: gatewayOrigin, viewerSource: true, data: { type: 'ecofocus-dashboard-activity' },
   }]);
+  const viewer = page.frameLocator('iframe');
+  const tree = viewer.locator('#report-tree');
+  const geometry = () => tree.evaluate(node => ({
+    toolbarBottom: document.getElementById('top').getBoundingClientRect().bottom,
+    treeTop: node.getBoundingClientRect().top,
+    treeBottom: node.getBoundingClientRect().bottom,
+  }));
+  const inlineGeometry = await geometry();
+  assert.equal(inlineGeometry.treeTop, inlineGeometry.toolbarBottom);
+  await tree.evaluate(node => { node.dataset.viewerState = 'preserved'; });
+  await page.locator('iframe').evaluate(frame => { frame.width = 500; });
+  // Keep the same dashboard document when Displayr's toolbar wraps differently.
+  await viewer.locator('#report-tree[style*="top: 14px"]').waitFor();
+  const expandedGeometry = await geometry();
+  assert.equal(expandedGeometry.treeTop, expandedGeometry.toolbarBottom);
+  assert.equal(expandedGeometry.treeBottom, inlineGeometry.treeBottom);
+  assert.equal(await tree.getAttribute('data-viewer-state'), 'preserved');
+  await page.locator('iframe').evaluate(frame => { frame.removeAttribute('width'); });
+  await viewer.locator('#report-tree:not([style*="top:"])').waitFor();
+  assert.deepEqual(await geometry(), inlineGeometry);
+
   const cookie = (await context.cookies()).find(value => value.name === 'ef_gateway_session');
   assert.ok(cookie);
   assert.equal(cookie.httpOnly, true);
