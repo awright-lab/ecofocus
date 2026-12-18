@@ -1,6 +1,6 @@
 import http from 'node:http';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
-import { createGateway } from '../../experiments/displayr-gateway/gateway.mjs';
+import { AUTHORIZATION_UNAVAILABLE, createGateway } from '../../experiments/displayr-gateway/gateway.mjs';
 
 const opaque = () => randomBytes(32).toString('base64url');
 const send = (res, status, body) => {
@@ -25,6 +25,7 @@ function validDecision(value) {
 
 // authorizeScope is a trusted server adapter, never browser input. It must
 // validate the live portal session, workspace, subscription and entitlement.
+// It returns null for denial and AUTHORIZATION_UNAVAILABLE for a temporary failure.
 export function createPilotService({ gatewayOrigin, portalOrigin, controlSecret, broker, authorizeScope, now = Date.now, upstreamOrigin = 'https://app.displayr.com', assetOrigins = [] }) {
   if (typeof controlSecret !== 'string' || controlSecret.length < 32) throw new Error('Strong control secret required');
   const leases = new Map();
@@ -41,14 +42,23 @@ export function createPilotService({ gatewayOrigin, portalOrigin, controlSecret,
       try {
         const decision = await authorizeScope(lease.scope);
         if (leases.get(dashboardId) !== lease) return false;
-        if (!validDecision(decision) || decision.userId !== lease.userId || decision.sessionId !== lease.sessionId || decision.expiresAt <= now() ||
+        const time = now();
+        if (lease.expiresAt <= time) {
+          leases.delete(dashboardId);
+          return false;
+        }
+        if (decision === AUTHORIZATION_UNAVAILABLE) return decision;
+        if (!validDecision(decision) || decision.userId !== lease.userId || decision.sessionId !== lease.sessionId || decision.expiresAt <= time ||
             decision.viewerKey !== lease.viewerKey || decision.dashboardPath !== lease.dashboardPath || JSON.stringify(decision.documentIds) !== JSON.stringify(lease.documentIds)) {
           leases.delete(dashboardId);
           return false;
         }
         lease.expiresAt = Math.min(lease.expiresAt, decision.expiresAt);
-        return lease.expiresAt > now();
-      } catch { leases.delete(dashboardId); return false; }
+        return true;
+      } catch {
+        if (leases.get(dashboardId) === lease) leases.delete(dashboardId);
+        return false;
+      }
     })();
     checks.set(dashboardId, checking);
     try { return await checking; }
@@ -63,7 +73,8 @@ export function createPilotService({ gatewayOrigin, portalOrigin, controlSecret,
       const lease = leases.get(dashboardId);
       return lease && JSON.stringify([lease.userId, lease.scope.companyId, lease.scope.dashboardSlug, lease.sessionId]);
     },
-    getInitialCookies: ({ userId }) => broker.getCookies(userId),
+    getInitialSession: ({ userId }) => broker.getSession(userId),
+    onUpstreamUnauthorized: ({ userId, sessionKey }) => broker.discardSession(userId, sessionKey),
   });
   const control = http.createServer(async (req, res) => {
     // This listener belongs on loopback/private networking, separate from the
@@ -83,6 +94,7 @@ export function createPilotService({ gatewayOrigin, portalOrigin, controlSecret,
       reap();
       if (leases.size >= 1000) return send(res, 503, { error: 'Pilot capacity reached' });
       const decision = await authorizeScope(scope);
+      if (decision === AUTHORIZATION_UNAVAILABLE) return send(res, 503, { error: 'Launch unavailable' });
       if (!validDecision(decision) || decision.expiresAt <= now() || (req.url === '/renew' && (typeof decision.sessionId !== 'string' || !decision.sessionId))) return send(res, 403, { error: 'Access denied' });
       // Identity and upstream route come solely from the verified decision.
       const leaseId = opaque();

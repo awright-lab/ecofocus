@@ -16,6 +16,7 @@ let browser, gateway, ingress, upstream;
 let clock = Date.now();
 let renewalRequests = 0;
 let denyRenewal = false;
+let dashboardFailureStatus = 0;
 const client = await build({
   stdin: { contents: `import React from 'react'; import {createRoot} from 'react-dom/client';
     import {DisplayrSessionRenewal} from './components/portal/DisplayrSessionRenewal';
@@ -27,6 +28,16 @@ try {
   execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', join(dir, 'key.pem'), '-out', join(dir, 'cert.pem'), '-days', '1', '-subj', '/CN=gateway.test'], { stdio: 'ignore' });
   const exportBytes = Buffer.from([0x50, 0x4b, 0x03, 0x04, 0xff, 0x80]);
   upstream = http.createServer((req, res) => {
+    if (dashboardFailureStatus && req.url.startsWith('/Dashboard?')) {
+      res.writeHead(dashboardFailureStatus, { 'Content-Type': 'text/html', 'Content-Security-Policy': "frame-ancestors 'none'" });
+      res.end('<p>Private upstream failure details</p>');
+      return;
+    }
+    if (req.url === '/viewer-401') {
+      res.writeHead(401, { 'Content-Type': 'application/json' });
+      res.end('{"error":"Viewer session expired"}');
+      return;
+    }
     if (req.url === '/viewer.js') {
       res.setHeader('Content-Type', 'text/javascript');
       // Preserve the observed Displayr handler shape so the browser exercises
@@ -41,7 +52,8 @@ try {
       return;
     }
     res.setHeader('Content-Type', 'text/html');
-    res.end('<h1>Private pilot report</h1><button>Export Excel</button><script src="/viewer.js"></script>');
+    res.setHeader('Content-Security-Policy', "script-src 'nonce-viewerNonce' 'strict-dynamic'");
+    res.end('<html><body><h1>Private pilot report</h1><button>Export Excel</button><script nonce="viewerNonce" src="/viewer.js"></script></body></html>');
   });
   const upstreamPort = await listen(upstream);
   ingress = https.createServer({ key: await readFile(join(dir, 'key.pem')), cert: await readFile(join(dir, 'cert.pem')) }, (req, res) => {
@@ -68,9 +80,47 @@ try {
   browser = await chromium.launch({ headless: true, args: ['--no-proxy-server', '--host-resolver-rules=MAP portal.test 127.0.0.1, MAP gateway.test 127.0.0.1, MAP other.test 127.0.0.1'], ...(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH ? { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH } : {}) });
   const context = await browser.newContext({ ignoreHTTPSErrors: true });
   const page = await context.newPage();
+  await page.addInitScript(() => {
+    window.activitySignals = [];
+    window.connectionSignals = [];
+    window.addEventListener('message', (event) => {
+      if (event.data?.type === 'ecofocus-dashboard-activity') {
+        window.activitySignals.push({
+          origin: event.origin, viewerSource: event.source === document.querySelector('iframe')?.contentWindow, data: event.data,
+        });
+      }
+      if (event.data?.type === 'ecofocus-dashboard-connection-lost') {
+        window.connectionSignals.push({
+          origin: event.origin, viewerSource: event.source === document.querySelector('iframe')?.contentWindow, data: event.data,
+        });
+      }
+    });
+  });
+  async function expectInitialConnectionLoss(launchTicket, source, reason) {
+    const launch = gatewayOrigin + '/__gateway/launch?ticket=' + launchTicket;
+    await page.goto(portalOrigin + '/?launch=' + encodeURIComponent(launch));
+    await page.waitForFunction(() => window.connectionSignals.length === 1);
+    assert.deepEqual(await page.evaluate(() => window.connectionSignals), [{
+      origin: gatewayOrigin, viewerSource: true, data: { type: 'ecofocus-dashboard-connection-lost', source, ...(reason ? { reason } : {}) },
+    }]);
+    await page.frameLocator('iframe').getByText('The dashboard could not connect.', { exact: false }).waitFor();
+  }
+  await expectInitialConnectionLoss('invalid-launch-ticket', 'gateway');
+  dashboardFailureStatus = 503;
+  await expectInitialConnectionLoss(gateway.issueLaunch({ userId: 'test-viewer', dashboardId: '101' }), 'displayr');
+  dashboardFailureStatus = 401;
+  await expectInitialConnectionLoss(gateway.issueLaunch({ userId: 'test-viewer', dashboardId: '101' }), 'displayr', 'UPSTREAM_UNAUTHORIZED');
+  dashboardFailureStatus = 0;
   const ticket = gateway.issueLaunch({ userId: 'test-viewer', dashboardId: '101' });
   await page.goto(portalOrigin + '/?launch=' + encodeURIComponent(gatewayOrigin + '/__gateway/launch?ticket=' + ticket));
-  await page.frameLocator('iframe').getByRole('heading', { name: 'Private pilot report' }).waitFor();
+  const report = page.frameLocator('iframe').getByRole('heading', { name: 'Private pilot report' });
+  await report.dispatchEvent('pointerdown');
+  assert.equal(await page.evaluate(() => new Promise((resolve) => setTimeout(() => resolve(window.activitySignals.length), 100))), 0);
+  await report.click();
+  await page.waitForFunction(() => window.activitySignals.length > 0);
+  assert.deepEqual(await page.evaluate(() => window.activitySignals), [{
+    origin: gatewayOrigin, viewerSource: true, data: { type: 'ecofocus-dashboard-activity' },
+  }]);
   const cookie = (await context.cookies()).find(value => value.name === 'ef_gateway_session');
   assert.ok(cookie);
   assert.equal(cookie.httpOnly, true);
@@ -126,7 +176,7 @@ try {
   await page.clock.runFor(1000);
   await page.clock.fastForward(3 * 60_000);
   await page.getByRole('status').waitFor();
-  assert.match(await page.getByRole('status').innerText(), /couldn’t renew/);
+  assert.match(await page.getByRole('status').innerText(), /Dashboard access renewal was interrupted/);
   assert.equal(await page.frameLocator('iframe').first().getByRole('heading').innerText(), 'Private pilot report');
   const anonymous = await context.newPage();
   assert.equal((await anonymous.goto(gatewayOrigin + '/Dashboard/DownloadExport/101/test/result.xlsx')).status(), 401);
@@ -134,7 +184,32 @@ try {
   const denied = page.waitForResponse(r => r.url().startsWith(gatewayOrigin + '/Dashboard'));
   await page.goto(`https://other.test:${port}`);
   assert.equal((await denied).status(), 401);
-  console.log('PASS: iframe launch, reload, renewal beyond 15 minutes and exact-byte export work; anonymous exports and other embedding sites remain denied.');
+  assert.deepEqual(await page.evaluate(() => window.connectionSignals), []);
+
+  for (const source of ['displayr', 'gateway']) {
+    const ticket = gateway.issueLaunch({ userId: 'test-viewer', dashboardId: '101' });
+    await page.goto(portalOrigin + '/?launch=' + encodeURIComponent(gatewayOrigin + '/__gateway/launch?ticket=' + ticket));
+    if (source === 'gateway') clock += 15 * 60_000;
+    const statuses = await page.frameLocator('iframe').getByRole('heading', { name: 'Private pilot report' }).evaluate(async () => {
+      const fetchStatus = fetch('/viewer-401').then(response => response.status);
+      const xhrStatus = new Promise(resolve => {
+        const xhr = new XMLHttpRequest();
+        xhr.open('GET', '/viewer-401');
+        xhr.onload = () => resolve(xhr.status);
+        xhr.send();
+      });
+      return Promise.all([fetchStatus, xhrStatus]);
+    });
+    assert.deepEqual(statuses, [401, 401]);
+    await page.waitForFunction(() => window.connectionSignals.length > 0);
+    assert.deepEqual(await page.evaluate(() => window.connectionSignals), [{
+      origin: gatewayOrigin, viewerSource: true, data: {
+        type: 'ecofocus-dashboard-connection-lost', source,
+        ...(source === 'displayr' ? { reason: 'UPSTREAM_UNAUTHORIZED' } : {}),
+      },
+    }]);
+  }
+  console.log('PASS: trusted iframe input, launch, reload, renewal beyond 15 minutes, exact-byte export and distinct 401 signals work. Anonymous exports and other embedding sites remain denied.');
 } finally {
   await browser?.close();
   await gateway?.close();
