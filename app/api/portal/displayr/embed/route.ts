@@ -56,7 +56,7 @@ export async function GET(req: NextRequest) {
     } catch (error) {
       const code = displayrGatewayFailureCode(error);
       console.error('[displayr-gateway] launch failed', { code });
-      return NextResponse.json({ error: "Dashboard pilot unavailable. Please try again later.", code }, { status: 503, headers: NOINDEX_HEADERS });
+      return NextResponse.json({ error: "Dashboard access is temporarily unavailable. Select Reconnect dashboard to retry.", code }, { status: 503, headers: NOINDEX_HEADERS });
     }
   }
 

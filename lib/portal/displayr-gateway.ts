@@ -16,6 +16,14 @@ export async function authorizeDisplayrGateway(scope: GatewayScope) {
   const admin = getServiceSupabase();
   // Decode claims only after Auth has verified this exact token.
   const { data: auth, error: authError } = await admin.auth.getUser(scope.accessToken);
+  if (authError) {
+    const status = authError.status;
+    if (status === 429) throw new DisplayrGatewayError('AUTHORIZATION_RATE_LIMITED');
+    if (status === undefined || status === 0 || status === 408 || status >= 500) {
+      console.warn('[displayr-gateway] authorization unavailable', { stage: 'auth_user', status });
+      throw new DisplayrGatewayError('AUTHORIZATION_UNAVAILABLE');
+    }
+  }
   if (authError || !auth.user) return denyAuthorization('auth_user');
   const parts = scope.accessToken.split('.');
   if (parts.length !== 3) return denyAuthorization('token_format');
@@ -25,7 +33,10 @@ export async function authorizeDisplayrGateway(scope: GatewayScope) {
     p_auth_user_id: auth.user.id, p_session_id: claims.session_id,
     p_company_id: scope.companyId, p_dashboard_slug: scope.dashboardSlug,
   });
-  if (error) return denyAuthorization('database_rpc');
+  if (error) {
+    console.warn('[displayr-gateway] authorization unavailable', { stage: 'database_rpc' });
+    throw new DisplayrGatewayError('AUTHORIZATION_UNAVAILABLE');
+  }
   if (!data) return denyAuthorization('database_entitlement_or_session');
   const enrollment = await getDisplayrEnrollment(data.user_id);
   if (!enrollment.gateway) return denyAuthorization('pilot_user');

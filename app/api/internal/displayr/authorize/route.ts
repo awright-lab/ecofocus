@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { authorizeDisplayrGateway } from '@/lib/portal/displayr-gateway';
 import { callbackAuthenticationFailure } from '@/lib/portal/displayr-callback-auth';
+import { displayrGatewayFailureCode } from '@/lib/portal/displayr-gateway-diagnostics';
 
 export const runtime = 'nodejs';
 const headers = { 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex', 'Referrer-Policy': 'no-referrer' };
@@ -39,7 +40,11 @@ export async function POST(req: NextRequest) {
     if (!scope || !['accessToken', 'companyId', 'dashboardSlug'].every(key => typeof scope[key] === 'string' && scope[key].length > 0) || Object.keys(scope).some(key => !['accessToken', 'companyId', 'dashboardSlug'].includes(key))) return denied(400);
     const decision = await authorizeDisplayrGateway(scope);
     return decision ? NextResponse.json(decision, { headers }) : denied(403);
-  } catch {
+  } catch (error) {
+    if (displayrGatewayFailureCode(error) === 'AUTHORIZATION_RATE_LIMITED') {
+      console.warn('[displayr-gateway] callback authorization rate limited');
+      return denied(429);
+    }
     console.error('[displayr-gateway] callback authorization unavailable');
     return denied(503);
   }
