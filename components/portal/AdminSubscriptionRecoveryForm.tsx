@@ -89,8 +89,12 @@ export function AdminSubscriptionRecoveryForm({
           <input
             value={form.planName}
             onChange={(event) => setForm((current) => ({ ...current, planName: event.target.value }))}
-            className="w-full rounded border border-slate-300 px-4 py-3 text-sm outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
+            readOnly={planName === "Demo Suite"}
+            className="w-full rounded border border-slate-300 px-4 py-3 text-sm outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100 read-only:bg-slate-50"
           />
+          {planName === "Demo Suite" ? (
+            <span className="mt-1 block text-xs text-slate-500">Use the workspace upgrade tool to add a licensed allowance.</span>
+          ) : null}
         </label>
         <label className="block">
           <span className="mb-2 block text-sm font-medium text-slate-800">Renewal date</span>

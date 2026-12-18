@@ -24,25 +24,32 @@ test('dashboard usage keeps partial minutes between checkpoints and stops at the
         };
 
         const sends = [];
+        const isDemo = location.search === '?demo';
         navigator.sendBeacon = (path, body) => {
           sends.push(body.text().then((text) => ({ path, ...JSON.parse(text) })));
           return true;
+        };
+        if (isDemo) window.fetch = async (path, options) => {
+          sends.push(Promise.resolve({ path, ...JSON.parse(options.body) }));
+          if (sends.length === 1) throw new Error('Temporary connection loss');
+          return new Response('{"usageExhausted":true}', { status: 200 });
         };
         window.usageRequests = () => Promise.all(sends);
 
         function Fixture() {
           const viewerFrame = useRef(null);
-          const { idleWarning, timedOut, keepWorking } = useDashboardUsageTracking({
+          const { idleWarning, timedOut, allowanceExhausted, keepWorking } = useDashboardUsageTracking({
             dashboardId: 'report',
             workspaceCompanyId: 'workspace',
             dashboardSessionId: '00000000-0000-4000-8000-000000000001',
+            usagePool: isDemo ? 'demo' : 'licensed',
             enabled: true,
             viewerFrame,
             viewerOrigin: null,
           });
           return (
             <>
-              <p>{timedOut ? 'Timed out' : idleWarning ? 'Idle warning' : 'Active'}</p>
+              <p>{allowanceExhausted ? 'Demo hours exhausted' : timedOut ? 'Timed out' : idleWarning ? 'Idle warning' : 'Active'}</p>
               <button onClick={keepWorking}>Keep working</button>
             </>
           );
@@ -77,10 +84,10 @@ test('dashboard usage keeps partial minutes between checkpoints and stops at the
       { steps: [[30_000, true], [45_000, true], [300_000]], overdueMs: 0, expectedCharges: [1, 4] },
     ];
 
-    async function withClockPage(check) {
+    async function withClockPage(check, query = '') {
       const page = await browser.newPage();
       try {
-        await page.goto(`http://127.0.0.1:${server.address().port}`);
+        await page.goto(`http://127.0.0.1:${server.address().port}/${query}`);
         await page.waitForFunction(() => typeof window.advanceUsageClock === 'function');
         await check(page);
       } finally {
@@ -123,6 +130,17 @@ test('dashboard usage keeps partial minutes between checkpoints and stops at the
       assert.equal(charges.reduce((total, request) => total + request.minutesTracked, 0), 8);
       assert.deepEqual(requests.filter((request) => request.path === '/api/portal/usage/timeout').map((request) => request.overdueMs), [0]);
     });
+
+    await withClockPage(async (page) => {
+      await page.evaluate(() => window.advanceUsageClock(60_000));
+      await page.evaluate(() => window.advanceUsageClock(120_000));
+      await page.getByText('Demo hours exhausted', { exact: true }).waitFor();
+      await page.evaluate(() => window.advanceUsageClock(300_000));
+      const requests = await page.evaluate(() => window.usageRequests());
+      assert.deepEqual(requests.map(({ path, minutesTracked }) => [path, minutesTracked]), [
+        ['/api/portal/usage', 1], ['/api/portal/usage', 2],
+      ]);
+    }, '?demo');
   } finally {
     await browser?.close();
     await new Promise((resolve) => server.close(resolve));

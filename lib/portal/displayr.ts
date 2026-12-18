@@ -1,11 +1,13 @@
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import type { PortalDashboard } from "@/lib/portal/types";
 import { getPortalAnyActiveDashboardConfigBySlug } from "@/lib/portal/data";
 import { getServiceSupabase } from "@/lib/supabase/server";
 import { getDisplayrEnrollment } from "./displayr-enrollment";
+import { isDashboardSessionId } from "./dashboard-session";
 
 type DisplayrEmbedState = {
   iframeSrc: string | null;
+  usageSessionId: string | null;
   isConfigured: boolean;
   accessMode: PortalDashboard["embedAccess"];
   requiresDisplayrLogin: boolean;
@@ -18,6 +20,7 @@ type DisplayrEmbedTokenPayload = {
   targetCompanyId: string;
   dashboardSlug: string;
   userId: string;
+  usageSessionId?: string;
   exp: number;
 };
 
@@ -161,6 +164,7 @@ export async function getDisplayrEmbedState(
   userId: string,
   viewerCompanyId = targetCompanyId,
   allowGlobalFallback = false,
+  trackUsage = false,
 ): Promise<DisplayrEmbedState> {
   const [databaseUrl, enrollment] = await Promise.all([
     getCompanyDashboardConfigUrl(targetCompanyId, dashboard.slug),
@@ -177,6 +181,7 @@ export async function getDisplayrEmbedState(
       : devFallbackUrl
         ? "development_fallback"
         : "missing";
+  const usageSessionId = resolvedUrl && trackUsage ? randomUUID() : null;
   const iframeSrc = resolvedUrl
     ? `/api/portal/displayr/embed?token=${encodeURIComponent(
         buildDisplayrEmbedToken({
@@ -184,6 +189,7 @@ export async function getDisplayrEmbedState(
           targetCompanyId,
           dashboardSlug: dashboard.slug,
           userId,
+          ...(usageSessionId ? { usageSessionId } : {}),
           exp: Date.now() + 1000 * 60 * 10,
         }),
       )}`
@@ -209,6 +215,7 @@ export async function getDisplayrEmbedState(
 
   return {
     iframeSrc,
+    usageSessionId,
     isConfigured: Boolean(resolvedUrl),
     accessMode: dashboard.embedAccess,
     requiresDisplayrLogin: !enrollment.gateway && dashboard.embedAccess === "displayr_login_required",
@@ -271,6 +278,7 @@ export function verifyDisplayrEmbedToken(token: string): DisplayrEmbedTokenPaylo
     if (!payload.viewerCompanyId || !payload.targetCompanyId || !payload.dashboardSlug || !payload.userId || !payload.exp) {
       return null;
     }
+    if (payload.usageSessionId !== undefined && !isDashboardSessionId(payload.usageSessionId)) return null;
     if (payload.exp < Date.now()) {
       return null;
     }

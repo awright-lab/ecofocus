@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getPortalAccessContext } from "@/lib/portal/auth";
 import { isDashboardSessionId } from "@/lib/portal/dashboard-session";
+import { readDashboardUsageSession } from "@/lib/portal/dashboard-usage-session";
 import {
   formatPortalUsageDuration,
   getPortalBilledUsageMinutes,
@@ -12,6 +13,7 @@ import {
 import { sendPortalUsageLimitWarningEmail } from "@/lib/portal/email";
 import { getServiceSupabase } from "@/lib/supabase/server";
 import type { PortalUsageLogEvent } from "@/lib/portal/types";
+import { getDashboardUsagePool, requiresDemoAllocation } from "@/lib/portal/usage-pool";
 
 const NOINDEX_HEADERS = {
   "X-Robots-Tag": "noindex, nofollow, noarchive, nosnippet",
@@ -24,7 +26,7 @@ type UsageBody = {
   workspaceCompanyId?: string;
   dashboardSessionId?: string;
   eventType?: PortalUsageLogEvent;
-  minutesTracked?: number;
+  minutesTracked?: number; // Cumulative for Demo sessions and incremental for Licensed sessions.
   notes?: string;
 };
 
@@ -69,32 +71,70 @@ export async function POST(req: NextRequest) {
   if (!allowedDashboard) {
     return asJson({ error: "Dashboard not available for this user." }, 403);
   }
+  if (access.user.role === "support_admin") return asJson({ ok: true, persisted: false });
 
-  const payload = {
-    user_id: access.user.id,
-    company_id: access.billingCompany.id,
-    workspace_company_id: access.company.id,
-    billing_company_id: access.billingCompany.id,
-    user_home_company_id: access.homeCompany.id,
-    dashboard_id: allowedDashboard.id,
-    dashboard_name: allowedDashboard.name,
-    event_type: eventType,
-    event_at: new Date().toISOString(),
-    minutes_tracked: Number.isFinite(minutesTracked) ? minutesTracked : 0,
-    source: "portal_runtime",
-    notes: typeof body.notes === "string" ? body.notes : null,
-    ...(dashboardSessionId !== undefined ? { metadata: { dashboardSessionId: dashboardSessionId.toLowerCase() } } : {}),
-  };
-
+  const sessionId = dashboardSessionId?.toLowerCase();
   try {
+    const session = sessionId ? await readDashboardUsageSession({
+      workspaceCompanyId: access.company.id,
+      userId: access.user.id,
+      dashboardId: allowedDashboard.id,
+      sessionId,
+    }) : null;
+    const pool = session?.pool ?? getDashboardUsagePool(allowedDashboard.accessTag);
+    const billingCompanyId = pool === "demo" ? access.company.id : access.billingCompany.id;
+    if (session && session.billingCompanyId !== billingCompanyId) {
+      return asJson({ error: "Dashboard usage does not match the active allowance." }, 403);
+    }
+    if (pool === "demo" && (!session || !sessionId || eventType !== "viewer_session" ||
+      !Number.isSafeInteger(minutesTracked) || minutesTracked <= 0 || minutesTracked > 2_147_483_647)) {
+      return asJson({ error: "Reopen the dashboard to track demo hours." }, 409);
+    }
+
     const admin = getServiceSupabase();
-    const { error: writeError } = await admin.from("portal_usage_logs").insert(payload);
-    if (writeError) throw writeError;
+    let usageExhausted = false;
+    if (pool === "demo") {
+      const { data, error } = await admin.rpc("portal_record_demo_usage", {
+        p_workspace_company_id: access.company.id,
+        p_billing_company_id: billingCompanyId,
+        p_user_home_company_id: access.homeCompany.id,
+        p_user_id: access.user.id,
+        p_dashboard_id: allowedDashboard.id,
+        p_dashboard_name: allowedDashboard.name,
+        p_session_id: sessionId,
+        p_minutes: minutesTracked,
+        p_requires_allocation: requiresDemoAllocation(access.effectiveRole),
+      });
+      if (error) throw error;
+      const result = Array.isArray(data) ? data[0] : null;
+      if (typeof result?.usage_exhausted !== "boolean") throw new Error("Demo hours result unavailable");
+      usageExhausted = result.usage_exhausted;
+    } else {
+      const { error } = await admin.from("portal_usage_logs").insert({
+        user_id: access.user.id,
+        company_id: billingCompanyId,
+        workspace_company_id: access.company.id,
+        billing_company_id: billingCompanyId,
+        user_home_company_id: access.homeCompany.id,
+        dashboard_id: allowedDashboard.id,
+        dashboard_name: allowedDashboard.name,
+        event_type: eventType,
+        event_at: new Date().toISOString(),
+        minutes_tracked: Number.isFinite(minutesTracked) ? minutesTracked : 0,
+        source: "portal_runtime",
+        usage_pool: pool,
+        notes: typeof body.notes === "string" ? body.notes : null,
+        ...(sessionId ? { metadata: { dashboardSessionId: sessionId } } : {}),
+      });
+      if (error) throw error;
+    }
 
     try {
-      const allowance = await getPortalUsageAllowanceByCompany(access.billingCompany.id);
+      const company = pool === "demo" ? access.company : access.billingCompany;
+      const warningId = pool === "demo" ? `usage-limit-warning:${billingCompanyId}:demo` : `usage-limit-warning:${billingCompanyId}`;
+      const allowance = await getPortalUsageAllowanceByCompany(billingCompanyId, pool);
       const billedUsage = allowance && allowance.annualHoursLimit > 0
-        ? await getPortalBilledUsageMinutes(access.billingCompany.id, allowance)
+        ? await getPortalBilledUsageMinutes(billingCompanyId, allowance, pool)
         : null;
 
       if (allowance && billedUsage) {
@@ -105,8 +145,9 @@ export async function POST(req: NextRequest) {
 
         if (utilizationPct >= USAGE_WARNING_THRESHOLD) {
           const warningLogs = await getPortalUsageLogsForAdmin({
-            companyId: access.billingCompany.id,
-            dashboardId: `usage-limit-warning:${access.billingCompany.id}`,
+            companyId: billingCompanyId,
+            dashboardId: warningId,
+            usagePool: pool,
             ...(hasAllowanceWindow
               ? {
                   startAt: `${allowance.periodStart}T00:00:00Z`,
@@ -117,7 +158,7 @@ export async function POST(req: NextRequest) {
           });
 
           if (!warningLogs.length) {
-            const teamMembers = await getPortalTeamMembersByCompany(access.billingCompany.id);
+            const teamMembers = await getPortalTeamMembersByCompany(billingCompanyId);
             const adminRecipients = teamMembers
               .filter(
                 (member) =>
@@ -135,7 +176,8 @@ export async function POST(req: NextRequest) {
 
               await sendPortalUsageLimitWarningEmail({
                 to: adminRecipients,
-                companyName: access.billingCompany.name,
+                companyName: company.name,
+                usagePool: pool,
                 hoursRemainingDisplay: formatPortalUsageDuration(minutesRemaining),
                 annualHoursLimit: allowance.annualHoursLimit,
                 utilizationPct,
@@ -144,16 +186,17 @@ export async function POST(req: NextRequest) {
 
               await admin.from("portal_usage_logs").insert({
                 user_id: access.user.id,
-                company_id: access.billingCompany.id,
+                company_id: billingCompanyId,
                 workspace_company_id: access.company.id,
-                billing_company_id: access.billingCompany.id,
+                billing_company_id: billingCompanyId,
                 user_home_company_id: access.homeCompany.id,
-                dashboard_id: `usage-limit-warning:${access.billingCompany.id}`,
+                dashboard_id: warningId,
                 dashboard_name: "Usage limit warning",
                 event_type: "allowance_warning",
                 event_at: new Date().toISOString(),
                 minutes_tracked: 0,
                 source: "portal_runtime",
+                usage_pool: pool,
                 notes: "Automated usage warning sent to client admins.",
                 metadata: {
                   utilizationPct,
@@ -170,16 +213,12 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    return asJson({ ok: true, persisted: true });
+    return asJson({ ok: true, persisted: true, usageExhausted });
   } catch (error) {
     console.warn("[api/portal/usage] Usage log persistence not configured.", {
       error: error instanceof Error ? error.message : String(error),
-      payload,
+      dashboardId,
     });
-    return asJson({
-      ok: true,
-      persisted: false,
-      message: "Usage log accepted but not persisted. Configure portal_usage_logs storage next.",
-    });
+    return asJson({ ok: false, persisted: false, error: "Could not record dashboard hours." }, 503);
   }
 }

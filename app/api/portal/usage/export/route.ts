@@ -98,7 +98,7 @@ export async function GET(req: NextRequest) {
   const rows =
     exportMode === "sessions"
       ? [
-          ["Workspace", "Dashboard", "User", "Email", "Duration", "Minutes", "Date", "Time Range", "Start", "End", "Event Rows"],
+          ["Workspace", "Dashboard", "User", "Email", "Duration", "Minutes", "Date", "Time Range", "Start", "End", "Event Rows", "Hour pool"],
           ...Array.from(
             usageLogs
               .slice()
@@ -108,11 +108,12 @@ export async function GET(req: NextRequest) {
                 const logTime = new Date(log.eventAt).getTime();
                 const logStartTime = logTime - log.minutesTracked * 60_000;
                 const workspaceCompanyId = log.workspaceCompanyId || log.companyId;
+                const hourPool = log.usagePool === "demo" ? "Demo" : "Licensed";
                 const sameSurface =
                   lastSession &&
                   lastSession.userId === log.userId &&
                   lastSession.dashboardId === log.dashboardId &&
-                  lastSession.workspaceCompanyId === workspaceCompanyId;
+                  lastSession.workspaceCompanyId === workspaceCompanyId && lastSession.hourPool === hourPool;
                 const closeEnough =
                   lastSession && logStartTime - new Date(lastSession.endAt).getTime() <= USAGE_SESSION_GAP_MS;
 
@@ -126,6 +127,7 @@ export async function GET(req: NextRequest) {
                     dashboardId: log.dashboardId,
                     dashboardName: log.dashboardName,
                     workspaceCompanyId,
+                    hourPool,
                     startedAt: new Date(logStartTime).toISOString(),
                     endAt: log.eventAt,
                     minutesTracked: log.minutesTracked,
@@ -139,6 +141,7 @@ export async function GET(req: NextRequest) {
                 dashboardId: string;
                 dashboardName: string;
                 workspaceCompanyId: string;
+                hourPool: string;
                 startedAt: string;
                 endAt: string;
                 minutesTracked: number;
@@ -158,6 +161,7 @@ export async function GET(req: NextRequest) {
               session.startedAt,
               session.endAt,
               session.eventRows,
+              session.hourPool,
             ]),
         ]
       : exportMode === "actions"
@@ -174,7 +178,7 @@ export async function GET(req: NextRequest) {
             ]),
           ]
         : [
-          ["Workspace", "Dashboard", "User", "Email", "Notes", "Event", "Minutes", "Timestamp"],
+          ["Workspace", "Dashboard", "User", "Email", "Notes", "Event", "Minutes", "Timestamp", "Hour pool"],
           ...logs.map((log) => [
             companiesById.get(log.workspaceCompanyId || log.companyId) || log.workspaceCompanyId || log.companyId,
             log.dashboardName,
@@ -184,6 +188,9 @@ export async function GET(req: NextRequest) {
             getUsageEventLabel(log.eventType),
             log.minutesTracked,
             log.eventAt,
+            log.eventType === "viewer_session" || log.eventType === "allowance_warning"
+              ? log.usagePool === "demo" ? "Demo" : "Licensed"
+              : "",
           ]),
         ];
 

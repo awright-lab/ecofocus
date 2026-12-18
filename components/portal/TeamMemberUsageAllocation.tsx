@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useRef, useState, useTransition, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
+import type { UsagePool } from "@/lib/portal/usage-pool";
 
 const secondaryButtonClassName = "min-h-9 rounded border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:border-emerald-400 hover:text-emerald-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-tealbrand-700 disabled:cursor-not-allowed disabled:opacity-60";
 
@@ -9,12 +10,14 @@ export function TeamMemberUsageAllocation({
   userId,
   memberName,
   allocatedHours,
+  usagePool,
   canManage,
   readOnly = false,
 }: {
   userId: string;
   memberName: string;
   allocatedHours?: number | null;
+  usagePool: UsagePool;
   canManage: boolean;
   readOnly?: boolean;
 }) {
@@ -27,8 +30,11 @@ export function TeamMemberUsageAllocation({
   const [isSaving, setIsSaving] = useState(false);
   const [isRefreshing, startRefresh] = useTransition();
   const [status, setStatus] = useState<"idle" | "saved" | "invalid" | "error">("idle");
+  const [errorMessage, setErrorMessage] = useState("Hours couldn’t be saved. Try again.");
   const showEditor = canManage && isEditing && !readOnly;
   const isBusy = isSaving || isRefreshing;
+  const isDemo = usagePool === "demo";
+  const poolLabel = isDemo ? "Demo" : "Licensed";
 
   useEffect(() => {
     if (showEditor) {
@@ -45,7 +51,7 @@ export function TeamMemberUsageAllocation({
     if (!showEditor || isBusy || !input) return;
 
     const hours = Number(input.value);
-    if (input.validity.badInput || !Number.isFinite(hours) || hours < 0) {
+    if (input.validity.badInput || !Number.isFinite(hours) || hours < 0 || (isDemo && !Number.isInteger(hours))) {
       setStatus("invalid");
       input.focus();
       return;
@@ -53,6 +59,7 @@ export function TeamMemberUsageAllocation({
 
     setIsSaving(true);
     setStatus("idle");
+    setErrorMessage("Hours couldn’t be saved. Try again.");
 
     try {
       const response = await fetch("/api/portal/usage/allocations", {
@@ -61,10 +68,14 @@ export function TeamMemberUsageAllocation({
         body: JSON.stringify({
           userId,
           allocatedHours: hours,
+          usagePool,
         }),
       });
 
       if (!response.ok) {
+        if (isDemo && response.status === 409) {
+          setErrorMessage("This assignment exceeds the Demo allowance. Check the hours left to assign.");
+        }
         setStatus("error");
         return;
       }
@@ -94,7 +105,7 @@ export function TeamMemberUsageAllocation({
         <button
           ref={editButtonRef}
           type="button"
-          aria-label={`Edit hours for ${memberName}`}
+          aria-label={`Edit ${poolLabel} hours for ${memberName}`}
           onClick={() => {
             restoreFocus.current = true;
             setStatus("idle");
@@ -103,10 +114,10 @@ export function TeamMemberUsageAllocation({
           disabled={readOnly}
           className={secondaryButtonClassName}
         >
-          Edit hours
+          Edit {poolLabel} hours
         </button>
         {!readOnly && status === "saved" ? (
-          <span role="status" className="text-xs font-medium text-emerald-700">Hours saved</span>
+          <span role="status" className="text-xs font-medium text-emerald-700">{poolLabel} hours saved</span>
         ) : null}
       </div>
     );
@@ -129,8 +140,8 @@ export function TeamMemberUsageAllocation({
           ref={inputRef}
           type="number"
           min="0"
-          step="any"
-          aria-label={`Allocated hours for ${memberName}`}
+          step={isDemo ? "1" : "any"}
+          aria-label={`Allocated ${poolLabel} hours for ${memberName}`}
           aria-invalid={status === "invalid" || undefined}
           aria-describedby={status === "invalid" ? feedbackId : undefined}
           defaultValue={allocatedHours ?? ""}
@@ -152,7 +163,7 @@ export function TeamMemberUsageAllocation({
       </div>
       {status === "invalid" || status === "error" ? (
         <p id={feedbackId} role="alert" className="text-xs font-medium text-rose-700">
-          {status === "invalid" ? "Enter 0 or more hours." : "Hours couldn’t be saved. Try again."}
+          {status === "invalid" ? (isDemo ? "Enter a whole number of hours, 0 or more." : "Enter 0 or more hours.") : errorMessage}
         </p>
       ) : null}
     </form>

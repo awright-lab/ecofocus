@@ -14,8 +14,8 @@ test('renewal accepts the configured public origin behind a proxy and rejects ot
  try {
   await build({entryPoints:['app/api/portal/displayr/renew/route.ts'],outfile:join(dir,'route.mjs'),bundle:true,platform:'node',format:'esm',plugins:[{name:'fixtures',setup(b){
    b.onResolve({filter:/^next\/server$/},()=>({path:import.meta.resolve('next/server.js').replace('file://',''),external:true}));
-   b.onResolve({filter:/^@\/lib\/(portal\/(auth|displayr-gateway|displayr-enrollment)|supabase\/server)$/},a=>({path:a.path,namespace:'fixture'}));
-   b.onLoad({filter:/.*/,namespace:'fixture'},()=>({contents:`export const getPortalAccessContext=async()=>null; export const getServerSupabase=()=>{throw Error('must not call');}; export const getDisplayrEnrollment=()=>{throw Error('must not call');}; export const launchDisplayrGateway=()=>{throw Error('must not call');};`}));
+   b.onResolve({filter:/^@\/lib\/(portal\/(auth|displayr-gateway|displayr-enrollment|data|dashboard-usage-session)|supabase\/server)$/},a=>({path:a.path,namespace:'fixture'}));
+   b.onLoad({filter:/.*/,namespace:'fixture'},()=>({contents:`export const getPortalAccessContext=async()=>null; export const getServerSupabase=()=>{throw Error('must not call');}; export const getDisplayrEnrollment=()=>{throw Error('must not call');}; export const launchDisplayrGateway=()=>{throw Error('must not call');}; export const getPortalDashboardForUser=()=>{throw Error('must not call');}; export const getPortalUsageStatus=()=>{throw Error('must not call');}; export const readDashboardUsageSession=()=>{throw Error('must not call');};`}));
   }}]});
   const {POST}=await import(pathToFileURL(join(dir,'route.mjs')));
   const request=origin=>new NextRequest('http://internal-function/api/portal/displayr/renew',{method:'POST',headers:{'Content-Type':'application/json',...(origin?{Origin:origin}:{})},body:JSON.stringify({dashboardSlug:'2024-dashboard'})});

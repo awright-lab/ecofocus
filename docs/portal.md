@@ -38,6 +38,13 @@
 - `portal_tickets` and `portal_ticket_messages` store support requests, replies, and internal support notes.
 - `portal_password_setup_tokens` stores hashed, single-use setup tokens for portal password creation links.
 
+## Dashboard hours
+
+- EcoFocus admins set company-level allowances in **Usage Controls**. The **Team** page lets workspace admins assign Demo hours to teammates and see usage by session.
+- The dashboard catalog category determines which allowance a new session uses. The `Demo` category uses Demo hours. Other categories use licensed hours. Set the category on the catalog entry and assign the report to the workspace as usual.
+- Demo time counts against the workspace allowance and the teammate's allocation, when required. Client and agency admins use the workspace allowance directly. Sessions pause when available Demo time runs out and continue to use the existing five-minute inactivity timeout.
+- Before deploying this feature, check that reports intended for existing Demo Suite workspaces have the `Demo` category. Apply the Demo hours migrations before releasing the portal changes. After release, assign Demo hours to teammates who need an allocation and reopen any Demo dashboards that were active during deployment.
+
 ## Provisioning metadata
 - To auto-provision portal account records and a dashboard mapping from Stripe checkout, send metadata keys such as:
   - `portalCompanyId`

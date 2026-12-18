@@ -29,6 +29,8 @@ const { getPortalBilledUsageMinutes, getPortalUsageStatus } = await import(modul
 test("portal balances use full billed usage at minute precision and fall back during migration rollout", async (t) => {
   const requests = [];
   let hasAggregate = true;
+  let demoMinutes = 90;
+  let demoHoursAssigned = 2;
   globalThis.billedUsageFixture = createClient("https://fixture.example", "fixture-key", {
     auth: { autoRefreshToken: false, persistSession: false },
     global: {
@@ -45,9 +47,15 @@ test("portal balances use full billed usage at minute precision and fall back du
               company_id: "billing", annual_hours_limit: 50, hours_used: 2,
               period_start: "2026-01-01", period_end: "2026-12-31",
             }]);
-          case "/rest/v1/rpc/portal_billed_usage_minutes":
+          case "/rest/v1/portal_demo_usage_allowances":
+            return Response.json([{ company_id: "other-workspace", annual_hours_limit: 3, hours_used: 1 }]);
+          case "/rest/v1/portal_demo_usage_allocations":
+            return Response.json([{ company_id: "other-workspace", user_id: "member", allocated_hours: demoHoursAssigned }]);
+          case "/rest/v1/rpc/portal_billed_usage_minutes_by_pool":
             return hasAggregate
-              ? Response.json([{ total_minutes: 2102, minutes_by_user: { member: 2101, other: 1 } }])
+              ? JSON.parse(init.body).p_usage_pool === "demo"
+                ? Response.json([{ total_minutes: demoMinutes, minutes_by_user: { member: 45, other: demoMinutes - 45 } }])
+                : Response.json([{ total_minutes: 2102, minutes_by_user: { member: 2101, other: 1 } }])
               : Response.json({ message: "Function not found" }, { status: 404 });
           case "/rest/v1/portal_usage_logs":
             return Response.json([{ minutes_tracked: 2399 }]);
@@ -73,10 +81,22 @@ test("portal balances use full billed usage at minute precision and fall back du
   assert.equal(aggregateRequests.length, 2);
   for (const { body } of aggregateRequests) {
     assert.deepEqual(body, {
-      p_company_id: "billing", p_period_start: "2026-01-01", p_period_end: "2026-12-31",
+      p_company_id: "billing", p_period_start: "2026-01-01", p_period_end: "2026-12-31", p_usage_pool: "licensed",
     });
   }
   assert.ok(!requests.some(({ url }) => url.pathname === "/rest/v1/portal_usage_logs"));
+
+  const demo = await getPortalUsageStatus(user, "demo");
+  assert.equal(demo.hoursUsedDisplay, "0h 45m");
+  assert.equal(demo.hoursRemainingDisplay, "0h 30m");
+  assert.equal(demo.isLocked, false);
+  assert.equal(requests.at(-1).body.p_company_id, "other-workspace");
+  demoMinutes = 120;
+  assert.equal((await getPortalUsageStatus(user, "demo")).lockReason, "exhausted");
+  assert.equal((await getPortalUsageStatus(user)).isLocked, false);
+  demoHoursAssigned = 0;
+  assert.equal((await getPortalUsageStatus(user, "demo")).lockReason, "no_allocation");
+  assert.equal((await getPortalUsageStatus(user, "licensed", { demoSuite: true })).lockReason, "demo_suite");
 
   hasAggregate = false;
   assert.equal(await getPortalBilledUsageMinutes("billing", null), null);

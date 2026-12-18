@@ -7,6 +7,7 @@ import { DisplayrSessionRenewal } from "./DisplayrSessionRenewal";
 import { useDashboardUsageTracking } from "./useDashboardUsageTracking";
 import { Expand, MonitorPlay, RotateCw, X } from "lucide-react";
 import type { PortalDashboard } from "@/lib/portal/types";
+import type { UsagePool } from "@/lib/portal/usage-pool";
 
 const inlineViewerClassName = "flex h-[460px] flex-col overflow-hidden rounded-md border border-slate-200 bg-slate-100 lg:h-[clamp(600px,calc(100dvh-6rem),1100px)]";
 const SLOW_CONNECTION_MS = 30_000;
@@ -26,6 +27,8 @@ export function DisplayrEmbedFrame({
   isSupportAdmin = false,
   renewalOrigin = null,
   usageWorkspaceId = null,
+  usageSessionId = null,
+  usagePool = "licensed",
 }: {
   dashboard: PortalDashboard;
   iframeSrc: string | null;
@@ -33,21 +36,25 @@ export function DisplayrEmbedFrame({
   isSupportAdmin?: boolean;
   renewalOrigin?: string | null;
   usageWorkspaceId?: string | null;
+  usageSessionId?: string | null;
+  usagePool?: UsagePool;
 }) {
   const router = useRouter();
   const [refreshing, startRefresh] = useTransition();
   const [retiredViewerSrc, setRetiredViewerSrc] = useState<string | null>(null);
   const [settledViewerSrc, setSettledViewerSrc] = useState<string | null>(null);
+  const [readyViewerSrc, setReadyViewerSrc] = useState<string | null>(null);
   const [disconnectedViewer, setDisconnectedViewer] = useState<{ src: string; reason: ViewerDisconnect } | null>(null);
   const [offline, setOffline] = useState(false);
   const [showModal, setShowModal] = useState(false);
-  const [dashboardSessionId, setDashboardSessionId] = useState<string>();
+  const [legacySessionId, setLegacySessionId] = useState<string>();
+  const dashboardSessionId = usageSessionId ?? legacySessionId;
   const viewerFrame = useRef<HTMLIFrameElement>(null);
   const reconnectInFlight = useRef(false);
 
   useEffect(() => {
-    if (usageWorkspaceId) setDashboardSessionId((id) => id ?? globalThis.crypto?.randomUUID?.() ?? "");
-  }, [usageWorkspaceId]);
+    if (usageWorkspaceId && !usageSessionId) setLegacySessionId((id) => id ?? globalThis.crypto?.randomUUID?.() ?? "");
+  }, [usageSessionId, usageWorkspaceId]);
 
   useEffect(() => {
     const updateNetworkStatus = () => setOffline(!window.navigator.onLine);
@@ -60,20 +67,23 @@ export function DisplayrEmbedFrame({
     };
   }, []);
 
-  const { idleWarning, timedOut, keepWorking } = useDashboardUsageTracking({
+  const disconnectReason = disconnectedViewer?.src === iframeSrc ? disconnectedViewer.reason : null;
+  const waitingForNewSource = iframeSrc !== null && iframeSrc === retiredViewerSrc;
+  const canTrackDemo = Boolean(usageSessionId && iframeSrc === readyViewerSrc && !waitingForNewSource && !disconnectReason);
+  const { idleWarning, timedOut, allowanceExhausted, keepWorking } = useDashboardUsageTracking({
     dashboardId: dashboard.id,
     workspaceCompanyId: usageWorkspaceId,
     dashboardSessionId: dashboardSessionId || undefined,
-    enabled: Boolean(isConfigured && iframeSrc && usageWorkspaceId && dashboardSessionId !== undefined),
+    usagePool,
+    enabled: Boolean(isConfigured && iframeSrc && usageWorkspaceId && dashboardSessionId !== undefined &&
+      (usagePool !== "demo" || canTrackDemo)),
     viewerFrame,
     viewerOrigin: renewalOrigin,
   });
-  const isModalOpen = showModal && !timedOut;
-  const waitingForNewSource = iframeSrc !== null && iframeSrc === retiredViewerSrc;
+  const isModalOpen = showModal && !timedOut && !allowanceExhausted;
   const viewerLoading = iframeSrc !== null && !waitingForNewSource && iframeSrc !== settledViewerSrc;
   const connectionPending = refreshing || viewerLoading;
   const reconnecting = refreshing || (retiredViewerSrc !== null && viewerLoading);
-  const disconnectReason = disconnectedViewer?.src === iframeSrc ? disconnectedViewer.reason : null;
   const showReconnect = offline || disconnectReason !== null || waitingForNewSource || reconnecting;
 
   useEffect(() => {
@@ -82,8 +92,10 @@ export function DisplayrEmbedFrame({
     if (retiredViewerSrc && !waitingForNewSource) setRetiredViewerSrc(null);
   }, [connectionPending, retiredViewerSrc, waitingForNewSource]);
 
-  const settleViewer = useCallback((src: string) => {
-    if (viewerFrame.current?.getAttribute("src") === src) setSettledViewerSrc(src);
+  const settleViewer = useCallback((src: string, ready = false) => {
+    if (viewerFrame.current?.getAttribute("src") !== src) return;
+    setSettledViewerSrc(src);
+    if (ready) setReadyViewerSrc(src);
   }, []);
 
   const disconnectViewer = useCallback((src: string, reason: ViewerDisconnect = "unknown") => {
@@ -134,11 +146,16 @@ export function DisplayrEmbedFrame({
     );
   }
 
-  if (timedOut) {
+  if (timedOut || allowanceExhausted) {
     return (
       <section role="status" className="rounded-md border border-amber-200 bg-amber-50 p-6">
-        <h3 className="text-lg font-semibold text-slate-950">Dashboard closed due to inactivity</h3>
-        <p className="mt-2 text-sm text-slate-700">Reopen the dashboard to start a new session.</p>
+        <h3 className="text-lg font-semibold text-slate-950">
+          {allowanceExhausted ? "Demo dashboard access paused" : "Dashboard closed due to inactivity"}
+        </h3>
+        <p className="mt-2 text-sm text-slate-700">
+          {allowanceExhausted ? "The demo hours available for this dashboard have been used. Ask your workspace admin about more demo time."
+            : "Reopen the dashboard to start a new session."}
+        </p>
         <button
           type="button"
           onClick={() => window.location.reload()}
@@ -224,6 +241,7 @@ export function DisplayrEmbedFrame({
             name={dashboard.name}
             slug={dashboard.slug}
             renewalOrigin={renewalOrigin}
+            dashboardSessionId={usageSessionId || undefined}
             disconnected={disconnectReason !== null}
             onDisconnected={disconnectViewer}
             onSettled={settleViewer}
@@ -335,15 +353,16 @@ function DashboardReconnectPending({ refreshing }: { refreshing: boolean }) {
   );
 }
 
-function DashboardViewer({ src, iframeRef, name, slug, renewalOrigin, disconnected, onDisconnected, onSettled }: {
+function DashboardViewer({ src, iframeRef, name, slug, renewalOrigin, dashboardSessionId, disconnected, onDisconnected, onSettled }: {
   src: string;
   iframeRef: RefObject<HTMLIFrameElement>;
   name: string;
   slug: string;
   renewalOrigin: string | null;
+  dashboardSessionId?: string;
   disconnected: boolean;
   onDisconnected: (src: string, reason?: ViewerDisconnect) => void;
-  onSettled: (src: string) => void;
+  onSettled: (src: string, ready?: boolean) => void;
 }) {
   const [mounted, setMounted] = useState(false);
   const [loaded, setLoaded] = useState(false);
@@ -378,7 +397,7 @@ function DashboardViewer({ src, iframeRef, name, slug, renewalOrigin, disconnect
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      {renewalOrigin ? <DisplayrSessionRenewal origin={renewalOrigin} dashboardSlug={slug} ready={loaded && !disconnected} /> : null}
+      {renewalOrigin ? <DisplayrSessionRenewal origin={renewalOrigin} dashboardSlug={slug} dashboardSessionId={dashboardSessionId} ready={loaded && !disconnected} /> : null}
       <div className="relative min-h-0 flex-1">
         <div aria-busy={!loaded} className="absolute inset-0">
           {mounted ? (
@@ -388,6 +407,7 @@ function DashboardViewer({ src, iframeRef, name, slug, renewalOrigin, disconnect
                 if (event.currentTarget !== iframeRef.current) return;
                 const documentUrl = event.currentTarget.contentDocument?.URL;
                 if (documentUrl === "about:blank") return;
+                setLoaded(true);
                 // The same-origin embed route always redirects on success.
                 if (documentUrl) {
                   const url = new URL(documentUrl);
@@ -396,10 +416,10 @@ function DashboardViewer({ src, iframeRef, name, slug, renewalOrigin, disconnect
                   if (embed.origin === portalOrigin && embed.pathname === "/api/portal/displayr/embed" &&
                       url.origin === portalOrigin && [embed.pathname, "/login", "/portal/login"].includes(url.pathname)) {
                     onDisconnected(src);
+                    return;
                   }
                 }
-                setLoaded(true);
-                onSettled(src);
+                onSettled(src, true);
               }}
               onError={(event) => {
                 if (event.currentTarget !== iframeRef.current) return;

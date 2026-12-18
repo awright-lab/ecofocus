@@ -2,15 +2,16 @@
 
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { DASHBOARD_IDLE_TIMEOUT_MINUTES } from "@/lib/portal/dashboard-session";
+import type { UsagePool } from "@/lib/portal/usage-pool";
 
 const IDLE_TIMEOUT_MS = DASHBOARD_IDLE_TIMEOUT_MINUTES * 60_000;
 const IDLE_WARNING_MS = 2 * 60_000;
 const ACTIVITY_EVENTS = ["pointerdown", "keydown", "wheel", "touchstart"] as const;
 
-function postUsage(path: string, data: Record<string, unknown>) {
+function postUsage(path: string, data: Record<string, unknown>, onExhausted?: () => void) {
   const body = JSON.stringify(data);
   try {
-    if (navigator.sendBeacon?.(path, new Blob([body], { type: "application/json" }))) return;
+    if (!onExhausted && navigator.sendBeacon?.(path, new Blob([body], { type: "application/json" }))) return;
   } catch {
     // Fall back to a keepalive request when the browser cannot queue a beacon.
   }
@@ -19,6 +20,8 @@ function postUsage(path: string, data: Record<string, unknown>) {
     headers: { "Content-Type": "application/json" },
     body,
     keepalive: true,
+  }).then(async (response) => {
+    if (onExhausted && response.ok && (await response.json()).usageExhausted === true) onExhausted();
   }).catch(() => {});
 }
 
@@ -26,6 +29,7 @@ export function useDashboardUsageTracking({
   dashboardId,
   workspaceCompanyId,
   dashboardSessionId,
+  usagePool = "licensed",
   enabled,
   viewerFrame,
   viewerOrigin,
@@ -33,12 +37,14 @@ export function useDashboardUsageTracking({
   dashboardId: string;
   workspaceCompanyId: string | null;
   dashboardSessionId?: string;
+  usagePool?: UsagePool;
   enabled: boolean;
   viewerFrame: RefObject<HTMLIFrameElement | null>;
   viewerOrigin: string | null;
 }) {
   const [idleWarning, setIdleWarning] = useState(false);
   const [timedOut, setTimedOut] = useState(false);
+  const [allowanceExhausted, setAllowanceExhausted] = useState(false);
   const keepWorking = useRef<(() => void) | null>(null);
 
   useEffect(() => {
@@ -52,6 +58,15 @@ export function useDashboardUsageTracking({
     let idleTimer = 0;
     let warned = false;
     let ended = false;
+
+    function stopForAllowance() {
+      if (ended) return;
+      ended = true;
+      window.clearInterval(usageTimer);
+      window.clearTimeout(idleTimer);
+      setIdleWarning(false);
+      setAllowanceExhausted(true);
+    }
 
     function flushUsage(forceRemainder = false) {
       if (ended) return;
@@ -68,9 +83,10 @@ export function useDashboardUsageTracking({
       postUsage("/api/portal/usage", {
         ...scope,
         eventType: "viewer_session",
-        minutesTracked,
+        // Demo sends the cumulative total so out-of-order requests cannot charge twice.
+        minutesTracked: usagePool === "demo" ? totalMinutesSent : minutesTracked,
         notes: `Dashboard session recorded for ${minutesTracked} minute${minutesTracked === 1 ? "" : "s"}.`,
-      });
+      }, usagePool === "demo" && !forceRemainder ? stopForAllowance : undefined);
     }
 
     function expire(now: number) {
@@ -157,8 +173,9 @@ export function useDashboardUsageTracking({
       window.removeEventListener("pagehide", beforePageHides);
       document.removeEventListener("visibilitychange", visibilityChanged);
       flushUsage(true);
+      ended = true;
     };
-  }, [dashboardId, dashboardSessionId, enabled, viewerFrame, viewerOrigin, workspaceCompanyId]);
+  }, [dashboardId, dashboardSessionId, enabled, usagePool, viewerFrame, viewerOrigin, workspaceCompanyId]);
 
-  return { idleWarning, timedOut, keepWorking: () => keepWorking.current?.() };
+  return { idleWarning, timedOut, allowanceExhausted, keepWorking: () => keepWorking.current?.() };
 }

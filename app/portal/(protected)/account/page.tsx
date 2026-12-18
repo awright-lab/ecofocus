@@ -25,10 +25,11 @@ function DisabledAccountAction({ label }: { label: string }) {
 export default async function AccountPage() {
   const access = await requirePortalAccess("/portal/account");
   const billingCompany = access.isPreviewMode ? access.company : access.billingCompany;
+  const demoSuite = access.subscription.planName === "Demo Suite";
   const [dashboards, teamMembers, usage, usageLogsFull, invoices] = await Promise.all([
     getPortalDashboardsForUser(access.effectiveUser, access.company.id),
     getPortalTeamMembers(access.effectiveUser, access.company.id),
-    getPortalUsageStatus(access.effectiveUser),
+    getPortalUsageStatus(access.effectiveUser, demoSuite ? "demo" : "licensed"),
     getPortalUsageLogsForUser(access.effectiveUser),
     listPortalInvoicesByCompany(billingCompany.id, 8),
   ]);
@@ -169,7 +170,7 @@ export default async function AccountPage() {
             <div>
               <div className="flex items-center gap-3 text-sm font-semibold text-slate-900">
                 <Clock3 className="h-5 w-5 text-emerald-700" />
-                {usage.allocation ? "Your dashboard allowance" : "Company dashboard allowance"}
+                {usage.allocation ? "Your" : "Company"} {demoSuite ? "demo hours" : "licensed hours"}
               </div>
               <p className="mt-3 text-sm text-slate-600">
                 {usage.hoursUsedDisplay} of {usage.annualHoursLimit} hours used this period.

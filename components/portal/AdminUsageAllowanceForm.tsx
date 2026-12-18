@@ -2,15 +2,18 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import type { UsagePool } from "@/lib/portal/usage-pool";
 
 export function AdminUsageAllowanceForm({
   companyId,
+  usagePool = "licensed",
   annualHoursLimit,
   hoursUsed,
   periodStart,
   periodEnd,
 }: {
   companyId: string;
+  usagePool?: UsagePool;
   annualHoursLimit: number;
   hoursUsed: number;
   periodStart?: string | null;
@@ -42,6 +45,7 @@ export function AdminUsageAllowanceForm({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           companyId,
+          usagePool,
           annualHoursLimit: Number(form.annualHoursLimit),
           hoursUsed: Number(form.hoursUsed),
           periodStart: form.periodStart,
@@ -56,7 +60,7 @@ export function AdminUsageAllowanceForm({
         return;
       }
 
-      setSuccess("Allowance updated.");
+      setSuccess(usagePool === "demo" ? "Demo allowance updated." : "Licensed allowance updated.");
       setIsSubmitting(false);
       router.refresh();
     } catch {
@@ -69,20 +73,29 @@ export function AdminUsageAllowanceForm({
     <form onSubmit={onSubmit} className="space-y-4">
       <div className="grid gap-4 md:grid-cols-2">
         <label className="block">
-          <span className="mb-2 block text-sm font-medium text-slate-800">Annual hours</span>
+          <span className="mb-2 block text-sm font-medium text-slate-800">{usagePool === "demo" ? "Demo hours" : "Annual hours"}</span>
           <input
+            type="number"
+            min={0}
+            step={1}
+            required
             value={form.annualHoursLimit}
             onChange={(event) => setForm((current) => ({ ...current, annualHoursLimit: event.target.value }))}
             className="w-full rounded border border-slate-300 px-4 py-3 text-sm outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
           />
         </label>
         <label className="block">
-          <span className="mb-2 block text-sm font-medium text-slate-800">Tracked hours used</span>
+          <span className="mb-2 block text-sm font-medium text-slate-800">Starting hours used</span>
           <input
+            type="number"
+            min={0}
+            step={1}
+            required
             value={form.hoursUsed}
             onChange={(event) => setForm((current) => ({ ...current, hoursUsed: event.target.value }))}
             className="w-full rounded border border-slate-300 px-4 py-3 text-sm outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
           />
+          <span className="mt-1 block text-xs text-slate-500">Hours used outside the portal, before logged sessions are added.</span>
         </label>
         <label className="block">
           <span className="mb-2 block text-sm font-medium text-slate-800">Period start</span>
@@ -106,7 +119,7 @@ export function AdminUsageAllowanceForm({
 
       {!hasPeriodStart && !hasPeriodEnd ? (
         <p className="text-xs text-slate-500">
-          No allowance window is set. Demo Suite workspaces can leave these dates blank.
+          Leave both dates blank to use an allowance with no set window.
         </p>
       ) : !hasAllowanceWindow ? (
         <p className="text-xs text-rose-600">Provide both a period start and end date to save an allowance window.</p>
@@ -115,10 +128,10 @@ export function AdminUsageAllowanceForm({
       <div className="flex flex-wrap items-center gap-3">
         <button
           type="submit"
-          disabled={isSubmitting}
+          disabled={isSubmitting || hasPeriodStart !== hasPeriodEnd}
           className="rounded bg-slate-950 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-60"
         >
-          {isSubmitting ? "Saving..." : "Save allowance"}
+          {isSubmitting ? "Saving..." : usagePool === "demo" ? "Save demo allowance" : "Save licensed allowance"}
         </button>
         {success ? <p className="text-xs font-medium text-emerald-700">{success}</p> : null}
         {error ? <p className="text-xs font-medium text-rose-600">{error}</p> : null}

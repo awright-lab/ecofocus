@@ -16,6 +16,7 @@ import {
 import { getDisplayrEmbedState } from "@/lib/portal/displayr";
 import { buildPortalMetadata } from "@/lib/portal/metadata";
 import type { PortalDashboard } from "@/lib/portal/types";
+import { getDashboardUsagePool } from "@/lib/portal/usage-pool";
 
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
@@ -37,9 +38,8 @@ export default async function PortalDashboardDetailPage({
   const access = await requirePortalAccess(`/portal/dashboards/${slug}`);
   const isSupportAdmin = access.effectiveRole === "support_admin";
   const selectedCompanyParam = Array.isArray(query.company) ? query.company[0] : query.company;
-  const [dashboard, usage, availableCompanies, fallbackCompanyConfig] = await Promise.all([
+  const [dashboard, availableCompanies, fallbackCompanyConfig] = await Promise.all([
     getPortalDashboardForUser(access.effectiveUser, slug, access.company.id),
-    getPortalUsageStatus(access.effectiveUser),
     isSupportAdmin ? getPortalCompanies() : Promise.resolve([]),
     isSupportAdmin && access.company.subscriberType === "internal" && !selectedCompanyParam
       ? getPortalAnyActiveDashboardConfigBySlug(slug)
@@ -57,6 +57,10 @@ export default async function PortalDashboardDetailPage({
     }
     notFound();
   }
+  const pool = getDashboardUsagePool(dashboard.accessTag);
+  const usage = await getPortalUsageStatus(access.effectiveUser, pool, {
+    demoSuite: access.subscription.planName === "Demo Suite",
+  });
   const dashboardReturn = getDashboardLibraryReturn(query, isSupportAdmin, selectedCompany.id);
 
   return (
@@ -67,6 +71,11 @@ export default async function PortalDashboardDetailPage({
             <p className="text-[11px] font-semibold uppercase tracking-[0.24em] text-emerald-700">Dashboard Viewer</p>
             <h2 className="mt-2 text-2xl font-semibold text-slate-950 sm:text-3xl">{dashboard.name}</h2>
             <p className="mt-3 text-sm leading-7 text-slate-600">{dashboard.description}</p>
+            {pool === "demo" && !isSupportAdmin ? (
+              <p className="mt-2 text-sm font-medium text-emerald-800">
+                {usage.isLocked ? "Demo dashboard" : `Demo hours · ${usage.hoursRemainingDisplay} remaining`}
+              </p>
+            ) : null}
           </div>
           <div className="flex max-w-xl flex-wrap gap-3 xl:justify-end">
             <PortalLink href={dashboardReturn.href} className="rounded border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700">
@@ -111,12 +120,14 @@ async function DashboardViewerContent({ access, dashboard, selectedCompany, usag
   usage: Awaited<ReturnType<typeof getPortalUsageStatus>>;
 }) {
   const isSupportAdmin = access.effectiveRole === "support_admin";
+  const trackUsage = !isSupportAdmin && !access.isPreviewMode;
   const embedState = await getDisplayrEmbedState(
     dashboard,
     selectedCompany.id,
     access.effectiveUser.id,
     access.company.id,
     access.company.subscriberType === "internal",
+    trackUsage,
   );
 
   const relatedArticles = getPortalArticles().slice(0, 3);
@@ -131,7 +142,9 @@ async function DashboardViewerContent({ access, dashboard, selectedCompany, usag
           dashboard={dashboard}
           iframeSrc={embedState.iframeSrc}
           renewalOrigin={!access.isPreviewMode && selectedCompany.id === access.company.id && embedState.viewerUsesGateway ? getDisplayrGatewayOrigin() : null}
-          usageWorkspaceId={!isSupportAdmin && !access.isPreviewMode ? access.company.id : null}
+          usageWorkspaceId={trackUsage ? access.company.id : null}
+          usageSessionId={embedState.usageSessionId}
+          usagePool={usage.pool}
           isConfigured={embedState.isConfigured}
           isSupportAdmin={isSupportAdmin}
         />
@@ -178,13 +191,15 @@ async function DashboardViewerContent({ access, dashboard, selectedCompany, usag
             Access tag: <span className="font-semibold text-slate-900">{dashboard.accessTag}</span>.
             {isSupportAdmin
               ? " This shell is prepared for seat-level grants, embed token exchange, and dashboard-specific support context."
-              : " Your company has licensed access to this dashboard through the EcoFocus portal."}
+              : usage.pool === "demo" ? " This dashboard uses your workspace’s demo hours."
+                : " Your company has licensed access to this dashboard through the EcoFocus portal."}
           </p>
           <div className="mt-4 flex flex-wrap gap-3 text-sm">
             {usage.annualHoursLimit ? (
               <span className="inline-flex items-center gap-2 rounded bg-slate-100 px-3 py-2 font-medium text-slate-700">
                 <Clock3 className="h-4 w-4" />
-                {usage.hoursUsedDisplay}/{usage.annualHoursLimit} annual hours used
+                {usage.pool === "demo" ? `${usage.hoursRemainingDisplay} of demo time remaining`
+                  : `${usage.hoursUsedDisplay}/${usage.annualHoursLimit} annual hours used`}
               </span>
             ) : null}
             {isSupportAdmin ? (
@@ -233,6 +248,17 @@ async function DashboardViewerContent({ access, dashboard, selectedCompany, usag
 }
 
 function PausedDashboard({ usage }: { usage: Awaited<ReturnType<typeof getPortalUsageStatus>> }) {
+  const isDemo = usage.pool === "demo";
+  const message = {
+    no_allowance: "Your workspace needs a demo hour allowance from EcoFocus.",
+    no_allocation: "Ask your workspace admin to assign demo hours to you.",
+    outside_period: "This dashboard is outside the current demo allowance period.",
+    unavailable: "We couldn’t verify the demo hour balance. Try reopening the dashboard shortly.",
+    demo_suite: "Your workspace has access to Demo dashboards. Ask EcoFocus about licensed dashboard access.",
+    exhausted: isDemo ? "The demo hours available for this dashboard have been used."
+      : usage.allocation ? `You’ve used your ${usage.annualHoursLimit} allocated dashboard hours.`
+        : `This company has reached its ${usage.annualHoursLimit}-hour dashboard allowance.`,
+  }[usage.lockReason ?? "exhausted"];
   return (
     <div className="rounded-md border border-amber-200 bg-amber-50 p-8">
       <div className="flex items-center gap-3 text-amber-900">
@@ -240,18 +266,15 @@ function PausedDashboard({ usage }: { usage: Awaited<ReturnType<typeof getPortal
           <Clock3 className="h-5 w-5" />
         </div>
         <div>
-          <h3 className="text-xl font-semibold">Dashboard access paused</h3>
-          <p className="mt-1 text-sm text-amber-800">
-            {usage.allocation
-              ? `You’ve used your ${usage.annualHoursLimit} allocated dashboard hours.`
-              : `This company has reached its ${usage.annualHoursLimit}-hour dashboard allowance.`}
-          </p>
+          <h3 className="text-xl font-semibold">{isDemo ? "Demo dashboard access paused" : "Dashboard access paused"}</h3>
+          <p className="mt-1 text-sm text-amber-800">{message}</p>
         </div>
       </div>
-      <p className="mt-4 text-sm leading-6 text-amber-900">
-        Access can be restored by purchasing an allowance increase, purchasing a usage-period reset, or contacting EcoFocus Support if
-        you believe the tracked usage is incorrect and needs review against your account activity logs.
-      </p>
+      {!isDemo && usage.lockReason === "exhausted" ? (
+        <p className="mt-4 text-sm leading-6 text-amber-900">
+          Contact EcoFocus Support to review your allowance or request additional hours.
+        </p>
+      ) : null}
     </div>
   );
 }

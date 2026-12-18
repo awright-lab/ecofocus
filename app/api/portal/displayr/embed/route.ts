@@ -5,7 +5,9 @@ import {
   resolveDisplayrEmbedUrl,
   verifyDisplayrEmbedToken,
 } from "@/lib/portal/displayr";
-import { getPortalDashboardForUser } from "@/lib/portal/data";
+import { getPortalDashboardForUser, getPortalUsageStatus } from "@/lib/portal/data";
+import { registerDashboardUsageSession } from "@/lib/portal/dashboard-usage-session";
+import { getDashboardUsagePool } from "@/lib/portal/usage-pool";
 import { getSession } from "@/lib/supabase/server";
 import { getDisplayrEnrollment, hasDisplayrManagedHistory } from "@/lib/portal/displayr-enrollment";
 import { launchDisplayrGateway } from "@/lib/portal/displayr-gateway";
@@ -34,6 +36,11 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "Embed token does not match this portal session." }, { status: 403, headers: NOINDEX_HEADERS });
   }
 
+  const dashboard = await getPortalDashboardForUser(access.effectiveUser, payload.dashboardSlug, access.company.id);
+  if (!dashboard || (payload.targetCompanyId !== access.company.id && access.effectiveRole !== "support_admin")) {
+    return NextResponse.json({ error: "Dashboard access denied." }, { status: 403, headers: NOINDEX_HEADERS });
+  }
+
   let viewerUsesGateway: boolean;
   try {
     viewerUsesGateway = (await getDisplayrEnrollment(access.user.id)).gateway;
@@ -42,6 +49,33 @@ export async function GET(req: NextRequest) {
     }
   } catch {
     return NextResponse.json({ error: "Displayr enrollment is unavailable." }, { status: 503, headers: NOINDEX_HEADERS });
+  }
+
+  if (!access.isPreviewMode && access.effectiveRole !== "support_admin") {
+    const pool = getDashboardUsagePool(dashboard.accessTag);
+    const billingCompanyId = pool === "demo" ? access.company.id : access.billingCompany.id;
+    const usage = await getPortalUsageStatus(access.effectiveUser, pool, {
+      billingCompanyId,
+      demoSuite: access.subscription.planName === "Demo Suite",
+    });
+    if (usage.isLocked || (pool === "demo" && !payload.usageSessionId)) {
+      return NextResponse.json({ error: "Dashboard hour allowance unavailable." }, { status: 403, headers: NOINDEX_HEADERS });
+    }
+    if (payload.usageSessionId && access.session) {
+      try {
+        const sessionPool = await registerDashboardUsageSession({
+          workspaceCompanyId: access.company.id,
+          userId: access.user.id,
+          dashboardId: dashboard.id,
+          sessionId: payload.usageSessionId,
+        }, billingCompanyId, pool);
+        if (sessionPool !== pool) {
+          return NextResponse.json({ error: "Reopen the dashboard to start a new session." }, { status: 409, headers: NOINDEX_HEADERS });
+        }
+      } catch {
+        return NextResponse.json({ error: "Dashboard hours could not be verified." }, { status: 503, headers: NOINDEX_HEADERS });
+      }
+    }
   }
 
   if (viewerUsesGateway) {
@@ -65,21 +99,15 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "Dashboard mapping not available." }, { status: 404, headers: NOINDEX_HEADERS });
   }
 
-  const dashboard = await getPortalDashboardForUser(access.user, payload.dashboardSlug, access.company.id);
-  if (!dashboard || (payload.targetCompanyId !== access.company.id && access.effectiveRole !== "support_admin")) {
-    return NextResponse.json({ error: "Dashboard access denied." }, { status: 403, headers: NOINDEX_HEADERS });
-  }
-  if (dashboard) {
-    await logDisplayrEmbedRedirectEvent({
-      userId: access.user.id,
-      companyId: access.company.id,
-      targetCompanyId: payload.targetCompanyId,
-      dashboardId: dashboard.id,
-      dashboardName: dashboard.name,
-      dashboardSlug: dashboard.slug,
-      userAgent: req.headers.get("user-agent"),
-    });
-  }
+  await logDisplayrEmbedRedirectEvent({
+    userId: access.user.id,
+    companyId: access.company.id,
+    targetCompanyId: payload.targetCompanyId,
+    dashboardId: dashboard.id,
+    dashboardName: dashboard.name,
+    dashboardSlug: dashboard.slug,
+    userAgent: req.headers.get("user-agent"),
+  });
 
   return NextResponse.redirect(displayrUrl, {
     status: 307,

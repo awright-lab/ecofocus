@@ -32,23 +32,17 @@ export function TeamMemberHourActivity({
   memberId,
   memberName,
   activity,
-  balance,
-  companyRemaining,
+  balances,
 }: {
   memberId: string;
   memberName: string;
   activity: Awaited<ReturnType<typeof getTeamMemberHourActivity>>;
-  balance: { allocatedMinutes: number | null; usedMinutes: number | null; remainingMinutes: number | null };
-  companyRemaining: string;
+  balances: {
+    label: string;
+    balance: { allocatedMinutes: number | null; usedMinutes: number | null; remainingMinutes: number | null };
+    companyRemaining: string;
+  }[];
 }) {
-  const remaining = balance.remainingMinutes === null ? "Unavailable" : formatPortalUsageDuration(balance.remainingMinutes);
-  const totals = [
-    ["Allocated", balance.allocatedMinutes === null ? "No allocation" : formatPortalUsageDuration(balance.allocatedMinutes)],
-    ["Teammate hours used", balance.usedMinutes === null ? "Unavailable" : formatPortalUsageDuration(balance.usedMinutes)],
-    ["Teammate hours remaining", balance.allocatedMinutes === null ? "No allocation" : remaining],
-    ["Company hours remaining", companyRemaining],
-  ];
-
   return (
     <section
       id="team-hour-activity"
@@ -67,14 +61,28 @@ export function TeamMemberHourActivity({
           Close activity
         </Link>
       </div>
-      <dl className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        {totals.map(([label, value]) => (
-          <div key={label} className="rounded border border-slate-200 bg-white px-3 py-2.5">
-            <dt className="text-xs text-slate-600">{label}</dt>
-            <dd className="mt-1 font-semibold tabular-nums text-slate-950">{value}</dd>
+      {balances.map(({ label, balance, companyRemaining }) => {
+        const remaining = balance.remainingMinutes === null ? "Unavailable" : formatPortalUsageDuration(balance.remainingMinutes);
+        const totals = [
+          ["Allocated", balance.allocatedMinutes === null ? "No allocation" : formatPortalUsageDuration(balance.allocatedMinutes)],
+          ["Teammate hours used", balance.usedMinutes === null ? "Unavailable" : formatPortalUsageDuration(balance.usedMinutes)],
+          ["Teammate hours remaining", balance.allocatedMinutes === null ? "No allocation" : remaining],
+          ["Company hours remaining", companyRemaining],
+        ];
+        return (
+          <div key={label} className="mt-4">
+            <h5 className="text-sm font-semibold text-slate-950">{label}</h5>
+            <dl className="mt-2 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+              {totals.map(([metric, value]) => (
+                <div key={metric} className="rounded border border-slate-200 bg-white px-3 py-2.5">
+                  <dt className="text-xs text-slate-600">{metric}</dt>
+                  <dd className="mt-1 font-semibold tabular-nums text-slate-950">{value}</dd>
+                </div>
+              ))}
+            </dl>
           </div>
-        ))}
-      </dl>
+        );
+      })}
       {activity === null ? (
         <p className="mt-3 text-sm text-slate-600">Hour activity couldn’t be loaded. Try again shortly.</p>
       ) : activity.entries.length === 0 ? (

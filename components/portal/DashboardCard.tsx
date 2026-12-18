@@ -1,6 +1,7 @@
 import { ArrowRight, Clock3, LockKeyhole, LockKeyholeOpen } from "lucide-react";
 import type { PortalDashboard } from "@/lib/portal/types";
 import { PortalLink, PortalLinkIcon } from "./PortalLink";
+import { getDashboardUsagePool } from "@/lib/portal/usage-pool";
 
 export function DashboardCard({
   dashboard,
@@ -12,6 +13,8 @@ export function DashboardCard({
   href?: string;
 }) {
   const hasConfiguredAccess = Boolean(dashboard.embedUrl);
+  const paused = hasConfiguredAccess && usageLocked;
+  const isDemo = getDashboardUsagePool(dashboard.accessTag) === "demo";
 
   return (
     <article className="rounded-md border border-slate-200 bg-white p-5">
@@ -24,22 +27,22 @@ export function DashboardCard({
         </div>
         <div
           className={`rounded-md p-3 ${
-            hasConfiguredAccess
+            hasConfiguredAccess && !paused
               ? "bg-emerald-50 text-emerald-700"
               : "bg-slate-100 text-slate-500"
           }`}
         >
-          {hasConfiguredAccess ? <LockKeyholeOpen className="h-4 w-4" /> : <LockKeyhole className="h-4 w-4" />}
+          {hasConfiguredAccess && !paused ? <LockKeyholeOpen className="h-4 w-4" /> : <LockKeyhole className="h-4 w-4" />}
         </div>
       </div>
       <p className="mt-3 text-sm leading-6 text-slate-600">{dashboard.description}</p>
-      {usageLocked ? (
+      {paused ? (
         <div className="mt-5 rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
           <div className="flex items-center gap-2 font-semibold">
             <Clock3 className="h-4 w-4" />
-            Annual usage allowance exhausted
+            {isDemo ? "Demo hours unavailable" : "Licensed dashboard access paused"}
           </div>
-          <p className="mt-1 text-xs text-amber-800">Dashboard access is paused until hours are reset or expanded.</p>
+          <p className="mt-1 text-xs text-amber-800">Ask your workspace admin about the available hours for this dashboard.</p>
         </div>
       ) : hasConfiguredAccess ? (
         <PortalLink

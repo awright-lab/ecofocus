@@ -4,6 +4,7 @@ import { logPortalAdminAuditEvent } from "@/lib/portal/admin-audit";
 import { ensurePortalStripeCustomer } from "@/lib/portal/billing";
 import { getPortalDashboardCatalog } from "@/lib/portal/data";
 import {
+  DEMO_SUITE_DEFAULT_HOURS,
   replacePortalDashboardEntitlements,
   upsertPortalAccountRecords,
   upsertPortalUsageAllowance,
@@ -86,7 +87,7 @@ export async function POST(req: NextRequest) {
   const isDemoSuite = planName === "Demo Suite";
   const billingContactName = normalizeText(body.billingContactName || body.adminName);
   const seatsPurchased = isDemoSuite ? 1 : Number(body.seatsPurchased);
-  const annualHoursLimit = isDemoSuite ? 5 : Number(body.annualHoursLimit);
+  const annualHoursLimit = isDemoSuite ? DEMO_SUITE_DEFAULT_HOURS : Number(body.annualHoursLimit);
   const renewalDate = normalizeText(body.renewalDate) || null;
   const periodStart = normalizeText(body.periodStart);
   const periodEnd = normalizeText(body.periodEnd);
@@ -142,17 +143,16 @@ export async function POST(req: NextRequest) {
       adminRole,
     });
 
-    const renewalYear = renewalDate?.slice(0, 4) || "";
-    const allowancePeriodStart = isDemoSuite ? null : periodStart || `${renewalYear}-01-01`;
-    const allowancePeriodEnd = isDemoSuite ? null : periodEnd || `${renewalYear}-12-31`;
-
-    await upsertPortalUsageAllowance({
-      companyId,
-      annualHoursLimit,
-      hoursUsed: 0,
-      periodStart: allowancePeriodStart,
-      periodEnd: allowancePeriodEnd,
-    });
+    if (!isDemoSuite) {
+      const renewalYear = renewalDate?.slice(0, 4) || "";
+      await upsertPortalUsageAllowance({
+        companyId,
+        annualHoursLimit,
+        hoursUsed: 0,
+        periodStart: periodStart || `${renewalYear}-01-01`,
+        periodEnd: periodEnd || `${renewalYear}-12-31`,
+      });
+    }
 
     await replacePortalDashboardEntitlements({
       companyId,
@@ -175,6 +175,7 @@ export async function POST(req: NextRequest) {
         subscriptionId,
         subscriberType,
         annualHoursLimit,
+        usagePool: isDemoSuite ? "demo" : "licensed",
         seatsPurchased,
         stripeCustomerId,
       },

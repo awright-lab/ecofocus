@@ -4,6 +4,10 @@ import { getPortalAccessContext } from '@/lib/portal/auth';
 import { getServerSupabase } from '@/lib/supabase/server';
 import { getDisplayrEnrollment } from '@/lib/portal/displayr-enrollment';
 import { launchDisplayrGateway } from '@/lib/portal/displayr-gateway';
+import { getPortalDashboardForUser, getPortalUsageStatus } from '@/lib/portal/data';
+import { isDashboardSessionId } from '@/lib/portal/dashboard-session';
+import { readDashboardUsageSession } from '@/lib/portal/dashboard-usage-session';
+import { getDashboardUsagePool } from '@/lib/portal/usage-pool';
 
 const headers = { 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' };
 export async function POST(req: NextRequest) {
@@ -23,12 +27,28 @@ export async function POST(req: NextRequest) {
       chunks.push(value);
     }
     const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
-    if (!body || Object.keys(body).length !== 1 || typeof body.dashboardSlug !== 'string' || !/^[a-z0-9-]{1,100}$/.test(body.dashboardSlug)) {
+    if (!body || typeof body !== 'object' || Array.isArray(body) ||
+        Object.keys(body).some(key => key !== 'dashboardSlug' && key !== 'dashboardSessionId') ||
+        typeof body.dashboardSlug !== 'string' || !/^[a-z0-9-]{1,100}$/.test(body.dashboardSlug) ||
+        (body.dashboardSessionId !== undefined && !isDashboardSessionId(body.dashboardSessionId))) {
       return NextResponse.json({ error: 'Invalid request' }, { status: 400, headers });
     }
     const access = await getPortalAccessContext();
     if (!access?.session || access.isPreviewMode || !(await getDisplayrEnrollment(access.user.id)).gateway) {
       return NextResponse.json({ error: 'Session unavailable' }, { status: 403, headers });
+    }
+    const dashboard = await getPortalDashboardForUser(access.effectiveUser, body.dashboardSlug, access.company.id);
+    if (!dashboard) return NextResponse.json({ error: 'Dashboard access denied' }, { status: 403, headers });
+    const usageSession = body.dashboardSessionId ? await readDashboardUsageSession({
+      workspaceCompanyId: access.company.id,
+      userId: access.user.id,
+      dashboardId: dashboard.id,
+      sessionId: body.dashboardSessionId,
+    }) : null;
+    const pool = usageSession?.pool ?? getDashboardUsagePool(dashboard.accessTag);
+    if (pool === 'demo' && (!usageSession || usageSession.billingCompanyId !== access.company.id ||
+        (await getPortalUsageStatus(access.effectiveUser, pool)).isLocked)) {
+      return NextResponse.json({ error: 'Demo dashboard hours unavailable' }, { status: 403, headers });
     }
     const supabase = await getServerSupabase();
     let { data: { session }, error } = await supabase.auth.getSession();

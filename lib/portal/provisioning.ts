@@ -1,6 +1,9 @@
 import type Stripe from "stripe";
 import { createHash, randomBytes, randomUUID } from "crypto";
+import { usageAllowanceTable } from "@/lib/portal/usage-pool";
 import { getServiceSupabase } from "@/lib/supabase/server";
+
+export const DEMO_SUITE_DEFAULT_HOURS = 5;
 
 export type PortalDashboardProvisioningInput = {
   companyId: string;
@@ -279,6 +282,14 @@ export async function upsertPortalAccountRecords(input: PortalAccountProvisionin
   );
 
   if (membershipError) throw new Error(membershipError.message);
+
+  if (input.planName === "Demo Suite") {
+    const { error } = await admin.from(usageAllowanceTable("demo")).upsert(
+      { company_id: input.companyId, annual_hours_limit: DEMO_SUITE_DEFAULT_HOURS },
+      { onConflict: "company_id", ignoreDuplicates: true },
+    );
+    if (error) throw new Error(error.message);
+  }
 }
 
 export async function upsertPortalUsageAllowance(input: PortalUsageAllowanceProvisioningInput) {
@@ -842,7 +853,9 @@ export function getPortalProvisioningMetadata(
   const planName = normalizeProvisioningValue(metadata.portalPlanName) || "Client Portal Access";
   const seatsPurchased = normalizePositiveInt(metadata.portalSeatsPurchased, 1);
   const seatsUsed = normalizePositiveInt(metadata.portalSeatsUsed, 1);
-  const renewalDate = normalizeDate(metadata.portalRenewalDate);
+  const renewalDate = planName === "Demo Suite"
+    ? normalizeOptionalDate(metadata.portalRenewalDate)
+    : normalizeDate(metadata.portalRenewalDate);
   const statusValue = normalizeProvisioningValue(metadata.portalSubscriptionStatus || "active");
   const subscriptionStatus: PortalAccountProvisioningInput["subscriptionStatus"] =
     statusValue === "trialing" || statusValue === "past_due" ? statusValue : "active";

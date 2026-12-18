@@ -63,6 +63,9 @@ export async function POST(req: NextRequest) {
   let body: RecoveryBody;
   try {
     body = (await req.json()) as RecoveryBody;
+    if (!body || typeof body !== "object" || Array.isArray(body)) {
+      return asJson({ error: "Invalid body" }, 400);
+    }
   } catch {
     return asJson({ error: "Invalid body" }, 400);
   }
@@ -100,10 +103,18 @@ export async function POST(req: NextRequest) {
   if (!subscription) {
     return asJson({ error: "Subscription not found for this company." }, 404);
   }
+  const wasDemoSuite = subscription.planName === "Demo Suite";
+  if (wasDemoSuite !== isDemoSuite) {
+    return asJson({
+      error: wasDemoSuite
+        ? "Use the workspace’s Upgrade to Enterprise tool to create a licensed allowance and retain its demo hours."
+        : "Use Usage Controls to grant demo hours to a licensed workspace.",
+    }, 409);
+  }
 
   try {
     const admin = getServiceSupabase();
-    const { error: subscriptionError } = await admin
+    const { data: updatedSubscription, error: subscriptionError } = await admin
       .from("portal_subscriptions")
       .update({
         plan_name: planName,
@@ -112,10 +123,16 @@ export async function POST(req: NextRequest) {
         renewal_date: renewalDate || null,
         stripe_subscription_id: normalizeNullableText(body.stripeSubscriptionId),
       })
-      .eq("id", subscription.id);
+      .eq("id", subscription.id)
+      .eq("plan_name", subscription.planName)
+      .select("id")
+      .maybeSingle();
 
     if (subscriptionError) {
       return asJson({ error: subscriptionError.message }, 500);
+    }
+    if (!updatedSubscription) {
+      return asJson({ error: "The plan changed during recovery. Refresh to review the current subscription." }, 409);
     }
 
     const { error: companyError } = await admin

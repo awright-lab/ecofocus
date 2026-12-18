@@ -4,8 +4,8 @@ import { useEffect, useRef, useState } from "react";
 
 // A separate iframe exchanges an opaque, one-use ticket using the same cookie
 // partition as the viewer. The report iframe and its unsaved state stay intact.
-export function DisplayrSessionRenewal({ origin, dashboardSlug, ready }: {
-  origin: string; dashboardSlug: string; ready: boolean;
+export function DisplayrSessionRenewal({ origin, dashboardSlug, dashboardSessionId, ready }: {
+  origin: string; dashboardSlug: string; dashboardSessionId?: string; ready: boolean;
 }) {
   const frame = useRef<HTMLIFrameElement>(null);
   const [url, setUrl] = useState<string>();
@@ -32,7 +32,7 @@ export function DisplayrSessionRenewal({ origin, dashboardSlug, ready }: {
       try {
         const response = await fetch('/api/portal/displayr/renew', {
           method: 'POST', credentials: 'same-origin', cache: 'no-store', redirect: 'error',
-          headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ dashboardSlug }),
+          headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ dashboardSlug, dashboardSessionId }),
           signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15_000)]),
         });
         if (!response.ok) throw new Error('Renewal unavailable');
@@ -67,7 +67,7 @@ export function DisplayrSessionRenewal({ origin, dashboardSlug, ready }: {
       document.removeEventListener('visibilitychange', resumed);
       window.removeEventListener('online', resumed);
     };
-  }, [origin, dashboardSlug, ready]);
+  }, [origin, dashboardSlug, dashboardSessionId, ready]);
   return <>
     {ready && failed ? (
       <p role="status" className="mb-3 rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">

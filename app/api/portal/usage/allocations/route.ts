@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getPortalAccessContext } from "@/lib/portal/auth";
 import { getPortalTeamMembersByCompany } from "@/lib/portal/data";
+import { canManageTeamHours } from "@/lib/portal/team-hour-activity";
+import { isUsagePool, requiresDemoAllocation } from "@/lib/portal/usage-pool";
 import { getServiceSupabase } from "@/lib/supabase/server";
 
 const NOINDEX_HEADERS = {
@@ -10,6 +12,7 @@ const NOINDEX_HEADERS = {
 type AllocationBody = {
   userId?: string;
   allocatedHours?: number;
+  usagePool?: unknown;
 };
 
 function asJson(body: Record<string, unknown>, status = 200) {
@@ -35,19 +38,35 @@ export async function POST(req: NextRequest) {
   let body: AllocationBody;
   try {
     body = (await req.json()) as AllocationBody;
+    if (!body || typeof body !== "object" || Array.isArray(body)) {
+      return asJson({ error: "Invalid body" }, 400);
+    }
   } catch {
     return asJson({ error: "Invalid body" }, 400);
   }
 
   const userId = String(body.userId || "").trim();
   const allocatedHours = Number(body.allocatedHours);
+  const usagePool = body.usagePool === undefined ? "licensed" : body.usagePool;
+  if (!isUsagePool(usagePool)) {
+    return asJson({ error: "Choose Licensed or Demo hours." }, 400);
+  }
   if (!userId || !Number.isFinite(allocatedHours) || allocatedHours < 0) {
     return asJson({ error: "userId and a non-negative allocatedHours value are required." }, 400);
+  }
+  if (usagePool === "demo" && (!Number.isInteger(body.allocatedHours) || allocatedHours > 2_147_483_647)) {
+    return asJson({ error: "Enter a whole number of Demo hours." }, 400);
+  }
+  if (usagePool === "demo" && !await canManageTeamHours(access.user, access.company.id)) {
+    return asJson({ error: "Only workspace admins can assign Demo hours." }, 403);
+  }
+  if (usagePool === "licensed" && access.subscription.planName === "Demo Suite") {
+    return asJson({ error: "Demo Suite workspaces assign hours from the Demo allowance." }, 400);
   }
 
   const teamMembers = await getPortalTeamMembersByCompany(access.company.id);
   const targetMember = teamMembers.find((member) => member.id === userId);
-  if (!targetMember && access.effectiveRole !== "support_admin") {
+  if (!targetMember && (usagePool === "demo" || access.effectiveRole !== "support_admin")) {
     return asJson({ error: "Team member not found for this workspace." }, 404);
   }
 
@@ -58,6 +77,25 @@ export async function POST(req: NextRequest) {
 
   try {
     const admin = getServiceSupabase();
+    if (usagePool === "demo") {
+      if (!targetMember || !requiresDemoAllocation(targetMember.role)) {
+        return asJson({ error: "This teammate does not use an individual Demo allocation." }, 400);
+      }
+      const { data, error } = await admin.rpc("portal_set_demo_usage_allocation", {
+        p_company_id: access.company.id,
+        p_user_id: userId,
+        p_allocated_hours: allocatedHours,
+      });
+      if (error) {
+        console.warn("[portal/usage/allocations] Demo allocation failed.", { error: error.message });
+        return asJson({ error: "Demo hours couldn’t be saved. Try again." }, 503);
+      }
+      if (data !== true) {
+        return asJson({ error: "This assignment exceeds the company’s Demo allowance. Check the hours left to assign." }, 409);
+      }
+      return asJson({ ok: true });
+    }
+
     const { error } = await admin.from("portal_usage_allocations").upsert({
       company_id: companyId,
       user_id: userId,

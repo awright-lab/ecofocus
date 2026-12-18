@@ -5,6 +5,8 @@ import { AdminUsageAllowanceForm } from "@/components/portal/AdminUsageAllowance
 import { RoleGuard } from "@/components/portal/RoleGuard";
 import { SectionHeader } from "@/components/portal/SectionHeader";
 import {
+  formatPortalUsageDuration,
+  getPortalBilledUsageMinutes,
   getPortalCompanies,
   getPortalSubscriptionByCompany,
   getPortalUsageAllowanceByCompany,
@@ -29,25 +31,46 @@ export default async function AdminUsagePage({
     <RoleGuard role="support_admin" redirectTarget="/portal/admin/usage">
       {async (access) => {
         const companies = (await getPortalCompanies()).filter((company) => company.id !== access.company.id);
-        const selectedCompanyId = selectedCompanyParam || companies[0]?.id || "";
-        const selectedCompany = companies.find((company) => company.id === selectedCompanyId) || null;
-        const usageAllowance = selectedCompanyId
-          ? await getPortalUsageAllowanceByCompany(selectedCompanyId)
-          : null;
-        const subscription = selectedCompanyId
-          ? await getPortalSubscriptionByCompany(selectedCompanyId)
-          : null;
+        const selectedCompany =
+          companies.find((company) => company.id === (selectedCompanyParam || companies[0]?.id)) || null;
+        const selectedCompanyId = selectedCompany?.id || "";
+        const [licensedAllowance, demoAllowance, subscription] = selectedCompanyId
+          ? await Promise.all([
+              getPortalUsageAllowanceByCompany(selectedCompanyId),
+              getPortalUsageAllowanceByCompany(selectedCompanyId, "demo"),
+              getPortalSubscriptionByCompany(selectedCompanyId),
+            ])
+          : [null, null, null];
         const isDemoSuite = subscription?.planName === "Demo Suite";
-        const annualHoursLimit = usageAllowance?.annualHoursLimit ?? 0;
-        const hoursUsed = usageAllowance?.hoursUsed ?? 0;
-        const hoursRemaining = Math.max(annualHoursLimit - hoursUsed, 0);
-        const allowanceUsagePercent = annualHoursLimit ? Math.min(Math.round((hoursUsed / annualHoursLimit) * 100), 999) : 0;
+        const [licensedUsage, demoUsage] = await Promise.all([
+          selectedCompanyId && !isDemoSuite && licensedAllowance
+            ? getPortalBilledUsageMinutes(selectedCompanyId, licensedAllowance)
+            : null,
+          selectedCompanyId && demoAllowance
+            ? getPortalBilledUsageMinutes(selectedCompanyId, demoAllowance, "demo")
+            : null,
+        ]);
+        const allowances = [
+          {
+            pool: "licensed",
+            title: "Licensed hours",
+            description: "Allowance for the workspace’s licensed dashboards.",
+            allowance: licensedAllowance,
+            usage: licensedUsage,
+          },
+          {
+            pool: "demo",
+            title: "Demo hours",
+            description: "Allowance for dashboards tagged Demo. Client admins can allocate these hours on the Team page.",
+            allowance: demoAllowance,
+            usage: demoUsage,
+          },
+        ] as const;
+        const visibleAllowances = isDemoSuite ? allowances.filter(({ pool }) => pool === "demo") : allowances;
         const seatsPurchased = subscription?.seatsPurchased ?? 0;
         const seatsUsed = subscription?.seatsUsed ?? 0;
         const seatsRemaining = Math.max(seatsPurchased - seatsUsed, 0);
         const seatUsagePercent = seatsPurchased ? Math.min(Math.round((seatsUsed / seatsPurchased) * 100), 999) : 0;
-        const allowanceHealthLabel =
-          allowanceUsagePercent >= 100 ? "Allowance exhausted" : allowanceUsagePercent >= 85 ? "Approaching limit" : "Healthy";
         const seatHealthLabel =
           seatUsagePercent >= 100 ? "Seat limit reached" : seatUsagePercent >= 85 ? "Nearly full" : "Capacity available";
 
@@ -83,16 +106,13 @@ export default async function AdminUsagePage({
                 <p className="text-[11px] font-semibold uppercase tracking-[0.22em] text-slate-500">Selected workspace</p>
                 <p className="mt-2 text-lg font-semibold text-slate-950">{selectedCompany?.name || "No workspace selected"}</p>
               </div>
-              <div className="rounded-md border border-emerald-200 bg-emerald-50 p-5">
-                <p className="text-[11px] font-semibold uppercase tracking-[0.22em] text-emerald-700">Annual hours</p>
-                <p className="mt-2 text-3xl font-semibold text-emerald-950">{annualHoursLimit}</p>
-                <p className="mt-2 text-sm text-emerald-900/80">Configured allowance</p>
-              </div>
-              <div className="rounded-md border border-sky-200 bg-sky-50 p-5">
-                <p className="text-[11px] font-semibold uppercase tracking-[0.22em] text-sky-700">Tracked hours</p>
-                <p className="mt-2 text-3xl font-semibold text-sky-950">{hoursUsed}</p>
-                <p className="mt-2 text-sm text-sky-900/80">Current usage record</p>
-              </div>
+              {visibleAllowances.map(({ pool, title, allowance }) => (
+                <div key={pool} className="rounded-md border border-emerald-200 bg-emerald-50 p-5">
+                  <p className="text-[11px] font-semibold uppercase tracking-[0.22em] text-emerald-700">{title}</p>
+                  <p className="mt-2 text-3xl font-semibold text-emerald-950">{allowance?.annualHoursLimit ?? "—"}</p>
+                  <p className="mt-2 text-sm text-emerald-900/80">{allowance ? "Configured allowance" : "No allowance set"}</p>
+                </div>
+              ))}
               <div className="rounded-md border border-amber-200 bg-amber-50 p-5">
                 <p className="text-[11px] font-semibold uppercase tracking-[0.22em] text-amber-700">Seat availability</p>
                 <p className="mt-2 text-3xl font-semibold text-amber-950">{seatsRemaining}</p>
@@ -100,46 +120,72 @@ export default async function AdminUsagePage({
               </div>
             </section>
 
-            <section className="grid gap-6 xl:grid-cols-2">
-              <div className="rounded-md border border-slate-200 bg-white p-6">
-                <div className="flex flex-wrap items-start justify-between gap-4">
-                  <div>
-                    <h3 className="text-lg font-semibold text-slate-950">Allowance utilization</h3>
-                    <p className="mt-2 text-sm leading-6 text-slate-600">
-                      Track how close this workspace is to its annual usage ceiling before you adjust limits.
-                    </p>
-                  </div>
-                  <p className="rounded bg-slate-100 px-4 py-2 text-sm font-medium text-slate-700">
-                    {allowanceHealthLabel}
-                  </p>
-                </div>
-                <div className="mt-5 rounded-md bg-slate-50 p-5">
-                  <div className="flex items-end justify-between gap-4">
-                    <div>
-                      <p className="text-3xl font-semibold text-slate-950">{allowanceUsagePercent}%</p>
-                      <p className="mt-2 text-sm text-slate-600">
-                        {hoursUsed} of {annualHoursLimit} hours used
-                      </p>
+            {selectedCompany ? (
+              <section className="grid gap-6 xl:grid-cols-2">
+                {visibleAllowances.map(({ pool, title, description, allowance, usage }) => {
+                  const cap = allowance?.annualHoursLimit ?? 0;
+                  const usedMinutes = allowance && usage
+                    ? allowance.hoursUsed * 60 + usage.totalMinutes
+                    : null;
+                  const remainingMinutes = usedMinutes === null ? null : Math.max(cap * 60 - usedMinutes, 0);
+                  const utilization = usedMinutes === null || cap === 0
+                    ? null
+                    : Math.min(100, Math.round((usedMinutes / (cap * 60)) * 100));
+                  return (
+                    <div key={pool} className="rounded-md border border-slate-200 bg-white p-6">
+                      <h3 className="text-lg font-semibold text-slate-950">{title} allowance</h3>
+                      <p className="mt-2 text-sm leading-6 text-slate-600">{description}</p>
+                      {allowance ? (
+                        <div className="mt-5 rounded-md bg-slate-50 p-4">
+                          <dl className="grid grid-cols-2 gap-4 text-sm">
+                            <div>
+                              <dt className="text-slate-600">Hours used</dt>
+                              <dd className="mt-1 font-semibold text-slate-950">
+                                {usedMinutes === null ? "Unavailable" : formatPortalUsageDuration(usedMinutes)}
+                              </dd>
+                            </div>
+                            <div>
+                              <dt className="text-slate-600">Hours remaining</dt>
+                              <dd className="mt-1 font-semibold text-slate-950">
+                                {remainingMinutes === null ? "Unavailable" : formatPortalUsageDuration(remainingMinutes)}
+                              </dd>
+                            </div>
+                          </dl>
+                          {utilization !== null ? (
+                            <progress
+                              aria-label={`${title} used`}
+                              value={utilization}
+                              max={100}
+                              className={`mt-3 h-2 w-full rounded-full ${utilization >= 100
+                                ? "accent-rose-600"
+                                : utilization >= 85 ? "accent-amber-600" : "accent-emerald-600"}`}
+                            />
+                          ) : null}
+                        </div>
+                      ) : null}
+                      {allowance?.periodStart && allowance.periodEnd ? (
+                        <p className="mt-4 text-sm text-slate-600">
+                          Current period {formatDate(allowance.periodStart)} to {formatDate(allowance.periodEnd)}
+                        </p>
+                      ) : null}
+                      <div className="mt-5">
+                        <AdminUsageAllowanceForm
+                          key={`${selectedCompany.id}:${pool}`}
+                          companyId={selectedCompany.id}
+                          usagePool={pool}
+                          annualHoursLimit={cap}
+                          hoursUsed={allowance?.hoursUsed ?? 0}
+                          periodStart={allowance?.periodStart}
+                          periodEnd={allowance?.periodEnd}
+                        />
+                      </div>
                     </div>
-                    <div className="text-right text-sm text-slate-600">
-                      <p>{hoursRemaining} hours remaining</p>
-                    </div>
-                  </div>
-                  <div className="mt-4 h-3 overflow-hidden rounded-full bg-white">
-                    <div
-                      className={`h-full rounded-full ${
-                        allowanceUsagePercent >= 100
-                          ? "bg-rose-500"
-                          : allowanceUsagePercent >= 85
-                            ? "bg-amber-500"
-                            : "bg-emerald-500"
-                      }`}
-                      style={{ width: `${Math.min(allowanceUsagePercent, 100)}%` }}
-                    />
-                  </div>
-                </div>
-              </div>
+                  );
+                })}
+              </section>
+            ) : null}
 
+            <section className="grid gap-6 xl:grid-cols-2">
               <div className="rounded-md border border-slate-200 bg-white p-6">
                 <div className="flex flex-wrap items-start justify-between gap-4">
                   <div>
@@ -178,42 +224,6 @@ export default async function AdminUsagePage({
                   </div>
                 </div>
               </div>
-            </section>
-
-            <section className="grid gap-6 xl:grid-cols-2">
-              <div className="rounded-md border border-slate-200 bg-white p-6">
-                <h3 className="text-lg font-semibold text-slate-950">Usage allowance controls</h3>
-                <p className="mt-3 text-sm leading-6 text-slate-600">
-                  Adjust the current allowance window, annual hours limit, and tracked usage total when support review or contract updates require it.
-                </p>
-
-                {selectedCompany && usageAllowance ? (
-                  <div className="mt-6 rounded-md bg-slate-50 p-5">
-                    <p className="text-sm font-semibold text-slate-900">{selectedCompany.name}</p>
-                    <p className="mt-1 text-sm text-slate-600">
-                      {usageAllowance.periodStart && usageAllowance.periodEnd
-                        ? `Current period: ${formatDate(usageAllowance.periodStart)} to ${formatDate(usageAllowance.periodEnd)}`
-                        : isDemoSuite
-                          ? "No allowance window for Demo Suite."
-                          : "No allowance window configured."}
-                    </p>
-                    <div className="mt-4">
-                      <AdminUsageAllowanceForm
-                        companyId={selectedCompany.id}
-                        annualHoursLimit={usageAllowance.annualHoursLimit}
-                        hoursUsed={usageAllowance.hoursUsed}
-                        periodStart={usageAllowance.periodStart}
-                        periodEnd={usageAllowance.periodEnd}
-                      />
-                    </div>
-                  </div>
-                ) : (
-                  <div className="mt-6 rounded-md bg-slate-50 p-5 text-sm text-slate-600">
-                    Select a client company to review or seed an allowance record before making updates.
-                  </div>
-                )}
-              </div>
-
               <div className="rounded-md border border-slate-200 bg-white p-6">
                 <h3 className="text-lg font-semibold text-slate-950">Seat capacity</h3>
                 <p className="mt-3 text-sm leading-6 text-slate-600">

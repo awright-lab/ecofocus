@@ -16,6 +16,7 @@ import {
 } from "@/lib/portal/data";
 import { buildPortalMetadata } from "@/lib/portal/metadata";
 import { formatDate, formatDateTime } from "@/lib/utils";
+import { getDashboardUsagePool } from "@/lib/portal/usage-pool";
 
 export const metadata = buildPortalMetadata(
   "Portal Home",
@@ -24,13 +25,14 @@ export const metadata = buildPortalMetadata(
 
 export default async function PortalHomePage() {
   const access = await requirePortalAccess("/portal/home");
-  const [baseDashboards, rawConfigs, tickets, usage, unreadTicketIds] = await Promise.all([
+  const demoSuite = access.subscription.planName === "Demo Suite";
+  const [baseDashboards, rawConfigs, tickets, licensedUsage, unreadTicketIds] = await Promise.all([
     getPortalDashboardsForUser(access.effectiveUser, access.company.id),
     access.effectiveUser.role === "support_admin" && access.company.subscriberType === "internal"
       ? getPortalActiveDashboardConfigs()
       : getPortalDashboardConfigsByCompany(access.company.id),
     getPortalTicketsForUser(access.effectiveUser, { readOnly: access.isPreviewMode }),
-    getPortalUsageStatus(access.effectiveUser),
+    getPortalUsageStatus(access.effectiveUser, "licensed", { demoSuite }),
     getPortalUnreadTicketIds(access.effectiveUser, access.company.id),
   ]);
   const activeWorkspaceConfigs =
@@ -47,7 +49,12 @@ export default async function PortalHomePage() {
   const dashboards = allDashboards.filter((dashboard) => Boolean(dashboard.embedUrl)).slice(0, 3);
   const limitedTickets = tickets.slice(0, 3);
   const articles = getPortalArticles().slice(0, 3);
-  const availableDashboardCount = allDashboards.filter((dashboard) => Boolean(dashboard.embedUrl)).length;
+  const demoUsage = demoSuite || baseDashboards.some((dashboard) => getDashboardUsagePool(dashboard.accessTag) === "demo")
+    ? await getPortalUsageStatus(access.effectiveUser, "demo") : null;
+  const usage = demoSuite && demoUsage ? demoUsage : licensedUsage;
+  const isUsageLocked = (accessTag: string) => getDashboardUsagePool(accessTag) === "demo"
+    ? Boolean(demoUsage?.isLocked) : licensedUsage.isLocked;
+  const availableDashboardCount = allDashboards.filter((dashboard) => dashboard.embedUrl && !isUsageLocked(dashboard.accessTag)).length;
   const unavailableDashboardCount = allDashboards.length - availableDashboardCount;
   const openTickets = tickets.filter((ticket) => ticket.status !== "completed" && ticket.status !== "archived");
   const openTicketCount = openTickets.length;
@@ -168,7 +175,7 @@ export default async function PortalHomePage() {
     },
     { label: "Open requests", value: openTicketCount, detail: openTicketSummary },
     {
-      label: "Hours remaining",
+      label: demoSuite ? "Demo hours remaining" : "Licensed hours remaining",
       value: usageLimitValue ? usage.hoursRemainingDisplay || "0 hours" : isClientUser ? "Not assigned" : "Included",
       detail: usageLimitValue ? "This period" : isClientUser ? "Ask your admin" : "Plan access",
       warning: isUsageNearLimit,
@@ -217,7 +224,7 @@ export default async function PortalHomePage() {
             {dashboards.length ? (
               <div className="grid gap-4 p-5 sm:px-6 xl:grid-cols-2">
                 {dashboards.map((dashboard) => (
-                  <DashboardCard key={dashboard.id} dashboard={dashboard} />
+                  <DashboardCard key={dashboard.id} dashboard={dashboard} usageLocked={isUsageLocked(dashboard.accessTag)} />
                 ))}
               </div>
             ) : (

@@ -33,7 +33,7 @@ function readCursor(cursor?: string): [endedAt: string, id: string] | null {
   }
 }
 
-export async function canViewTeamHourActivity(user: PortalUser, workspaceCompanyId: string) {
+export async function canManageTeamHours(user: PortalUser, workspaceCompanyId: string) {
   if (!workspaceCompanyId || !isPortalWorkspaceManager(user.role) ||
     user.status === "inactive" || user.status === "invited") return false;
 

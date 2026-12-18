@@ -20,7 +20,8 @@ import {
   isPortalWorkspaceManager,
 } from "@/lib/portal/data";
 import { buildPortalMetadata } from "@/lib/portal/metadata";
-import { canViewTeamHourActivity, getTeamMemberHourActivity } from "@/lib/portal/team-hour-activity";
+import { canManageTeamHours, getTeamMemberHourActivity } from "@/lib/portal/team-hour-activity";
+import { requiresDemoAllocation, type UsagePool } from "@/lib/portal/usage-pool";
 import { formatDate, formatDateTime } from "@/lib/utils";
 
 export const metadata = buildPortalMetadata(
@@ -38,40 +39,57 @@ export default async function TeamPage({
   const access = await requirePortalRole("client_admin", "/portal/team");
   const canManageTeam = isPortalWorkspaceManager(access.effectiveRole);
   const teamMembersQuery = getPortalTeamMembers(access.effectiveUser, access.company.id);
-  const [params, teamMembers, usageAllowance, usageAllocations, inviteHistory, canViewActivity] = await Promise.all([
+  const canViewActivityQuery = canManageTeam ? canManageTeamHours(access.user, access.company.id) : Promise.resolve(false);
+  const pools: UsagePool[] = access.subscription.planName === "Demo Suite" ? ["demo"] : ["licensed", "demo"];
+  const usageQuery = Promise.all(pools.map(async (pool) => {
+    const [allowance, allocations, showUsage] = await Promise.all([
+      getPortalUsageAllowanceByCompany(access.company.id, pool),
+      getPortalUsageAllocationsByCompany(access.company.id, pool),
+      canViewActivityQuery,
+    ]);
+    const billedUsage = showUsage ? await getPortalBilledUsageMinutes(access.company.id, allowance, pool) : null;
+    const annualHoursLimit = allowance?.annualHoursLimit ?? 0;
+    const allocatedHoursTotal = allocations.reduce((total, allocation) => total + allocation.allocatedHours, 0);
+    const companyUsedMinutes = billedUsage ? (allowance?.hoursUsed ?? 0) * 60 + billedUsage.totalMinutes : null;
+    const companyRemainingMinutes = companyUsedMinutes === null ? null : Math.max(annualHoursLimit * 60 - companyUsedMinutes, 0);
+    const companyRemaining = annualHoursLimit > 0
+      ? companyRemainingMinutes === null ? "Unavailable" : formatPortalUsageDuration(companyRemainingMinutes)
+      : pool === "demo" ? formatPortalUsageDuration(0) : "No hour limit set";
+
+    return {
+      pool,
+      label: pool === "demo" ? "Demo hours" : "Licensed hours",
+      allowance,
+      annualHoursLimit,
+      allocatedHoursTotal,
+      unallocatedHours: Math.max(annualHoursLimit - allocatedHoursTotal, 0),
+      allocationsByUser: new Map(allocations.map((allocation) => [allocation.userId, allocation])),
+      companyUsedMinutes,
+      companyRemainingMinutes,
+      companyRemaining,
+      billedUsage,
+    };
+  }));
+  const [params, teamMembers, usage, inviteHistory, canViewActivity] = await Promise.all([
     searchParams,
     teamMembersQuery,
-    getPortalUsageAllowanceByCompany(access.company.id),
-    getPortalUsageAllocationsByCompany(access.company.id),
+    usageQuery,
     canManageTeam
       ? getPortalTeamInvitesByCompany(access.company.id, teamMembersQuery.then((members) => members.filter((member) => member.status === "invited")))
       : Promise.resolve([]),
-    canManageTeam ? canViewTeamHourActivity(access.user, access.company.id) : Promise.resolve(false),
+    canViewActivityQuery,
   ]);
   const activityMember = canViewActivity ? teamMembers.find((member) => member.id === params?.hoursFor) : undefined;
   const activityCursor = typeof params?.hoursBefore === "string" ? params.hoursBefore : undefined;
-  const usageAllocationsByUserId = new Map(usageAllocations.map((allocation) => [allocation.userId, allocation]));
   const inviteActorIds = Array.from(new Set(inviteHistory.map((invite) => invite.invitedByUserId)));
-  const [inviteActors, hourActivity, billedUsage] = await Promise.all([
+  const [inviteActors, hourActivity] = await Promise.all([
     getPortalUsersByIds(inviteActorIds),
     activityMember ? getTeamMemberHourActivity(access.company.id, activityMember.id, activityCursor) : null,
-    canViewActivity ? getPortalBilledUsageMinutes(access.company.id, usageAllowance) : null,
   ]);
   const inviteActorsById = new Map(inviteActors.map((user) => [user.id, user]));
   const seatsAvailable = Math.max(0, access.subscription.seatsPurchased - access.subscription.seatsUsed);
   const invitedCount = teamMembers.filter((member) => member.status === "invited").length;
   const activeCount = teamMembers.filter((member) => member.status === "active").length;
-  const allocatedHoursTotal = usageAllocations.reduce((total, allocation) => total + allocation.allocatedHours, 0);
-  const annualHoursLimit = usageAllowance?.annualHoursLimit ?? 0;
-  const unallocatedHours = Math.max(annualHoursLimit - allocatedHoursTotal, 0);
-  const companyUsedMinutes = billedUsage
-    ? (usageAllowance?.hoursUsed ?? 0) * 60 + billedUsage.totalMinutes
-    : null;
-  const companyRemaining = annualHoursLimit > 0
-    ? companyUsedMinutes === null
-      ? "Unavailable"
-      : formatPortalUsageDuration(Math.max(annualHoursLimit * 60 - companyUsedMinutes, 0))
-    : "No hour limit set";
 
   function invitationHref(inviteId?: string) {
     const query = new URLSearchParams({ invites: inviteId ? "activity" : "new" });
@@ -82,18 +100,22 @@ export default async function TeamPage({
     return `/portal/team?${query.toString()}#${target}`;
   }
 
-  function memberBalance(memberId: string) {
-    const allocatedHours = usageAllocationsByUserId.get(memberId)?.allocatedHours;
+  function memberBalance(summary: Awaited<typeof usageQuery>[number], memberId: string) {
+    const { billedUsage, allocationsByUser } = summary;
+    const allocatedHours = allocationsByUser.get(memberId)?.allocatedHours;
     const allocatedMinutes = allocatedHours ? allocatedHours * 60 : null;
     const usedMinutes = billedUsage
       ? Object.hasOwn(billedUsage.minutesByUser, memberId) ? billedUsage.minutesByUser[memberId] : 0
       : null;
+    const remainingMinutes = allocatedMinutes === null || usedMinutes === null
+      ? null
+      : Math.max(allocatedMinutes - usedMinutes, 0);
     return {
       allocatedMinutes,
       usedMinutes,
-      remainingMinutes: allocatedMinutes === null || usedMinutes === null
-        ? null
-        : Math.max(allocatedMinutes - usedMinutes, 0),
+      remainingMinutes: summary.pool === "demo" && remainingMinutes !== null && summary.companyRemainingMinutes !== null
+        ? Math.min(remainingMinutes, summary.companyRemainingMinutes)
+        : remainingMinutes,
     };
   }
 
@@ -152,8 +174,12 @@ export default async function TeamPage({
             <span className="text-right">Actions</span>
           </div>
           {teamMembers.map((member) => {
-            const balance = memberBalance(member.id);
-            const canReceiveAllocation = member.role === "client_user" || member.role === "agency_user";
+            const balances = usage.map((summary) => ({
+              summary,
+              balance: memberBalance(summary, member.id),
+              canReceiveAllocation: summary.pool === "demo" ? requiresDemoAllocation(member.role) :
+                member.role === "client_user" || member.role === "agency_user",
+            }));
             const pendingInvite = member.status === "invited" ? findPortalTeamInviteForMember(inviteHistory, member) : undefined;
             const deliveryNeedsAttention = pendingInvite && pendingInvite.deliveryStatus !== "sent";
             const statusLabel = member.status === "invited"
@@ -203,48 +229,58 @@ export default async function TeamPage({
                     <p className="mb-1 text-[11px] font-semibold uppercase tracking-[0.16em] text-slate-500 xl:hidden">
                       Hours
                     </p>
-                    {canReceiveAllocation ? (
-                      <dl className="grid max-w-xs grid-cols-3 gap-2 tabular-nums">
-                        <div>
-                          <dt className="text-xs text-slate-600">Assigned</dt>
-                          <dd className="text-sm font-semibold text-slate-900">
-                            {balance.allocatedMinutes === null ? "Not set" : formatPortalUsageDuration(balance.allocatedMinutes)}
-                          </dd>
+                    <div className="space-y-3">
+                      {balances.map(({ summary, balance, canReceiveAllocation }) => (
+                        <div key={summary.pool} className="border-b border-slate-100 pb-3 last:border-b-0 last:pb-0">
+                          <p className="mb-1 text-sm font-semibold text-slate-950">{summary.label}</p>
+                          {canReceiveAllocation ? (
+                            <dl className="grid max-w-xs grid-cols-3 gap-2 tabular-nums">
+                              <div>
+                                <dt className="text-xs text-slate-600">Assigned</dt>
+                                <dd className="text-sm font-semibold text-slate-900">
+                                  {balance.allocatedMinutes === null ? "Not set" : formatPortalUsageDuration(balance.allocatedMinutes)}
+                                </dd>
+                              </div>
+                              {canViewActivity ? (
+                                <>
+                                  <div>
+                                    <dt className="text-xs text-slate-600">Used</dt>
+                                    <dd className="text-sm font-semibold text-slate-900">
+                                      {balance.usedMinutes === null ? "Unavailable" : formatPortalUsageDuration(balance.usedMinutes)}
+                                    </dd>
+                                  </div>
+                                  <div>
+                                    <dt className="text-xs text-slate-600">Remaining</dt>
+                                    <dd className="text-sm font-semibold text-emerald-900">
+                                      {balance.allocatedMinutes === null ? "Not set" : balance.remainingMinutes === null ? "Unavailable" : formatPortalUsageDuration(balance.remainingMinutes)}
+                                    </dd>
+                                  </div>
+                                </>
+                              ) : null}
+                            </dl>
+                          ) : canViewActivity && isPortalWorkspaceManager(member.role) ? (
+                            <p className="text-sm font-semibold tabular-nums text-slate-900">
+                              {balance.usedMinutes === null ? "Usage unavailable" : `${formatPortalUsageDuration(balance.usedMinutes)} used`}
+                            </p>
+                          ) : (
+                            <p className="text-sm text-slate-400">Admin account</p>
+                          )}
+                          {canReceiveAllocation && (summary.pool === "licensed" || summary.annualHoursLimit > 0 || balance.allocatedMinutes !== null) ? (
+                            <div className="mt-2">
+                              <TeamMemberUsageAllocation
+                                userId={member.id}
+                                memberName={member.name}
+                                allocatedHours={summary.allocationsByUser.get(member.id)?.allocatedHours ?? null}
+                                usagePool={summary.pool}
+                                canManage={summary.pool === "demo" && !access.isPreviewMode ? canViewActivity : canManageTeam}
+                                readOnly={access.isPreviewMode}
+                              />
+                            </div>
+                          ) : null}
                         </div>
-                        {canViewActivity ? (
-                          <>
-                            <div>
-                              <dt className="text-xs text-slate-600">Used</dt>
-                              <dd className="text-sm font-semibold text-slate-900">
-                                {balance.usedMinutes === null ? "Unavailable" : formatPortalUsageDuration(balance.usedMinutes)}
-                              </dd>
-                            </div>
-                            <div>
-                              <dt className="text-xs text-slate-600">Remaining</dt>
-                              <dd className="text-sm font-semibold text-emerald-900">
-                                {balance.allocatedMinutes === null ? "Not set" : balance.remainingMinutes === null ? "Unavailable" : formatPortalUsageDuration(balance.remainingMinutes)}
-                              </dd>
-                            </div>
-                          </>
-                        ) : null}
-                      </dl>
-                    ) : canViewActivity && isPortalWorkspaceManager(member.role) ? (
-                      <p className="text-sm font-semibold tabular-nums text-slate-900">
-                        {balance.usedMinutes === null ? "Usage unavailable" : `${formatPortalUsageDuration(balance.usedMinutes)} used`}
-                      </p>
-                    ) : (
-                      <p className="text-sm text-slate-400">Admin account</p>
-                    )}
+                      ))}
+                    </div>
                     <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-2">
-                      {canReceiveAllocation ? (
-                        <TeamMemberUsageAllocation
-                          userId={member.id}
-                          memberName={member.name}
-                          allocatedHours={usageAllocationsByUserId.get(member.id)?.allocatedHours ?? null}
-                          canManage={canManageTeam}
-                          readOnly={access.isPreviewMode}
-                        />
-                      ) : null}
                       {canViewActivity ? (
                         <Link
                           href={teamHourActivityHref(member.id)}
@@ -276,8 +312,11 @@ export default async function TeamPage({
                     memberId={member.id}
                     memberName={member.name}
                     activity={hourActivity}
-                    balance={balance}
-                    companyRemaining={companyRemaining}
+                    balances={balances.map(({ summary, balance }) => ({
+                      label: summary.label,
+                      balance,
+                      companyRemaining: summary.companyRemaining,
+                    }))}
                   />
                 ) : null}
               </Fragment>
@@ -287,43 +326,54 @@ export default async function TeamPage({
       </section>
 
       <section className="rounded-md border border-slate-200 bg-white p-6">
-        <div className="flex flex-col gap-2 lg:flex-row lg:items-start lg:justify-between">
-          <div>
-            <h3 className="text-lg font-semibold text-slate-950">Dashboard hours</h3>
-            <p className="mt-2 text-sm leading-6 text-slate-600">
-              {usageAllowance?.periodStart && usageAllowance.periodEnd
-                ? `Allowance period ${formatDate(usageAllowance.periodStart)} – ${formatDate(usageAllowance.periodEnd)}`
-                : "Dashboard usage and teammate allocations for this company."}
-            </p>
-          </div>
-          <dl className="flex items-baseline gap-2 self-start rounded bg-slate-50 px-4 py-2 text-sm ring-1 ring-slate-200">
-            <dt className="text-slate-600">Plan hours</dt>
-            <dd className="font-semibold tabular-nums text-slate-900">{annualHoursLimit || "Included"}</dd>
-          </dl>
-        </div>
-        <div className="mt-5 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-          <div className="rounded-md bg-slate-50 p-4">
-            <p className="text-xs font-semibold uppercase tracking-[0.22em] text-slate-500">Hours left to assign</p>
-            <p className="mt-2 text-3xl font-semibold tabular-nums text-slate-900">{annualHoursLimit ? unallocatedHours : "No hour limit set"}</p>
-          </div>
-          <div className="rounded-md bg-sky-50 p-4">
-            <p className="text-xs font-semibold uppercase tracking-[0.22em] text-sky-700">Allocated</p>
-            <p className="mt-2 text-3xl font-semibold text-sky-950">{allocatedHoursTotal}</p>
-          </div>
-          {canViewActivity ? (
-            <>
-              <div className="rounded-md bg-slate-50 p-4">
-                <p className="text-xs font-semibold uppercase tracking-[0.22em] text-slate-500">Company hours used</p>
-                <p className="mt-2 text-3xl font-semibold text-slate-900">
-                  {companyUsedMinutes === null ? "Unavailable" : formatPortalUsageDuration(companyUsedMinutes)}
-                </p>
+        <h3 className="text-lg font-semibold text-slate-950">Dashboard hours</h3>
+        <div className="mt-4 space-y-4">
+          {usage.map((summary) => (
+            <div key={summary.pool} className="rounded-md border border-slate-200 p-4">
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div>
+                  <h4 className="font-semibold text-slate-950">{summary.label}</h4>
+                  {summary.allowance?.periodStart && summary.allowance.periodEnd ? (
+                    <p className="mt-1 text-xs text-slate-600">
+                      {formatDate(summary.allowance.periodStart)} – {formatDate(summary.allowance.periodEnd)}
+                    </p>
+                  ) : null}
+                </div>
+                <dl className="flex items-baseline gap-2 rounded bg-slate-50 px-3 py-2 text-sm ring-1 ring-slate-200">
+                  <dt className="text-slate-600">{summary.pool === "demo" ? "Company allowance" : "Plan hours"}</dt>
+                  <dd className="font-semibold tabular-nums text-slate-900">
+                    {summary.annualHoursLimit || (summary.pool === "demo" ? "0" : "Included")}
+                  </dd>
+                </dl>
               </div>
-              <div className="rounded-md bg-emerald-50 p-4">
-                <p className="text-xs font-semibold uppercase tracking-[0.22em] text-emerald-700">Company hours remaining</p>
-                <p className="mt-2 text-3xl font-semibold text-emerald-950">{companyRemaining}</p>
-              </div>
-            </>
-          ) : null}
+              <dl className="mt-3 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                <div className="rounded-md bg-slate-50 p-3">
+                  <dt className="text-xs font-medium text-slate-600">Hours left to assign</dt>
+                  <dd className="mt-1 text-lg font-semibold tabular-nums text-slate-900">
+                    {summary.annualHoursLimit || summary.pool === "demo" ? summary.unallocatedHours : "No hour limit set"}
+                  </dd>
+                </div>
+                <div className="rounded-md bg-sky-50 p-3">
+                  <dt className="text-xs font-medium text-sky-800">Allocated</dt>
+                  <dd className="mt-1 text-lg font-semibold tabular-nums text-sky-950">{summary.allocatedHoursTotal}</dd>
+                </div>
+                {canViewActivity ? (
+                  <>
+                    <div className="rounded-md bg-slate-50 p-3">
+                      <dt className="text-xs font-medium text-slate-600">Company hours used</dt>
+                      <dd className="mt-1 text-lg font-semibold tabular-nums text-slate-900">
+                        {summary.companyUsedMinutes === null ? "Unavailable" : formatPortalUsageDuration(summary.companyUsedMinutes)}
+                      </dd>
+                    </div>
+                    <div className="rounded-md bg-emerald-50 p-3">
+                      <dt className="text-xs font-medium text-emerald-900">Company hours remaining</dt>
+                      <dd className="mt-1 text-lg font-semibold tabular-nums text-emerald-950">{summary.companyRemaining}</dd>
+                    </div>
+                  </>
+                ) : null}
+              </dl>
+            </div>
+          ))}
         </div>
       </section>
 

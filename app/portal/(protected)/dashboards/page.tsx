@@ -10,6 +10,7 @@ import {
 } from "@/lib/portal/data";
 import { buildPortalMetadata } from "@/lib/portal/metadata";
 import { LayoutDashboard } from "lucide-react";
+import { getDashboardUsagePool } from "@/lib/portal/usage-pool";
 
 export const metadata = buildPortalMetadata(
   "Dashboards",
@@ -18,13 +19,17 @@ export const metadata = buildPortalMetadata(
 
 export default async function PortalDashboardsPage() {
   const access = await requirePortalAccess("/portal/dashboards");
-  const [baseDashboards, rawConfigs, usage] = await Promise.all([
+  const demoSuite = access.subscription.planName === "Demo Suite";
+  const [baseDashboards, rawConfigs, licensedUsage] = await Promise.all([
     getPortalDashboardsForUser(access.effectiveUser, access.company.id),
     access.effectiveUser.role === "support_admin" && access.company.subscriberType === "internal"
       ? getPortalActiveDashboardConfigs()
       : getPortalDashboardConfigsByCompany(access.company.id),
-    getPortalUsageStatus(access.effectiveUser),
+    getPortalUsageStatus(access.effectiveUser, "licensed", { demoSuite }),
   ]);
+  const hasDemoReports = baseDashboards.some((dashboard) => getDashboardUsagePool(dashboard.accessTag) === "demo");
+  const demoUsage = hasDemoReports || demoSuite ? await getPortalUsageStatus(access.effectiveUser, "demo") : null;
+  const usageBalances = [licensedUsage.annualHoursLimit ? licensedUsage : null, demoUsage].filter((usage) => usage !== null);
   const activeWorkspaceConfigs =
     access.effectiveUser.role === "support_admin" && access.company.subscriberType === "internal"
       ? rawConfigs.filter((config) => !config.isHidden)
@@ -48,33 +53,43 @@ export default async function PortalDashboardsPage() {
               : "Open the dashboards assigned to your workspace and check how many hours remain this period."
           }
         />
-        {usage.annualHoursLimit ? (
-          <div className="mt-6 rounded-md bg-slate-50 p-5">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <p className="text-sm font-semibold text-slate-900">
-                  {usage.allocation ? "Your dashboard allowance" : "Company dashboard allowance"}
-                </p>
-                <p className="mt-1 text-sm text-slate-600">
-                  {usage.hoursUsedDisplay} of {usage.annualHoursLimit} hours used. {usage.hoursRemainingDisplay} remaining this period.
-                </p>
+        {usageBalances.length ? (
+          <div className="mt-6 grid gap-3 lg:grid-cols-2">
+            {usageBalances.map((usage) => (
+              <div key={usage.pool} className="rounded-md bg-slate-50 p-5">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <p className="text-sm font-semibold text-slate-900">
+                      {usage.allocation ? "Your" : "Company"} {usage.pool === "demo" ? "demo hours" : "licensed hours"}
+                    </p>
+                    <p className="mt-1 text-sm text-slate-600">
+                      {usage.annualHoursLimit && usage.lockReason !== "no_allocation" && usage.lockReason !== "unavailable"
+                        ? `${usage.hoursUsedDisplay} of ${usage.annualHoursLimit} hours used. ${usage.hoursRemainingDisplay} remaining.`
+                        : "Ask your workspace admin about available demo hours."}
+                    </p>
+                  </div>
+                  <span className={`rounded-sm px-2 py-0.5 text-xs font-semibold ${usage.isLocked ? "bg-amber-100 text-amber-800" : "bg-emerald-100 text-emerald-800"}`}>
+                    {usage.isLocked ? "Access paused" : `${usage.utilizationPct}% used`}
+                  </span>
+                </div>
+                <div className="mt-4 h-2.5 overflow-hidden rounded-full bg-slate-200">
+                  <div className={`h-full rounded-full ${usage.isLocked ? "bg-amber-500" : "bg-emerald-500"}`} style={{ width: `${usage.utilizationPct}%` }} />
+                </div>
+                {usage.pool === "licensed" ? (
+                  <p className="mt-3 text-xs text-slate-500">
+                    Contact EcoFocus Support for additional hours or a usage review.
+                  </p>
+                ) : null}
               </div>
-              <span className={`rounded-sm px-2 py-0.5 text-xs font-semibold ${usage.isLocked ? "bg-amber-100 text-amber-800" : "bg-emerald-100 text-emerald-800"}`}>
-                {usage.isLocked ? "Access paused" : `${usage.utilizationPct}% used`}
-              </span>
-            </div>
-            <div className="mt-4 h-2.5 overflow-hidden rounded-full bg-slate-200">
-              <div className={`h-full rounded-full ${usage.isLocked ? "bg-amber-500" : "bg-emerald-500"}`} style={{ width: `${usage.utilizationPct}%` }} />
-            </div>
-            <p className="mt-3 text-xs text-slate-500">
-              If you need additional hours or believe the total is incorrect, contact EcoFocus Support for review.
-            </p>
+            ))}
           </div>
         ) : null}
       </section>
 
       {dashboards.length ? (
-        <DashboardLibrary key={access.company.id} dashboards={dashboards} usageLocked={usage.isLocked} />
+        <DashboardLibrary key={access.company.id} dashboards={dashboards} usageLockedByPool={{
+          licensed: licensedUsage.isLocked, demo: demoUsage?.isLocked ?? false,
+        }} />
       ) : (
         <EmptyState
           icon={LayoutDashboard}

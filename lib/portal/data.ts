@@ -14,6 +14,7 @@ import {
 } from "@/lib/portal/mock-data";
 import { getPortalDevUsageOverrideFromCookies } from "@/lib/portal/dev-auth";
 import { getServiceSupabase } from "@/lib/supabase/server";
+import { requiresDemoAllocation, usageAllocationTable, usageAllowanceTable, type UsagePool } from "@/lib/portal/usage-pool";
 import type {
   PortalCompany,
   PortalDashboard,
@@ -789,6 +790,7 @@ async function queryPortalUsageLogs(companyId: string): Promise<PortalUsageLog[]
       eventType: log.event_type,
       eventAt: String(log.event_at),
       minutesTracked: Number(log.minutes_tracked || 0),
+      usagePool: log.usage_pool === "demo" ? "demo" : "licensed",
       source: log.source === "portal_runtime" ? "portal_runtime" : "mock",
       notes: log.notes || undefined,
       metadata: log.metadata || {},
@@ -816,6 +818,7 @@ async function queryPortalUsageLogsWithFilters(filters: PortalUsageLogFilters = 
     if (filters.billingCompanyId) query = query.eq("billing_company_id", filters.billingCompanyId);
     if (filters.userId) query = query.eq("user_id", filters.userId);
     if (filters.dashboardId) query = query.eq("dashboard_id", filters.dashboardId);
+    if (filters.usagePool) query = query.eq("usage_pool", filters.usagePool);
     if (filters.startAt) query = query.gte("event_at", filters.startAt);
     if (filters.endAt) query = query.lte("event_at", filters.endAt);
 
@@ -838,6 +841,7 @@ async function queryPortalUsageLogsWithFilters(filters: PortalUsageLogFilters = 
       eventType: log.event_type,
       eventAt: String(log.event_at),
       minutesTracked: Number(log.minutes_tracked || 0),
+      usagePool: log.usage_pool === "demo" ? "demo" : "licensed",
       source: log.source === "portal_runtime" ? "portal_runtime" : "mock",
       notes: log.notes || undefined,
       metadata: log.metadata || {},
@@ -851,11 +855,11 @@ async function queryPortalUsageLogsWithFilters(filters: PortalUsageLogFilters = 
   }
 }
 
-async function queryPortalUsageAllowance(companyId: string): Promise<PortalUsageAllowance | null> {
+async function queryPortalUsageAllowance(companyId: string, pool: UsagePool): Promise<PortalUsageAllowance | null> {
   try {
     const admin = getServiceSupabase();
     const { data, error } = await admin
-      .from("portal_usage_allowances")
+      .from(usageAllowanceTable(pool))
       .select("company_id, annual_hours_limit, hours_used, period_start, period_end")
       .eq("company_id", companyId)
       .maybeSingle();
@@ -883,11 +887,11 @@ async function queryPortalUsageAllowance(companyId: string): Promise<PortalUsage
   }
 }
 
-async function queryPortalUsageAllocations(companyId: string): Promise<PortalUsageAllocation[]> {
+async function queryPortalUsageAllocations(companyId: string, pool: UsagePool): Promise<PortalUsageAllocation[]> {
   try {
     const admin = getServiceSupabase();
     const { data, error } = await admin
-      .from("portal_usage_allocations")
+      .from(usageAllocationTable(pool))
       .select("company_id, user_id, allocated_hours, created_at, updated_at")
       .eq("company_id", companyId);
 
@@ -1256,19 +1260,21 @@ export async function getPortalAnyActiveDashboardConfigBySlug(dashboardSlug: str
   return configs.find((config) => config.dashboardSlug === dashboardSlug && !config.isHidden) || null;
 }
 
-export async function getPortalUsageAllowanceByCompany(companyId: string) {
-  const runtimeAllowance = await queryPortalUsageAllowance(companyId);
-  if (runtimeAllowance) return runtimeAllowance;
+export async function getPortalUsageAllowanceByCompany(companyId: string, pool: UsagePool = "licensed") {
+  const runtimeAllowance = await queryPortalUsageAllowance(companyId, pool);
+  if (runtimeAllowance || pool === "demo") return runtimeAllowance;
   return portalUsageAllowances.find((allowance) => allowance.companyId === companyId) ?? null;
 }
 
 export async function getPortalBilledUsageMinutes(
   companyId: string,
   allowance: Pick<PortalUsageAllowance, "periodStart" | "periodEnd"> | null,
+  pool: UsagePool = "licensed",
 ): Promise<{ totalMinutes: number; minutesByUser: Record<string, number> } | null> {
   try {
-    const { data, error } = await getServiceSupabase().rpc("portal_billed_usage_minutes", {
+    const { data, error } = await getServiceSupabase().rpc("portal_billed_usage_minutes_by_pool", {
       p_company_id: companyId,
+      p_usage_pool: pool,
       p_period_start: allowance?.periodStart ?? null,
       p_period_end: allowance?.periodEnd ?? null,
     });
@@ -1296,14 +1302,12 @@ export async function getPortalBilledUsageMinutes(
   }
 }
 
-export async function getPortalUsageAllocationsByCompany(companyId: string) {
-  const runtimeAllocations = await queryPortalUsageAllocations(companyId);
-  if (runtimeAllocations.length) return runtimeAllocations;
-  return [];
+export async function getPortalUsageAllocationsByCompany(companyId: string, pool: UsagePool = "licensed") {
+  return queryPortalUsageAllocations(companyId, pool);
 }
 
-export async function getPortalUsageAllocationByUser(companyId: string, userId: string) {
-  const allocations = await getPortalUsageAllocationsByCompany(companyId);
+export async function getPortalUsageAllocationByUser(companyId: string, userId: string, pool: UsagePool = "licensed") {
+  const allocations = await getPortalUsageAllocationsByCompany(companyId, pool);
   return allocations.find((allocation) => allocation.userId === userId) ?? null;
 }
 
@@ -1342,19 +1346,33 @@ function calculateUsageSummary({
   };
 }
 
-export async function getPortalUsageStatus(user: PortalUser) {
-  const billingCompanyId = user.homeCompanyId || user.companyId;
+export async function getPortalUsageStatus(
+  user: PortalUser,
+  pool: UsagePool = "licensed",
+  {
+    billingCompanyId = pool === "demo" ? user.companyId : user.homeCompanyId || user.companyId,
+    demoSuite = false,
+  }: { billingCompanyId?: string; demoSuite?: boolean } = {},
+) {
   const homeCompany = await getPortalHomeCompany(user);
-  const hasUnlimitedInternalUsage = user.role === "support_admin" || homeCompany?.subscriberType === "internal";
-  const allowance = hasUnlimitedInternalUsage ? null : await getPortalUsageAllowanceByCompany(billingCompanyId);
-  const allocation =
-    user.role === "client_user" || user.role === "agency_user"
-      ? await getPortalUsageAllocationByUser(billingCompanyId, user.id)
-      : null;
+  const internal = user.role === "support_admin" || (pool === "licensed" && homeCompany?.subscriberType === "internal");
+  const demo = pool === "demo";
+  const requiresAllocation = demo ? requiresDemoAllocation(user.role) : user.role === "client_user" || user.role === "agency_user";
+  const demoSuiteLicensed = !internal && !demo && demoSuite;
+  const canHaveAllowance = !internal && !demoSuiteLicensed;
+  const [allowance, allocation] = canHaveAllowance
+    ? await Promise.all([
+        getPortalUsageAllowanceByCompany(billingCompanyId, pool),
+        requiresAllocation ? getPortalUsageAllocationByUser(billingCompanyId, user.id, pool) : null,
+      ])
+    : [null, null];
+
   const allocatedHours = allocation?.allocatedHours ?? 0;
   const hasAllocation = allocatedHours > 0;
-  if (!allowance && !hasAllocation) {
+  if (!allowance && (!hasAllocation || demo)) {
+    const lockReason = demoSuiteLicensed ? "demo_suite" : demo && !internal ? "no_allowance" : null;
     return {
+      pool,
       allowance: null,
       allocation: null,
       hoursUsed: 0,
@@ -1363,30 +1381,31 @@ export async function getPortalUsageStatus(user: PortalUser) {
       hoursRemaining: null,
       hoursRemainingDisplay: null,
       utilizationPct: 0,
-      isLocked: false,
+      isLocked: lockReason !== null,
+      lockReason,
       devOverride: null,
     };
   }
 
-  const billedUsage = await getPortalBilledUsageMinutes(billingCompanyId, allowance);
+  const billedUsage = await getPortalBilledUsageMinutes(billingCompanyId, allowance, pool);
   let loggedMinutes: number;
   if (billedUsage) {
-    loggedMinutes = billedUsage.totalMinutes;
-    if (hasAllocation) {
-      loggedMinutes = Object.hasOwn(billedUsage.minutesByUser, user.id) ? billedUsage.minutesByUser[user.id] : 0;
-    }
+    loggedMinutes = hasAllocation ? billedUsage.minutesByUser[user.id] ?? 0 : billedUsage.totalMinutes;
+  } else if (demo) {
+    loggedMinutes = 0;
   } else {
-    // Keep balances available on deployments that have not yet received the aggregate migration.
     const logs = await getPortalUsageLogsForAdmin({
       companyId: billingCompanyId,
       userId: hasAllocation ? user.id : undefined,
+      usagePool: pool,
       startAt: allowance?.periodStart ? `${allowance.periodStart}T00:00:00Z` : undefined,
       endAt: allowance?.periodEnd ? `${allowance.periodEnd}T23:59:59.999999Z` : undefined,
       limit: 500,
     });
     loggedMinutes = logs.reduce((total, log) => total + log.minutesTracked, 0);
   }
-  const devOverride = await getPortalDevUsageOverrideFromCookies();
+
+  const devOverride = demo ? null : await getPortalDevUsageOverrideFromCookies();
   const summary = calculateUsageSummary({
     annualHoursLimit: hasAllocation ? allocatedHours : allowance?.annualHoursLimit ?? 0,
     baselineHoursUsed: hasAllocation ? 0 : allowance?.hoursUsed ?? 0,
@@ -1394,10 +1413,30 @@ export async function getPortalUsageStatus(user: PortalUser) {
     devOverride,
   });
 
+  const today = new Date().toISOString().slice(0, 10);
+  const outsidePeriod = allowance &&
+    ((allowance.periodStart && today < allowance.periodStart) || (allowance.periodEnd && today > allowance.periodEnd));
+  const companyMinutesRemaining = allowance && billedUsage
+    ? Math.max(0, (allowance.annualHoursLimit - allowance.hoursUsed) * 60 - billedUsage.totalMinutes)
+    : 0;
+  const lockReason = demo && !billedUsage ? "unavailable"
+    : demo && outsidePeriod ? "outside_period"
+    : demo && requiresAllocation && !hasAllocation ? "no_allocation"
+    : summary.isLocked || (demo && companyMinutesRemaining === 0) ? "exhausted"
+    : null;
+  const availableMinutes = summary.hoursRemaining * 60;
+  const remainingMinutes = !demo ? availableMinutes
+    : lockReason ? 0
+    : Math.min(availableMinutes, companyMinutesRemaining);
   return {
+    pool,
     allowance,
     allocation: hasAllocation ? allocation : null,
     ...summary,
+    hoursRemaining: remainingMinutes / 60,
+    hoursRemainingDisplay: formatPortalUsageDuration(remainingMinutes),
+    isLocked: lockReason !== null,
+    lockReason,
     devOverride,
   };
 }
@@ -1432,6 +1471,7 @@ export async function getPortalUsageLogsForAdmin(filters: PortalUsageLogFilters 
       if (filters.billingCompanyId && log.billingCompanyId !== filters.billingCompanyId) return false;
       if (filters.userId && log.userId !== filters.userId) return false;
       if (filters.dashboardId && log.dashboardId !== filters.dashboardId) return false;
+      if (filters.usagePool && (log.usagePool ?? "licensed") !== filters.usagePool) return false;
       if (filters.startAt && log.eventAt < filters.startAt) return false;
       if (filters.endAt && log.eventAt > filters.endAt) return false;
       return true;

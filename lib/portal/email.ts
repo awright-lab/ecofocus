@@ -561,6 +561,7 @@ export async function sendPortalTeamInviteEmail({
 export async function sendPortalUsageLimitWarningEmail({
   to,
   companyName,
+  usagePool = "licensed",
   hoursRemainingDisplay,
   annualHoursLimit,
   utilizationPct,
@@ -568,19 +569,20 @@ export async function sendPortalUsageLimitWarningEmail({
 }: {
   to: string[];
   companyName: string;
+  usagePool?: import("./usage-pool").UsagePool;
   hoursRemainingDisplay: string;
   annualHoursLimit: number;
   utilizationPct: number;
   periodLabel?: string | null;
 }) {
-  const subject = `Usage alert: ${companyName} is nearing its dashboard hours limit`;
-  const intro =
-    "Your workspace is close to its dashboard hour limit. Review usage and adjust allocations or request additional hours if needed.";
+  const hoursLabel = usagePool === "demo" ? "demo dashboard hours" : "dashboard hours";
+  const subject = `Usage alert: ${companyName} is nearing its ${hoursLabel} limit`;
+  const intro = `Your workspace is close to its limit for ${hoursLabel}. Review usage and adjust allocations or request additional hours if needed.`;
   const body = `
     <div style="display:grid; gap:18px;">
       <div style="background:#fff1f2; border:1px solid #fecdd3; border-radius:20px; padding:16px; color:#be123c; font-size:14px; line-height:1.6;">
         <strong>Usage warning.</strong><br />
-        ${escapeHtml(companyName)} has used ${escapeHtml(String(utilizationPct))}% of its available dashboard hours.
+        ${escapeHtml(companyName)} has used ${escapeHtml(String(utilizationPct))}% of its available ${hoursLabel}.
       </div>
       <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:20px; padding:16px;">
         <div style="font-size:11px; font-weight:700; letter-spacing:0.18em; text-transform:uppercase; color:#64748b;">Hours remaining</div>
@@ -604,7 +606,7 @@ export async function sendPortalUsageLimitWarningEmail({
       to,
       subject,
       text: [
-        `Usage alert for ${companyName}.`,
+        `Usage alert for ${companyName} (${hoursLabel}).`,
         `Hours remaining: ${hoursRemainingDisplay} out of ${annualHoursLimit}.`,
         periodLabel ? `Period: ${periodLabel}.` : "",
         `Utilization: ${utilizationPct}%`,
@@ -613,7 +615,7 @@ export async function sendPortalUsageLimitWarningEmail({
         .join("\n"),
       html: renderPortalEmailFrame({
         eyebrow: "Usage alert",
-        title: "Dashboard hours running low",
+        title: usagePool === "demo" ? "Demo hours running low" : "Dashboard hours running low",
         intro,
         body,
       }),

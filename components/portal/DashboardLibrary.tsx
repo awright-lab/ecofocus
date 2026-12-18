@@ -13,16 +13,17 @@ import {
   writeDashboardLibraryState,
 } from "@/lib/portal/dashboard-library-navigation";
 import type { PortalDashboard } from "@/lib/portal/types";
+import { getDashboardUsagePool, type UsagePool } from "@/lib/portal/usage-pool";
 
 const DASHBOARDS_PER_PAGE = 6;
 
 export function DashboardLibrary({
   dashboards,
-  usageLocked = false,
+  usageLockedByPool = {},
   adminLibrary,
 }: {
   dashboards: PortalDashboard[];
-  usageLocked?: boolean;
+  usageLockedByPool?: Partial<Record<UsagePool, boolean>>;
   adminLibrary?: { viewerCompanyId: string; filterCompanyId: string | null };
 }) {
   const searchParams = useSearchParams();
@@ -50,7 +51,8 @@ export function DashboardLibrary({
     (page - 1) * DASHBOARDS_PER_PAGE,
     page * DASHBOARDS_PER_PAGE,
   );
-  const availableCount = filteredDashboards.filter((dashboard) => Boolean(dashboard.embedUrl)).length;
+  const availableCount = filteredDashboards.filter((dashboard) => dashboard.embedUrl &&
+    !usageLockedByPool[getDashboardUsagePool(dashboard.accessTag)]).length;
   const unavailableCount = filteredDashboards.length - availableCount;
 
   const visibleState = { query, tag, page };
@@ -113,7 +115,7 @@ export function DashboardLibrary({
             <div className="rounded-md border border-slate-200 bg-slate-50 p-4">
               <p className="text-[11px] font-semibold uppercase tracking-[0.22em] text-slate-500">Assigned only</p>
               <p className="mt-2 text-3xl font-semibold text-slate-950">{unavailableCount}</p>
-              <p className="mt-2 text-sm text-slate-700">Assigned to your workspace but not fully enabled yet.</p>
+              <p className="mt-2 text-sm text-slate-700">Dashboards waiting for access or available hours.</p>
             </div>
           </div>
         </div>
@@ -126,8 +128,7 @@ export function DashboardLibrary({
               <div>
                 <div className="mb-4 flex items-end justify-between gap-3">
                   <div>
-                    <h3 className="text-lg font-semibold text-slate-950">Available now</h3>
-                    <p className="mt-1 text-sm text-slate-600">Dashboards that are ready to open right away.</p>
+                    <h3 className="text-lg font-semibold text-slate-950">Assigned dashboards</h3>
                   </div>
                 </div>
                 <div className="grid gap-5 xl:grid-cols-2">
@@ -137,7 +138,7 @@ export function DashboardLibrary({
                       <DashboardCard
                         key={dashboard.id}
                         dashboard={dashboard}
-                        usageLocked={usageLocked}
+                        usageLocked={usageLockedByPool[getDashboardUsagePool(dashboard.accessTag)]}
                         href={getDashboardLibraryReportHref(dashboard.slug, visibleState, adminLibrary)}
                       />
                     ))}
@@ -165,7 +166,6 @@ export function DashboardLibrary({
                       <DashboardCard
                         key={dashboard.id}
                         dashboard={dashboard}
-                        usageLocked={usageLocked}
                       />
                     ))}
                 </div>

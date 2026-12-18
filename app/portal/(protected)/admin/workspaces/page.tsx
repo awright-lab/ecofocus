@@ -111,6 +111,7 @@ export default async function AdminWorkspacesPage({
           dashboardCatalog,
           selectedSubscription,
           selectedAllowance,
+          selectedDemoAllowance,
           selectedDashboardConfigs,
           selectedInvoices,
           selectedTeamMembers,
@@ -123,6 +124,7 @@ export default async function AdminWorkspacesPage({
           selectedCompany && selectedView !== "create" ? getPortalSubscriptionByCompany(selectedCompanyId) : null,
           selectedCompany && (selectedView === "access" || selectedView === "billing")
             ? getPortalUsageAllowanceByCompany(selectedCompanyId) : null,
+          selectedCompany && selectedView === "billing" ? getPortalUsageAllowanceByCompany(selectedCompanyId, "demo") : null,
           selectedCompany && selectedView === "overview" ? getPortalDashboardConfigsByCompany(selectedCompanyId) : [],
           selectedCompany && selectedView !== "create" && selectedView !== "users"
             ? listPortalInvoicesByCompany(selectedCompanyId, 8) : [],
@@ -403,7 +405,7 @@ export default async function AdminWorkspacesPage({
                 {selectedCompany && selectedSubscription ? (
                   <div className="grid items-start gap-5 xl:grid-cols-2">
                     <AdminWorkspaceUpgradeCard
-                      annualHoursLimit={selectedAllowance?.annualHoursLimit || null}
+                      annualHoursLimit={selectedSubscription?.planName === "Demo Suite" ? null : selectedAllowance?.annualHoursLimit}
                       companyId={selectedCompany.id}
                       companyName={selectedCompany.name}
                       planName={selectedSubscription.planName}
@@ -481,11 +483,12 @@ export default async function AdminWorkspacesPage({
                           <p className="mt-1">
                             {planSummaryLabel}
                           </p>
-                          <p className="mt-1">
-                            {selectedAllowance
-                              ? `${selectedAllowance.annualHoursLimit} annual dashboard hours`
-                              : "No allowance window has been configured yet."}
-                          </p>
+                          {selectedSubscription?.planName !== "Demo Suite" && selectedAllowance ? (
+                            <p className="mt-1">{selectedAllowance.annualHoursLimit} licensed hours</p>
+                          ) : null}
+                          {selectedDemoAllowance ? (
+                            <p className="mt-1">{selectedDemoAllowance.annualHoursLimit} demo hours</p>
+                          ) : null}
                         </div>
                       </div>
 

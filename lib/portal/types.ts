@@ -56,6 +56,7 @@ export type PortalWorkspaceMembership = {
 };
 
 export type PortalUsageLogFilters = {
+  usagePool?: import("./usage-pool").UsagePool;
   companyId?: string;
   workspaceCompanyId?: string;
   billingCompanyId?: string;
@@ -164,6 +165,7 @@ export type PortalUsageLogEvent =
   | "admin_action";
 
 export type PortalUsageLog = {
+  usagePool?: import("./usage-pool").UsagePool;
   id: string;
   userId: string;
   companyId: string;

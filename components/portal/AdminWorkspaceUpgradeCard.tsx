@@ -60,7 +60,7 @@ export function AdminWorkspaceUpgradeCard({
       setFeedback({
         success: `${companyName} is now on ${data.planName || "Enterprise Insight Suite"} with ${
           data.seatsPurchased || targetSeats
-        } seats and ${data.annualHoursLimit || targetHours} annual hours.`,
+        } seats and ${data.annualHoursLimit || targetHours} annual licensed hours.`,
       });
       setIsUpgrading(false);
       router.refresh();
@@ -94,7 +94,7 @@ export function AdminWorkspaceUpgradeCard({
           <p className="text-[11px] font-semibold uppercase tracking-[0.22em] text-amber-700">Plan upgrade</p>
           <h3 className="mt-2 text-xl font-semibold text-amber-950">Upgrade to Enterprise Insight Suite</h3>
           <p className="mt-2 text-sm leading-6 text-amber-900">
-            Convert this demo workspace into a paid workspace shell. Access emails remain gated until billing is paid.
+            Add a licensed allowance and keep the workspace’s demo hours. Access emails are available after payment.
           </p>
         </div>
         <span className="rounded-sm bg-white px-2 py-0.5 text-xs font-semibold text-amber-800">Demo workspace</span>
@@ -112,7 +112,7 @@ export function AdminWorkspaceUpgradeCard({
           />
         </label>
         <label className="block rounded bg-white p-4">
-          <span className="text-xs font-semibold uppercase tracking-[0.2em] text-slate-500">Annual hours</span>
+          <span className="text-xs font-semibold uppercase tracking-[0.2em] text-slate-500">Annual licensed hours</span>
           <input
             type="number"
             min="1"

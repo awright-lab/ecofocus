@@ -25,7 +25,7 @@ const bundle = await build({
 });
 
 const moduleUrl = `data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].contents).toString("base64")}`;
-const { canViewTeamHourActivity, getTeamMemberHourActivity } = await import(moduleUrl);
+const { canManageTeamHours, getTeamMemberHourActivity } = await import(moduleUrl);
 
 test("Team hour activity checks workspace-specific admin access and pages scoped dashboard sessions", async (t) => {
   const requests = [];
@@ -43,13 +43,13 @@ test("Team hour activity checks workspace-specific admin access and pages scoped
   t.after(() => { delete globalThis.teamHourActivityFixture; });
 
   const admin = { id: "admin", role: "agency_admin", companyId: "legacy-assignment", homeCompanyId: "home", status: "active" };
-  assert.equal(await canViewTeamHourActivity(admin, "home"), true);
-  assert.equal(await canViewTeamHourActivity({ ...admin, role: "support_admin" }, "another-workspace"), true);
-  assert.equal(await canViewTeamHourActivity({ ...admin, role: "agency_user" }, "home"), false);
-  assert.equal(await canViewTeamHourActivity({ ...admin, status: "inactive" }, "home"), false);
+  assert.equal(await canManageTeamHours(admin, "home"), true);
+  assert.equal(await canManageTeamHours({ ...admin, role: "support_admin" }, "another-workspace"), true);
+  assert.equal(await canManageTeamHours({ ...admin, role: "agency_user" }, "home"), false);
+  assert.equal(await canManageTeamHours({ ...admin, status: "inactive" }, "home"), false);
   assert.equal(requests.length, 0);
 
-  assert.equal(await canViewTeamHourActivity(admin, "legacy-assignment"), false);
+  assert.equal(await canManageTeamHours(admin, "legacy-assignment"), false);
   const membershipRequest = requests.pop().url;
   assert.equal(membershipRequest.pathname, "/rest/v1/portal_workspace_memberships");
   assert.deepEqual(Object.fromEntries(membershipRequest.searchParams), {
@@ -60,9 +60,9 @@ test("Team hour activity checks workspace-specific admin access and pages scoped
     visibility_scope: "eq.full",
   });
   rows = [{ id: "verified-membership" }];
-  assert.equal(await canViewTeamHourActivity(admin, "legacy-assignment"), true);
+  assert.equal(await canManageTeamHours(admin, "legacy-assignment"), true);
   fail = true;
-  assert.equal(await canViewTeamHourActivity(admin, "legacy-assignment"), false);
+  assert.equal(await canManageTeamHours(admin, "legacy-assignment"), false);
   fail = false;
   requests.length = 0;
 

@@ -308,7 +308,7 @@ export function AdminWorkspaceProvisioningForm({
           </select>
           {isDemoSuite ? (
             <p className="mt-2 text-xs leading-5 text-amber-700">
-              Demo Suite locks access to 1 seat and 5 annual dashboard hours. Stripe customer creation is off by default.
+              Demo Suite includes 1 seat and 5 demo hours. Stripe customer creation is off by default.
             </p>
           ) : null}
         </label>
@@ -324,7 +324,7 @@ export function AdminWorkspaceProvisioningForm({
         </label>
 
         <label className="block">
-          <span className="mb-2 block text-sm font-medium text-slate-800">Annual hours</span>
+          <span className="mb-2 block text-sm font-medium text-slate-800">{isDemoSuite ? "Demo hours" : "Annual licensed hours"}</span>
           <input
             value={form.annualHoursLimit}
             onChange={(event) => setForm((current) => ({ ...current, annualHoursLimit: event.target.value }))}
@@ -335,7 +335,7 @@ export function AdminWorkspaceProvisioningForm({
 
         {isDemoSuite ? (
           <div className="md:col-span-2 rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-            Demo Suite workspaces do not require a renewal date or allowance window. Usage remains available indefinitely.
+            Demo Suite includes a demo allowance with no set end date.
           </div>
         ) : (
           <>
@@ -376,7 +376,10 @@ export function AdminWorkspaceProvisioningForm({
         <div className="flex items-center justify-between gap-4">
           <div>
             <h4 className="text-sm font-semibold text-slate-950">Assigned dashboards</h4>
-            <p className="mt-1 text-sm text-slate-600">Choose the dashboards this workspace should see in the portal.</p>
+            <p className="mt-1 text-sm text-slate-600">
+              {isDemoSuite ? "Choose dashboards tagged Demo to use this workspace’s demo allowance."
+                : "Choose the dashboards this workspace should see in the portal."}
+            </p>
           </div>
           <span className="rounded-sm bg-white px-2 py-0.5 text-xs font-semibold text-slate-700">
             {selectedDashboardIds.length} selected
