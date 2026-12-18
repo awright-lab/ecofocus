@@ -67,8 +67,8 @@ test("Demo hours preserve legacy trial balances and isolate capped usage from li
     `);
 
     await db.exec(await readMigration("20261217225517_portal_billed_usage_minutes.sql"));
-    await db.exec(await readMigration("20261218223417_portal_demo_dashboard_hours.sql"));
-    await db.exec(await readMigration("20261218223442_portal_demo_workspace_upgrade.sql"));
+    await db.exec(await readMigration("20261218225346_portal_demo_dashboard_hours.sql"));
+    await db.exec(await readMigration("20261218225353_portal_demo_workspace_upgrade.sql"));
 
     const first = async (sql, parameters) => (await db.query(sql, parameters)).rows[0];
     const balance = (company, pool, start = null, end = null) => first(
