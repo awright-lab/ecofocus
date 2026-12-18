@@ -16,6 +16,7 @@ let browser, gateway, ingress, upstream;
 let clock = Date.now();
 let renewalRequests = 0;
 let denyRenewal = false;
+let dashboardUnavailable = false;
 const client = await build({
   stdin: { contents: `import React from 'react'; import {createRoot} from 'react-dom/client';
     import {DisplayrSessionRenewal} from './components/portal/DisplayrSessionRenewal';
@@ -27,6 +28,11 @@ try {
   execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', join(dir, 'key.pem'), '-out', join(dir, 'cert.pem'), '-days', '1', '-subj', '/CN=gateway.test'], { stdio: 'ignore' });
   const exportBytes = Buffer.from([0x50, 0x4b, 0x03, 0x04, 0xff, 0x80]);
   upstream = http.createServer((req, res) => {
+    if (dashboardUnavailable && req.url.startsWith('/Dashboard?')) {
+      res.writeHead(503, { 'Content-Type': 'text/html', 'Content-Security-Policy': "frame-ancestors 'none'" });
+      res.end('<p>Private upstream failure details</p>');
+      return;
+    }
     if (req.url === '/viewer-401') {
       res.writeHead(401, { 'Content-Type': 'application/json' });
       res.end('{"error":"Viewer session expired"}');
@@ -90,6 +96,19 @@ try {
       }
     });
   });
+  async function expectInitialConnectionLoss(launchTicket, source) {
+    const launch = gatewayOrigin + '/__gateway/launch?ticket=' + launchTicket;
+    await page.goto(portalOrigin + '/?launch=' + encodeURIComponent(launch));
+    await page.waitForFunction(() => window.connectionSignals.length === 1);
+    assert.deepEqual(await page.evaluate(() => window.connectionSignals), [{
+      origin: gatewayOrigin, viewerSource: true, data: { type: 'ecofocus-dashboard-connection-lost', source },
+    }]);
+    await page.frameLocator('iframe').getByText('The dashboard could not connect.', { exact: false }).waitFor();
+  }
+  await expectInitialConnectionLoss('invalid-launch-ticket', 'gateway');
+  dashboardUnavailable = true;
+  await expectInitialConnectionLoss(gateway.issueLaunch({ userId: 'test-viewer', dashboardId: '101' }), 'displayr');
+  dashboardUnavailable = false;
   const ticket = gateway.issueLaunch({ userId: 'test-viewer', dashboardId: '101' });
   await page.goto(portalOrigin + '/?launch=' + encodeURIComponent(gatewayOrigin + '/__gateway/launch?ticket=' + ticket));
   const report = page.frameLocator('iframe').getByRole('heading', { name: 'Private pilot report' });
@@ -163,6 +182,7 @@ try {
   const denied = page.waitForResponse(r => r.url().startsWith(gatewayOrigin + '/Dashboard'));
   await page.goto(`https://other.test:${port}`);
   assert.equal((await denied).status(), 401);
+  assert.deepEqual(await page.evaluate(() => window.connectionSignals), []);
 
   for (const source of ['displayr', 'gateway']) {
     const ticket = gateway.issueLaunch({ userId: 'test-viewer', dashboardId: '101' });

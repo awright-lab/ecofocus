@@ -3,7 +3,7 @@ import { createServer, request as httpRequest } from 'node:http';
 import { once } from 'node:events';
 import { setImmediate } from 'node:timers/promises';
 import test from 'node:test';
-import { createGateway } from './gateway.mjs';
+import { AUTHORIZATION_UNAVAILABLE, createGateway } from './gateway.mjs';
 
 const EXPORT_BYTES = Buffer.from([0x50, 0x4b, 0x03, 0x04, 0x00, 0xff, 0x80, 0x0d, 0x0a]);
 
@@ -126,6 +126,155 @@ async function fixture(t, overrides = {}) {
     restoreAccess: () => { permitted = true; },
   };
 }
+
+const VIEWER_NAVIGATION_HEADERS = { 'sec-fetch-dest': 'iframe', 'sec-fetch-mode': 'navigate' };
+
+async function getWithFetchMetadata(fixture, path, { cookie, method = 'GET', headers = VIEWER_NAVIGATION_HEADERS } = {}) {
+  const response = await new Promise((resolve, reject) => {
+    const request = httpRequest(fixture.origin, { path, method, headers: { ...(cookie ? { cookie } : {}), ...headers } }, resolve);
+    request.once('error', reject);
+    request.end();
+  });
+  const chunks = [];
+  for await (const chunk of response) chunks.push(chunk);
+  return { status: response.statusCode, headers: new Headers(response.headers), html: Buffer.concat(chunks).toString() };
+}
+
+function assertViewerFailure(response, status, code, source) {
+  assert.equal(response.status, status);
+  assert.equal(response.headers.get('x-ecofocus-gateway-error'), code);
+  assert.equal(response.headers.get('content-type'), 'text/html; charset=utf-8');
+  assert.match(response.headers.get('cache-control'), /no-store/);
+  assert.equal(response.headers.get('location'), null);
+  assert.equal(response.headers.get('set-cookie'), null);
+  const nonce = response.html.match(/<script nonce="([\w-]{43})">/)?.[1];
+  assert.ok(nonce);
+  assert.equal(response.headers.get('content-security-policy'), `default-src 'none'; script-src 'nonce-${nonce}'; frame-ancestors http://portal.example; base-uri 'none'; form-action 'none'`);
+  assert.ok(response.html.includes(`window.parent.postMessage({type:"ecofocus-dashboard-connection-lost",source:"${source}"},"http://portal.example")`));
+}
+
+test('only exact viewer iframe GET failures get a protected connection-loss document', async (t) => {
+  const f = await fixture(t);
+  const invalidLaunch = '/__gateway/launch?ticket=fixture-not-a-ticket';
+  const dashboard = '/Dashboard?project_id=101';
+  const launchError = await getWithFetchMetadata(f, invalidLaunch);
+  assertViewerFailure(launchError, 401, 'LAUNCH_TICKET_INVALID', 'gateway');
+  assert.doesNotMatch(launchError.html, /fixture-not-a-ticket/);
+  const missingSession = await getWithFetchMetadata(f, dashboard);
+  assertViewerFailure(missingSession, 401, 'GATEWAY_SESSION_REQUIRED', 'gateway');
+  assert.equal(missingSession.headers.get('server-timing'), 'ecofocus-gateway-session');
+
+  const { cookie } = await f.launch();
+  const healthy = await getWithFetchMetadata(f, dashboard, { cookie });
+  assert.equal(healthy.status, 200);
+  assert.match(healthy.html, /assets\/app\.js/);
+  assert.doesNotMatch(healthy.html, /ecofocus-dashboard-connection-lost/);
+  f.revoke();
+  assertViewerFailure(await getWithFetchMetadata(f, dashboard, { cookie }), 403, 'SESSION_AUTHORIZATION_DENIED', 'gateway');
+
+  for (const [path, options] of [
+    ['/__gateway/renew?ticket=fixture-not-a-ticket', undefined],
+    ['/Dashboard/?project_id=101', undefined],
+    ['/api/unauthorized', undefined],
+    [dashboard, { method: 'HEAD' }],
+    [dashboard, { headers: { 'sec-fetch-dest': 'iframe' } }],
+    [dashboard, { headers: { 'sec-fetch-dest': 'document', 'sec-fetch-mode': 'navigate' } }],
+  ]) {
+    const response = await getWithFetchMetadata(f, path, options);
+    assert.equal(response.status, 401);
+    assert.equal(response.headers.get('content-type'), 'text/plain; charset=utf-8');
+    assert.doesNotMatch(response.html, /ecofocus-dashboard-connection-lost/);
+  }
+  const wrongHost = await getWithFetchMetadata(f, dashboard, { headers: { ...VIEWER_NAVIGATION_HEADERS, host: 'untrusted.example' } });
+  assert.equal(wrongHost.status, 400);
+  assert.doesNotMatch(wrongHost.html, /ecofocus-dashboard-connection-lost/);
+  assert.equal(f.requests.length, 1);
+});
+
+test('an unavailable iframe launch keeps its status and consumes the ticket once', async (t) => {
+  const f = await fixture(t, { gatewayOptions: { authorize: async () => AUTHORIZATION_UNAVAILABLE } });
+  const launchTicket = f.gateway.issueLaunch({ userId: 'alice', dashboardId: '101' });
+  const launch = `/__gateway/launch?ticket=${launchTicket}`;
+  const response = await getWithFetchMetadata(f, launch);
+  assertViewerFailure(response, 503, 'AUTHORIZATION_UNAVAILABLE', 'gateway');
+  assert.equal(response.headers.get('server-timing'), 'ecofocus-gateway-authorization');
+  assert.ok(!response.html.includes(launchTicket));
+  assertViewerFailure(await getWithFetchMetadata(f, launch), 401, 'LAUNCH_TICKET_INVALID', 'gateway');
+  const renewalTicket = f.gateway.issueLaunch({ userId: 'alice', dashboardId: '101', renewal: true });
+  const renewal = await getWithFetchMetadata(f, `/__gateway/renew?ticket=${renewalTicket}`);
+  assert.equal(renewal.status, 503);
+  assert.equal(renewal.headers.get('content-type'), 'text/plain; charset=utf-8');
+  assert.doesNotMatch(renewal.html, /ecofocus-dashboard-connection-lost/);
+  assert.equal(f.requests.length, 0);
+});
+
+test('an iframe launch failure during viewer setup reports a gateway 502 without exposing the error', async (t) => {
+  const f = await fixture(t, {
+    gatewayOptions: { getInitialCookies: async () => { throw new Error('PRIVATE_FIXTURE_FAILURE'); } },
+  });
+  const ticket = f.gateway.issueLaunch({ userId: 'alice', dashboardId: '101' });
+  const response = await getWithFetchMetadata(f, `/__gateway/launch?ticket=${ticket}`);
+  assertViewerFailure(response, 502, null, 'gateway');
+  assert.doesNotMatch(response.html, /PRIVATE_FIXTURE_FAILURE/);
+  assert.equal(f.requests.length, 0);
+});
+
+test('protected iframe upstream 401, 403 and 5xx discard arbitrary upstream content', async (t) => {
+  let upstreamStatus = 401;
+  const upstreamBody = '<html><script>UNTRUSTED_UPSTREAM_BODY</script></html>';
+  const f = await fixture(t, {
+    respond({ res, url }) {
+      if (url.pathname !== '/Dashboard') return false;
+      res.writeHead(upstreamStatus, {
+        'content-type': 'text/html', 'content-security-policy': "frame-ancestors 'none'", 'x-frame-options': 'DENY',
+        'www-authenticate': 'Basic realm="unexpected"', 'set-cookie': 'server_only=private; Path=/',
+      });
+      res.end(upstreamBody);
+      return true;
+    },
+  });
+  const { cookie } = await f.launch();
+  for (const [status, code] of [[401, 'UPSTREAM_UNAUTHORIZED'], [403, 'UPSTREAM_DENIED'], [500, null], [502, null], [503, null], [504, null]]) {
+    upstreamStatus = status;
+    const response = await getWithFetchMetadata(f, '/Dashboard?project_id=101', { cookie });
+    assertViewerFailure(response, status, code, 'displayr');
+    assert.equal(response.headers.get('www-authenticate'), null);
+    assert.equal(response.headers.get('x-frame-options'), null);
+    assert.doesNotMatch(response.html, /UNTRUSTED_UPSTREAM_BODY|server_only/);
+    const ordinary = await f.get('/Dashboard?project_id=101', cookie);
+    assert.equal(ordinary.status, status);
+    assert.equal(ordinary.headers.get('x-frame-options'), 'DENY');
+    assert.equal(await ordinary.text(), upstreamBody);
+  }
+});
+
+test('known Displayr login requirements signal a 409 without changing redirects or forms', async (t) => {
+  let loginRedirect = true;
+  const f = await fixture(t, {
+    respond({ res, url, upstreamOrigin }) {
+      if (url.pathname !== '/Dashboard') return false;
+      if (loginRedirect) {
+        res.writeHead(302, { location: upstreamOrigin + '/Account/Login' });
+        res.end();
+      } else {
+        res.writeHead(200, { 'content-type': 'text/html' });
+        res.end('<html><input type="password"><p>UNTRUSTED_LOGIN_PAGE</p></html>');
+      }
+      return true;
+    },
+  });
+  const { cookie } = await f.launch();
+  for (const expected of [/Displayr authentication is required/, /Displayr returned a login form/]) {
+    const iframe = await getWithFetchMetadata(f, '/Dashboard?project_id=101', { cookie });
+    assertViewerFailure(iframe, 409, null, 'displayr');
+    assert.doesNotMatch(iframe.html, /UNTRUSTED_LOGIN_PAGE|type="password"|Account\/Login/);
+    const ordinary = await f.get('/Dashboard?project_id=101', cookie);
+    assert.equal(ordinary.status, 409);
+    assert.equal(ordinary.headers.get('location'), null);
+    assert.match(await ordinary.text(), expected);
+    loginRedirect = false;
+  }
+});
 
 test('unauthenticated dashboard and forged session never reach upstream', async (t) => {
   const warning = t.mock.method(console, 'warn', () => {});
