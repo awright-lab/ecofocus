@@ -32,7 +32,7 @@ test('dashboard usage keeps partial minutes between checkpoints and stops at the
 
         function Fixture() {
           const viewerFrame = useRef(null);
-          const { timedOut } = useDashboardUsageTracking({
+          const { idleWarning, timedOut, keepWorking } = useDashboardUsageTracking({
             dashboardId: 'report',
             workspaceCompanyId: 'workspace',
             dashboardSessionId: '00000000-0000-4000-8000-000000000001',
@@ -40,7 +40,12 @@ test('dashboard usage keeps partial minutes between checkpoints and stops at the
             viewerFrame,
             viewerOrigin: null,
           });
-          return <p>{timedOut ? 'Timed out' : 'Active'}</p>;
+          return (
+            <>
+              <p>{timedOut ? 'Timed out' : idleWarning ? 'Idle warning' : 'Active'}</p>
+              <button onClick={keepWorking}>Keep working</button>
+            </>
+          );
         }
 
         createRoot(document.getElementById('app')).render(<Fixture />);
@@ -66,19 +71,25 @@ test('dashboard usage keeps partial minutes between checkpoints and stops at the
   let browser;
   try {
     browser = await chromium.launch({ executablePath: process.env.TEST_CHROME_PATH, args: ['--no-sandbox'] });
-    const checkpoints = Array.from({ length: 11 }, (_, index) => [(index + 1) * 80_000]);
     const cases = [
-      { steps: [...checkpoints, [900_000]], overdueMs: 0 },
-      { steps: [[1_140_000], [1_200_000]], overdueMs: 240_000 },
-      { steps: [[30_000, true], [45_000, true], [900_000]], overdueMs: 0, expectedCharges: [1, 14] },
+      { steps: [[80_000], [160_000], [240_000], [300_000]], overdueMs: 0, expectedCharges: [1, 1, 2, 1] },
+      { steps: [[540_000], [600_000]], overdueMs: 240_000, expectedCharges: [5] },
+      { steps: [[30_000, true], [45_000, true], [300_000]], overdueMs: 0, expectedCharges: [1, 4] },
     ];
 
-    for (const { steps, overdueMs, expectedCharges } of cases) {
+    async function withClockPage(check) {
       const page = await browser.newPage();
       try {
         await page.goto(`http://127.0.0.1:${server.address().port}`);
         await page.waitForFunction(() => typeof window.advanceUsageClock === 'function');
+        await check(page);
+      } finally {
+        await page.close();
+      }
+    }
 
+    for (const { steps, overdueMs, expectedCharges } of cases) {
+      await withClockPage(async (page) => {
         const requests = await page.evaluate((sequence) => {
           for (const [ms, hide] of sequence) window.advanceUsageClock(ms, hide);
           return window.usageRequests();
@@ -86,13 +97,32 @@ test('dashboard usage keeps partial minutes between checkpoints and stops at the
         await page.getByText('Timed out', { exact: true }).waitFor();
 
         const charges = requests.filter((request) => request.path === '/api/portal/usage').map((request) => request.minutesTracked);
-        assert.equal(charges.reduce((total, minutes) => total + minutes, 0), 15);
-        if (expectedCharges) assert.deepEqual(charges, expectedCharges);
+        assert.deepEqual(charges, expectedCharges);
         assert.deepEqual(requests.filter((request) => request.path === '/api/portal/usage/timeout').map((request) => request.overdueMs), [overdueMs]);
-      } finally {
-        await page.close();
-      }
+      });
     }
+
+    await withClockPage(async (page) => {
+      const advance = (ms) => page.evaluate((time) => window.advanceUsageClock(time), ms);
+
+      await advance(179_999);
+      await page.getByText('Active', { exact: true }).waitFor();
+      await advance(180_000);
+      await page.getByText('Idle warning', { exact: true }).waitFor();
+      await page.getByRole('button', { name: 'Keep working' }).click();
+
+      await advance(300_000);
+      await page.getByText('Active', { exact: true }).waitFor();
+      await advance(360_000);
+      await page.getByText('Idle warning', { exact: true }).waitFor();
+      await advance(480_000);
+      await page.getByText('Timed out', { exact: true }).waitFor();
+
+      const requests = await page.evaluate(() => window.usageRequests());
+      const charges = requests.filter((request) => request.path === '/api/portal/usage');
+      assert.equal(charges.reduce((total, request) => total + request.minutesTracked, 0), 8);
+      assert.deepEqual(requests.filter((request) => request.path === '/api/portal/usage/timeout').map((request) => request.overdueMs), [0]);
+    });
   } finally {
     await browser?.close();
     await new Promise((resolve) => server.close(resolve));

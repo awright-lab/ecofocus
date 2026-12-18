@@ -1,29 +1,15 @@
 "use client";
 
-import { useEffect, useRef, useState, type RefObject } from "react";
+import { useEffect, useRef, useState } from "react";
 
 // A separate iframe exchanges an opaque, one-use ticket using the same cookie
 // partition as the viewer. The report iframe and its unsaved state stay intact.
-export function DisplayrSessionRenewal({ origin, dashboardSlug, ready, viewerFrame }: {
+export function DisplayrSessionRenewal({ origin, dashboardSlug, ready }: {
   origin: string; dashboardSlug: string; ready: boolean;
-  viewerFrame: RefObject<HTMLIFrameElement>;
 }) {
   const frame = useRef<HTMLIFrameElement>(null);
   const [url, setUrl] = useState<string>();
   const [failed, setFailed] = useState(false);
-  const [connectionLost, setConnectionLost] = useState(false);
-
-  useEffect(() => {
-    function receiveViewerStatus(event: MessageEvent) {
-      if (event.origin !== origin || event.source !== viewerFrame.current?.contentWindow ||
-          event.data?.type !== "ecofocus-dashboard-connection-lost" ||
-          (event.data.source !== "gateway" && event.data.source !== "displayr")) return;
-      setConnectionLost(true);
-    }
-
-    window.addEventListener("message", receiveViewerStatus);
-    return () => window.removeEventListener("message", receiveViewerStatus);
-  }, [origin, viewerFrame]);
 
   useEffect(() => {
     if (!ready) return;
@@ -83,11 +69,9 @@ export function DisplayrSessionRenewal({ origin, dashboardSlug, ready, viewerFra
     };
   }, [origin, dashboardSlug, ready]);
   return <>
-    {connectionLost || failed ? (
+    {ready && failed ? (
       <p role="status" className="mb-3 rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
-        {connectionLost
-          ? "The dashboard lost its connection. Select Reconnect dashboard to reopen it."
-          : "We couldn’t renew dashboard access. If the dashboard stops responding, select Reconnect dashboard."}
+        Dashboard access renewal was interrupted. The portal will retry shortly.
       </p>
     ) : null}
     <iframe ref={frame} src={url} title="Dashboard session renewal" hidden referrerPolicy="no-referrer" />

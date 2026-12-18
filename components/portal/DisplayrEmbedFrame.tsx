@@ -30,6 +30,8 @@ export function DisplayrEmbedFrame({
   const [refreshing, startRefresh] = useTransition();
   const [retiredViewerSrc, setRetiredViewerSrc] = useState<string | null>(null);
   const [settledViewerSrc, setSettledViewerSrc] = useState<string | null>(null);
+  const [disconnectedViewerSrc, setDisconnectedViewerSrc] = useState<string | null>(null);
+  const [offline, setOffline] = useState(false);
   const [showModal, setShowModal] = useState(false);
   const [dashboardSessionId, setDashboardSessionId] = useState<string>();
   const viewerFrame = useRef<HTMLIFrameElement>(null);
@@ -38,6 +40,17 @@ export function DisplayrEmbedFrame({
   useEffect(() => {
     if (usageWorkspaceId) setDashboardSessionId((id) => id ?? globalThis.crypto?.randomUUID?.() ?? "");
   }, [usageWorkspaceId]);
+
+  useEffect(() => {
+    const updateNetworkStatus = () => setOffline(!window.navigator.onLine);
+    updateNetworkStatus();
+    window.addEventListener("offline", updateNetworkStatus);
+    window.addEventListener("online", updateNetworkStatus);
+    return () => {
+      window.removeEventListener("offline", updateNetworkStatus);
+      window.removeEventListener("online", updateNetworkStatus);
+    };
+  }, []);
 
   const { idleWarning, timedOut, keepWorking } = useDashboardUsageTracking({
     dashboardId: dashboard.id,
@@ -52,24 +65,32 @@ export function DisplayrEmbedFrame({
   const viewerLoading = iframeSrc !== null && !waitingForNewSource && iframeSrc !== settledViewerSrc;
   const connectionPending = refreshing || viewerLoading;
   const reconnecting = refreshing || (retiredViewerSrc !== null && viewerLoading);
+  const viewerDisconnected = iframeSrc !== null && iframeSrc === disconnectedViewerSrc;
+  const showReconnect = offline || viewerDisconnected || waitingForNewSource || reconnecting;
 
   useEffect(() => {
-    if (!connectionPending) reconnectInFlight.current = false;
-  }, [connectionPending]);
+    if (connectionPending) return;
+    reconnectInFlight.current = false;
+    if (retiredViewerSrc && !waitingForNewSource) setRetiredViewerSrc(null);
+  }, [connectionPending, retiredViewerSrc, waitingForNewSource]);
 
   const settleViewer = useCallback((src: string) => {
     if (viewerFrame.current?.getAttribute("src") === src) setSettledViewerSrc(src);
   }, []);
 
+  const disconnectViewer = useCallback((src: string) => {
+    if (viewerFrame.current?.getAttribute("src") !== src) return;
+    setDisconnectedViewerSrc(src);
+    setSettledViewerSrc(src);
+  }, []);
+
   function reconnect() {
-    if (!iframeSrc || connectionPending || reconnectInFlight.current) return;
+    if (!iframeSrc || !showReconnect || offline || connectionPending || reconnectInFlight.current) return;
     reconnectInFlight.current = true;
     // Detach the outgoing viewer and its renewal iframe before a fresh launch.
     setRetiredViewerSrc(iframeSrc);
     startRefresh(() => router.refresh());
   }
-
-  const reconnectAction = connectionPending ? undefined : reconnect;
 
   useEffect(() => {
     if (!isModalOpen) return;
@@ -125,12 +146,7 @@ export function DisplayrEmbedFrame({
     <DisplayrViewerChrome
       dashboardName={dashboard.name}
       isSupportAdmin={isSupportAdmin}
-      actions={
-        <>
-          {isModalOpen ? null : <ReconnectButton onReconnect={reconnectAction} reconnecting={reconnecting} />}
-          <OpenLargeViewButton onOpen={() => setShowModal(true)} />
-        </>
-      }
+      actions={<OpenLargeViewButton onOpen={() => setShowModal(true)} />}
     >
       {isModalOpen ? (
         <button
@@ -155,7 +171,6 @@ export function DisplayrEmbedFrame({
               <h3 className="mt-1 text-lg font-semibold text-slate-950">{dashboard.name}</h3>
             </div>
             <div className="flex flex-wrap gap-2">
-              <ReconnectButton onReconnect={reconnectAction} reconnecting={reconnecting} />
               <button
                 type="button"
                 onClick={() => setShowModal(false)}
@@ -165,6 +180,15 @@ export function DisplayrEmbedFrame({
                 Close
               </button>
             </div>
+          </div>
+        ) : null}
+
+        {showReconnect ? (
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950">
+            <p role="status">
+              {offline ? "Your browser is offline." : reconnecting ? "Starting a new dashboard connection." : "The dashboard connection was interrupted."}
+            </p>
+            <ReconnectButton onReconnect={offline || connectionPending ? undefined : reconnect} reconnecting={reconnecting} />
           </div>
         ) : null}
 
@@ -182,7 +206,7 @@ export function DisplayrEmbedFrame({
         ) : null}
 
         {waitingForNewSource ? (
-          <DashboardReconnectPending refreshing={refreshing} onReconnect={reconnectAction} />
+          <DashboardReconnectPending refreshing={refreshing} />
         ) : (
           <DashboardViewer
             key={iframeSrc}
@@ -191,8 +215,8 @@ export function DisplayrEmbedFrame({
             name={dashboard.name}
             slug={dashboard.slug}
             renewalOrigin={renewalOrigin}
-            onReconnect={reconnectAction}
-            reconnecting={reconnecting}
+            disconnected={viewerDisconnected}
+            onDisconnected={disconnectViewer}
             onSettled={settleViewer}
           />
         )}
@@ -210,7 +234,7 @@ export function DisplayrEmbedLoading({ dashboardName, isSupportAdmin = false }: 
     <DisplayrViewerChrome
       dashboardName={dashboardName}
       isSupportAdmin={isSupportAdmin}
-      actions={<><ReconnectButton /><OpenLargeViewButton /></>}
+      actions={<OpenLargeViewButton />}
     >
       <div className={inlineViewerClassName}>
         <DashboardLoading />
@@ -285,7 +309,7 @@ function ReconnectButton({ onReconnect, reconnecting = false }: { onReconnect?: 
   );
 }
 
-function DashboardReconnectPending({ refreshing, onReconnect }: { refreshing: boolean; onReconnect?: () => void }) {
+function DashboardReconnectPending({ refreshing }: { refreshing: boolean }) {
   const [slow, setSlow] = useState(false);
 
   useEffect(() => {
@@ -310,25 +334,38 @@ function DashboardReconnectPending({ refreshing, onReconnect }: { refreshing: bo
             Reload page
           </button>
         ) : null}
-        {refreshing ? null : <ReconnectButton onReconnect={onReconnect} />}
       </DashboardLoading>
     </div>
   );
 }
 
-function DashboardViewer({ src, iframeRef, name, slug, renewalOrigin, onReconnect, reconnecting, onSettled }: {
+function DashboardViewer({ src, iframeRef, name, slug, renewalOrigin, disconnected, onDisconnected, onSettled }: {
   src: string;
   iframeRef: RefObject<HTMLIFrameElement>;
   name: string;
   slug: string;
   renewalOrigin: string | null;
-  onReconnect?: () => void;
-  reconnecting: boolean;
+  disconnected: boolean;
+  onDisconnected: (src: string) => void;
   onSettled: (src: string) => void;
 }) {
   const [mounted, setMounted] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const [slow, setSlow] = useState(false);
+
+  useEffect(() => {
+    if (!renewalOrigin) return;
+
+    function receiveViewerStatus(event: MessageEvent) {
+      if (event.origin !== renewalOrigin || event.source !== iframeRef.current?.contentWindow ||
+          event.data?.type !== "ecofocus-dashboard-connection-lost" ||
+          (event.data.source !== "gateway" && event.data.source !== "displayr")) return;
+      onDisconnected(src);
+    }
+
+    window.addEventListener("message", receiveViewerStatus);
+    return () => window.removeEventListener("message", receiveViewerStatus);
+  }, [iframeRef, onDisconnected, renewalOrigin, src]);
 
   // Start navigation after hydration so a fast iframe load cannot bypass React's listener.
   useEffect(() => setMounted(true), []);
@@ -344,7 +381,7 @@ function DashboardViewer({ src, iframeRef, name, slug, renewalOrigin, onReconnec
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      {renewalOrigin ? <DisplayrSessionRenewal origin={renewalOrigin} dashboardSlug={slug} ready={loaded} viewerFrame={iframeRef} /> : null}
+      {renewalOrigin ? <DisplayrSessionRenewal origin={renewalOrigin} dashboardSlug={slug} ready={loaded && !disconnected} /> : null}
       <div className="relative min-h-0 flex-1">
         <div aria-busy={!loaded} className="absolute inset-0">
           {mounted ? (
@@ -352,8 +389,25 @@ function DashboardViewer({ src, iframeRef, name, slug, renewalOrigin, onReconnec
               ref={iframeRef}
               onLoad={(event) => {
                 if (event.currentTarget !== iframeRef.current) return;
+                const documentUrl = event.currentTarget.contentDocument?.URL;
+                if (documentUrl === "about:blank") return;
+                // The same-origin embed route always redirects on success.
+                if (documentUrl) {
+                  const url = new URL(documentUrl);
+                  const portalOrigin = window.location.origin;
+                  const embed = new URL(src, portalOrigin);
+                  if (embed.origin === portalOrigin && embed.pathname === "/api/portal/displayr/embed" &&
+                      url.origin === portalOrigin && [embed.pathname, "/login", "/portal/login"].includes(url.pathname)) {
+                    onDisconnected(src);
+                  }
+                }
                 setLoaded(true);
                 onSettled(src);
+              }}
+              onError={(event) => {
+                if (event.currentTarget !== iframeRef.current) return;
+                setLoaded(true);
+                onDisconnected(src);
               }}
               title={name}
               src={src}
@@ -366,11 +420,7 @@ function DashboardViewer({ src, iframeRef, name, slug, renewalOrigin, onReconnec
         </div>
         {loaded ? null : (
           <div className="absolute inset-0">
-            <DashboardLoading slow={slow}>
-              {slow ? (
-                <ReconnectButton onReconnect={onReconnect} reconnecting={reconnecting} />
-              ) : null}
-            </DashboardLoading>
+            <DashboardLoading slow={slow} />
           </div>
         )}
       </div>

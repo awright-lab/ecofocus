@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { build } from 'esbuild';
 import { chromium } from '../services/displayr-gateway/node_modules/playwright/index.mjs';
 
-test('dashboard reconnect waits for the new viewer before another launch', async () => {
+test('dashboard reconnect appears on a trusted disconnect and waits for the fresh viewer', async () => {
   const bundle = await build({
     stdin: {
       contents: `
@@ -16,12 +16,14 @@ test('dashboard reconnect waits for the new viewer before another launch', async
         window.refreshCount = 0;
 
         function Fixture() {
-          const [src, setSrc] = useState('/viewer/0');
+          const initialFailure = new URLSearchParams(window.location.search).get('failEmbed');
+          const [src, setSrc] = useState(initialFailure ? '/api/portal/displayr/embed?fixture=' + initialFailure : '/viewer/0');
           window.refreshDashboard = () => {
             window.refreshCount += 1;
             setSrc('/viewer/' + window.refreshCount);
           };
-          return <DisplayrEmbedFrame dashboard={dashboard} iframeSrc={src} isConfigured />;
+          window.openFreshViewer = () => setSrc('/viewer/fresh');
+          return <DisplayrEmbedFrame dashboard={dashboard} iframeSrc={src} isConfigured renewalOrigin={window.location.origin} />;
         }
 
         createRoot(document.getElementById('app')).render(<Fixture />);
@@ -49,6 +51,12 @@ test('dashboard reconnect waits for the new viewer before another launch', async
   const server = createServer((request, response) => {
     if (request.url === '/fixture.js') {
       response.writeHead(200, { 'Content-Type': 'text/javascript' }).end(bundle.outputFiles[0].contents);
+    } else if (request.url === '/api/portal/displayr/renew' || request.url === '/api/portal/displayr/embed?fixture=error') {
+      response.writeHead(503, { 'Content-Type': 'application/json' }).end('{"error":"Fixture temporarily unavailable"}');
+    } else if (request.url === '/api/portal/displayr/embed?fixture=login') {
+      response.writeHead(307, { Location: '/login' }).end();
+    } else if (request.url === '/login') {
+      response.writeHead(200, { 'Content-Type': 'text/html' }).end('<p>Sign in</p>');
     } else {
       response.writeHead(200, { 'Content-Type': 'text/html' }).end('<div id="app"></div><script src="/fixture.js"></script>');
     }
@@ -57,7 +65,9 @@ test('dashboard reconnect waits for the new viewer before another launch', async
 
   let browser;
   let releaseFirstReconnect;
+  let releaseFreshViewer;
   const firstResponse = new Promise((resolve) => { releaseFirstReconnect = resolve; });
+  const freshResponse = new Promise((resolve) => { releaseFreshViewer = resolve; });
   try {
     browser = await chromium.launch({ executablePath: process.env.TEST_CHROME_PATH, args: ['--no-sandbox'] });
     const page = await browser.newPage();
@@ -66,6 +76,7 @@ test('dashboard reconnect waits for the new viewer before another launch', async
       const path = new URL(route.request().url()).pathname;
       launches.push(path);
       if (path === '/viewer/1') await firstResponse;
+      if (path === '/viewer/fresh') await freshResponse;
       await route.fulfill({ contentType: 'text/html', body: '<p>Dashboard loaded</p>' });
     });
     await page.goto(`http://127.0.0.1:${server.address().port}`);
@@ -74,6 +85,20 @@ test('dashboard reconnect waits for the new viewer before another launch', async
     const reconnect = page.getByRole('button', { name: /^Reconnect( dashboard|ing…)$/ });
     const enabledReconnect = reconnect.and(page.locator('button:enabled'));
     await viewer.getByText('Dashboard loaded').waitFor();
+    assert.equal(await reconnect.count(), 0);
+    await page.getByText('Dashboard access renewal was interrupted.').waitFor();
+    assert.equal(await reconnect.count(), 0);
+
+    await page.locator('iframe[title="Dashboard viewer"]').evaluate((iframe) => {
+      const data = { type: 'ecofocus-dashboard-connection-lost', source: 'gateway' };
+      window.dispatchEvent(new MessageEvent('message', { origin: window.location.origin, source: window, data }));
+      window.dispatchEvent(new MessageEvent('message', { origin: 'https://unrelated.example', source: iframe.contentWindow, data }));
+    });
+    assert.equal(await reconnect.count(), 0);
+    const disconnect = () => viewer.getByText('Dashboard loaded').evaluate(() => {
+      parent.postMessage({ type: 'ecofocus-dashboard-connection-lost', source: 'gateway' }, location.origin);
+    });
+    await disconnect();
     await Promise.all([
       page.waitForRequest((request) => new URL(request.url()).pathname === '/viewer/1'),
       enabledReconnect.evaluate((button) => {
@@ -92,15 +117,33 @@ test('dashboard reconnect waits for the new viewer before another launch', async
 
     releaseFirstReconnect();
     await viewer.getByText('Dashboard loaded').waitFor();
+    await reconnect.waitFor({ state: 'hidden' });
+    await disconnect();
     await Promise.all([
       page.waitForRequest((request) => new URL(request.url()).pathname === '/viewer/2'),
       enabledReconnect.click(),
     ]);
     await viewer.getByText('Dashboard loaded').waitFor();
+    await reconnect.waitFor({ state: 'hidden' });
     assert.equal(await page.evaluate(() => window.refreshCount), 2);
     assert.deepEqual(launches, ['/viewer/0', '/viewer/1', '/viewer/2']);
+
+    await Promise.all([
+      page.waitForRequest((request) => new URL(request.url()).pathname === '/viewer/fresh'),
+      page.evaluate(() => window.openFreshViewer()),
+    ]);
+    assert.equal(await reconnect.count(), 0);
+    releaseFreshViewer();
+    await viewer.getByText('Dashboard loaded').waitFor();
+
+    for (const initialFailure of ['error', 'login']) {
+      await page.goto(`http://127.0.0.1:${server.address().port}/?failEmbed=${initialFailure}`);
+      await reconnect.waitFor();
+      assert.equal(await reconnect.isEnabled(), true);
+    }
   } finally {
     releaseFirstReconnect();
+    releaseFreshViewer();
     await browser?.close();
     await new Promise((resolve) => server.close(resolve));
   }

@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { formatPortalUsageDuration } from "@/lib/portal/data";
+import { DASHBOARD_IDLE_TIMEOUT_MINUTES } from "@/lib/portal/dashboard-session";
 import type { getTeamMemberHourActivity } from "@/lib/portal/team-hour-activity";
 
 const sessionDateTime = new Intl.DateTimeFormat("en-US", {
@@ -82,7 +83,7 @@ export function TeamMemberHourActivity({
         </p>
       ) : (
         <>
-          <p className="mt-4 text-xs text-slate-600">Dashboards close after 15 minutes without activity. Tracked time comes from recorded usage.</p>
+          <p className="mt-4 text-xs text-slate-600">The current dashboard inactivity cutoff is {DASHBOARD_IDLE_TIMEOUT_MINUTES} minutes. Tracked time comes from recorded usage.</p>
           <div className="mt-2 overflow-x-auto rounded border border-slate-200 bg-white">
             <table className="w-full text-left text-sm">
               <thead className="border-b border-slate-200 text-xs font-semibold text-slate-600">

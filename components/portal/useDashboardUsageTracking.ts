@@ -1,8 +1,9 @@
 "use client";
 
 import { useEffect, useRef, useState, type RefObject } from "react";
+import { DASHBOARD_IDLE_TIMEOUT_MINUTES } from "@/lib/portal/dashboard-session";
 
-const IDLE_TIMEOUT_MS = 15 * 60_000;
+const IDLE_TIMEOUT_MS = DASHBOARD_IDLE_TIMEOUT_MINUTES * 60_000;
 const IDLE_WARNING_MS = 2 * 60_000;
 const ACTIVITY_EVENTS = ["pointerdown", "keydown", "wheel", "touchstart"] as const;
 
