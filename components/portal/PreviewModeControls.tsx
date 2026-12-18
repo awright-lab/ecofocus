@@ -15,11 +15,13 @@ export function PreviewModeControls({
   previewRole,
   previewableRoles,
   showWhenInactive = false,
+  workspaceId,
 }: {
   workspaceName: string;
   previewRole: PortalPreviewRole | null;
   previewableRoles: PortalPreviewRole[];
   showWhenInactive?: boolean;
+  workspaceId?: string;
 }) {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
@@ -30,7 +32,7 @@ export function PreviewModeControls({
     setIsOpen(false);
   }, [previewRole]);
 
-  if (!previewableRoles.length || (!previewRole && !showWhenInactive)) {
+  if (!previewableRoles.length || (!workspaceId && !previewRole && !showWhenInactive)) {
     return null;
   }
 
@@ -43,7 +45,7 @@ export function PreviewModeControls({
           headers: {
             "Content-Type": "application/json",
           },
-          body: JSON.stringify({ role }),
+          body: JSON.stringify({ role, companyId: workspaceId }),
         });
 
         const data = (await response.json()) as { error?: string };
@@ -53,6 +55,11 @@ export function PreviewModeControls({
         }
 
         setIsOpen(false);
+        if (workspaceId) {
+          // Load navigation and workspace data using the newly set preview cookies.
+          window.location.assign("/portal/home");
+          return;
+        }
         if (role === "off") {
           router.push("/portal/home");
         }
@@ -61,6 +68,28 @@ export function PreviewModeControls({
         setError("Unable to switch preview mode.");
       }
     });
+  }
+
+  if (workspaceId) {
+    return (
+      <div>
+        <div role="group" aria-label={`Read-only preview of ${workspaceName}`} className="flex flex-wrap gap-2">
+          {previewableRoles.map((role) => (
+            <button
+              key={role}
+              type="button"
+              disabled={isPending}
+              onClick={() => updatePreview(role)}
+              className="inline-flex min-h-10 items-center gap-2 rounded border border-emerald-900/25 px-3 text-sm font-semibold text-emerald-900 hover:bg-emerald-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-tealbrand-700 disabled:opacity-60"
+            >
+              <Eye aria-hidden="true" className="h-4 w-4" />
+              Preview as {formatRoleLabel(role)}
+            </button>
+          ))}
+        </div>
+        {error ? <p role="alert" className="mt-2 text-sm text-rose-700">{error}</p> : null}
+      </div>
+    );
   }
 
   const currentLabel = formatRoleLabel(previewRole || "off");

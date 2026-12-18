@@ -16,7 +16,7 @@ import type { PortalPreviewRole, PortalRole, PortalUser } from "@/lib/portal/typ
 export const PORTAL_WORKSPACE_COOKIE = "ecofocus_portal_workspace";
 export const PORTAL_PREVIEW_ROLE_COOKIE = "ecofocus_portal_preview_role";
 
-function getAllowedPreviewRolesForWorkspace(
+export function getAllowedPreviewRolesForWorkspace(
   actualRole: PortalRole,
   subscriberType?: string | null,
 ): PortalPreviewRole[] {

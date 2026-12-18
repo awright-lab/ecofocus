@@ -8,9 +8,11 @@ import { AdminWorkspaceInvoiceForm } from "@/components/portal/AdminWorkspaceInv
 import { AdminWorkspacePicker } from "@/components/portal/AdminWorkspacePicker";
 import { AdminWorkspaceProvisioningForm } from "@/components/portal/AdminWorkspaceProvisioningForm";
 import { AdminWorkspaceUpgradeCard } from "@/components/portal/AdminWorkspaceUpgradeCard";
+import { PreviewModeControls } from "@/components/portal/PreviewModeControls";
 import { RoleGuard } from "@/components/portal/RoleGuard";
 import { TeamInviteForm } from "@/components/portal/TeamInviteForm";
 import { SectionHeader } from "@/components/portal/SectionHeader";
+import { getAllowedPreviewRolesForWorkspace } from "@/lib/portal/auth";
 import { listPortalInvoicesByCompany } from "@/lib/portal/billing";
 import {
   getPortalAssignedUsersByCompany,
@@ -217,15 +219,26 @@ export default async function AdminWorkspacesPage({
               </div>
               {selectedView !== "create" ? (
                 <div className="border-t border-slate-200 px-5 pt-4 sm:px-6">
-                  <AdminWorkspacePicker
-                    compact
-                    companies={clientCompanies.map((company) => ({
-                      id: company.id,
-                      name: company.name,
-                      subtitle: company.subscriberType === "agency" ? "Agency workspace" : "Client workspace",
-                    }))}
-                    selectedCompanyId={selectedCompanyId}
-                  />
+                  <div className="flex flex-wrap items-center gap-3">
+                    <AdminWorkspacePicker
+                      compact
+                      companies={clientCompanies.map((company) => ({
+                        id: company.id,
+                        name: company.name,
+                        subtitle: company.subscriberType === "agency" ? "Agency workspace" : "Client workspace",
+                      }))}
+                      selectedCompanyId={selectedCompanyId}
+                    />
+                    {selectedCompany && selectedSubscription ? (
+                      <PreviewModeControls
+                        key={selectedCompanyId}
+                        workspaceId={selectedCompanyId}
+                        workspaceName={selectedCompany.name}
+                        previewRole={null}
+                        previewableRoles={getAllowedPreviewRolesForWorkspace(access.user.role, selectedCompany.subscriberType)}
+                      />
+                    ) : null}
+                  </div>
                   {selectedCompany ? (
                     <nav aria-label="Company workspace" className="mt-3 flex flex-wrap gap-x-4 gap-y-0">
                       {workspaceTabs.map((tab) => (

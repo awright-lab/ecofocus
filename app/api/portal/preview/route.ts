@@ -2,8 +2,10 @@ import { NextRequest, NextResponse } from "next/server";
 import {
   PORTAL_PREVIEW_ROLE_COOKIE,
   PORTAL_WORKSPACE_COOKIE,
+  getAllowedPreviewRolesForWorkspace,
   getPortalAccessContext,
 } from "@/lib/portal/auth";
+import { getPortalSubscriptionByCompany } from "@/lib/portal/data";
 import type { PortalPreviewRole } from "@/lib/portal/types";
 
 const NOINDEX_HEADERS = {
@@ -20,9 +22,12 @@ export async function POST(req: NextRequest) {
     return asJson({ error: "Unauthorized" }, 401);
   }
 
-  let body: { role?: PortalPreviewRole | "off" };
+  let body: { role?: PortalPreviewRole | "off"; companyId?: string };
   try {
-    body = (await req.json()) as { role?: PortalPreviewRole | "off" };
+    body = await req.json();
+    if (!body || typeof body !== "object" || Array.isArray(body)) {
+      return asJson({ error: "Invalid body" }, 400);
+    }
   } catch {
     return asJson({ error: "Invalid body" }, 400);
   }
@@ -52,9 +57,32 @@ export async function POST(req: NextRequest) {
     return response;
   }
 
-  const allowedRole = access.previewableRoles.find((item) => item === role);
+  const company = body.companyId === undefined
+    ? access.company
+    : access.accessibleCompanies.find((item) => item.id === body.companyId);
+  if (!company) {
+    return asJson({ error: "Workspace not available for this user." }, 403);
+  }
+
+  const allowedRole = getAllowedPreviewRolesForWorkspace(access.user.role, company.subscriberType)
+    .find((item) => item === role);
   if (!allowedRole) {
     return asJson({ error: "Preview role not available for this workspace." }, 403);
+  }
+
+  if (body.companyId !== undefined) {
+    if (!(await getPortalSubscriptionByCompany(company.id))) {
+      return asJson({ error: "This workspace needs a subscription before it can be previewed." }, 409);
+    }
+    response.cookies.set({
+      name: PORTAL_WORKSPACE_COOKIE,
+      value: company.id,
+      httpOnly: true,
+      sameSite: "lax",
+      path: "/",
+      secure: process.env.NODE_ENV === "production",
+      maxAge: 60 * 60 * 24 * 30,
+    });
   }
 
   response.cookies.set({
