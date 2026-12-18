@@ -96,11 +96,18 @@ export function TeamInviteHistory({
     <div className="space-y-3">
       {invites.map((invite) => {
         const messages = feedback[invite.id] || {};
+        const cardId = `team-invite-${invite.id}`;
         return (
-          <div key={invite.id} className="rounded-md bg-slate-50 p-4">
+          <article
+            key={invite.id}
+            id={cardId}
+            aria-labelledby={`${cardId}-name`}
+            tabIndex={-1}
+            className="scroll-mt-6 rounded-md bg-slate-50 p-4 outline-offset-2 focus:outline focus:outline-2 focus:outline-emerald-700 target:outline target:outline-2 target:outline-emerald-700"
+          >
             <div className="flex flex-wrap items-start justify-between gap-4">
               <div>
-                <p className="font-semibold text-slate-900">{invite.invitedName}</p>
+                <p id={`${cardId}-name`} className="font-semibold text-slate-900">{invite.invitedName}</p>
                 <p className="text-sm text-slate-600">{invite.invitedEmail}</p>
               </div>
               <span
@@ -147,7 +154,7 @@ export function TeamInviteHistory({
             ) : (
               <p className="mt-3 text-xs text-slate-500">Invite delivery details are visible to admins only.</p>
             )}
-          </div>
+          </article>
         );
       })}
     </div>

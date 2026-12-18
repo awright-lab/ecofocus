@@ -481,15 +481,26 @@ async function queryPortalUsersByIds(userIds: string[]): Promise<PortalUser[] | 
   }
 }
 
-async function queryPortalTeamInvites(companyId: string): Promise<PortalTeamInvite[] | null> {
+type TeamInviteRecipient = Pick<PortalTeamMember, "id" | "email">;
+
+async function queryPortalTeamInvites(
+  companyId: string,
+  recipient?: { userId: string } | { legacyEmail: string },
+): Promise<PortalTeamInvite[] | null> {
   try {
     const admin = getServiceSupabase();
-    const { data, error } = await admin
+    let query = admin
       .from("portal_team_invites")
       .select("*")
-      .eq("company_id", companyId)
+      .eq("company_id", companyId);
+    if (recipient && "userId" in recipient) {
+      query = query.eq("invited_user_id", recipient.userId);
+    } else if (recipient) {
+      query = query.is("invited_user_id", null).eq("invited_email", recipient.legacyEmail);
+    }
+    const { data, error } = await query
       .order("created_at", { ascending: false })
-      .limit(20);
+      .limit(recipient ? 1 : 20);
 
     if (error) {
       console.warn("[portal/data] portal_team_invites lookup failed.", { companyId, error: error.message });
@@ -1515,9 +1526,31 @@ export async function getPortalAssignedUsersByCompany(companyId: string) {
   return [...users.values()].sort((a, b) => a.name.localeCompare(b.name));
 }
 
-export async function getPortalTeamInvitesByCompany(companyId: string) {
-  const runtimeInvites = await queryPortalTeamInvites(companyId);
-  if (runtimeInvites) return runtimeInvites;
+export function findPortalTeamInviteForMember(invites: PortalTeamInvite[], member: TeamInviteRecipient) {
+  return invites.find((invite) => invite.invitedUserId === member.id) ??
+    invites.find((invite) => !invite.invitedUserId && invite.invitedEmail.toLowerCase() === member.email.toLowerCase());
+}
+
+export async function getPortalTeamInvitesByCompany(
+  companyId: string,
+  pendingRecipients: TeamInviteRecipient[] | Promise<TeamInviteRecipient[]> = [],
+) {
+  const [runtimeInvites, pendingMembers] = await Promise.all([queryPortalTeamInvites(companyId), pendingRecipients]);
+  if (runtimeInvites) {
+    // Keep a pending teammate's invite accessible when it falls outside the recent activity list.
+    const missing = pendingMembers.filter((member) => !findPortalTeamInviteForMember(runtimeInvites, member));
+    const olderInvites = await Promise.all(missing.map(async (member) => {
+      const byUser = await queryPortalTeamInvites(companyId, { userId: member.id });
+      if (!byUser || byUser[0]) return byUser?.[0];
+      const byEmail = await queryPortalTeamInvites(companyId, { legacyEmail: member.email });
+      return byEmail?.[0];
+    }));
+    const invites = new Map(runtimeInvites.map((invite) => [invite.id, invite]));
+    for (const invite of olderInvites) {
+      if (invite) invites.set(invite.id, invite);
+    }
+    return [...invites.values()].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  }
   return portalTeamInvites
     .filter((invite) => invite.companyId === companyId)
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
