@@ -21,8 +21,15 @@ const DOCUMENT_KEYS = new Set(['documentid', 'document_id', 'dashboardid', 'dash
 const HOP_HEADERS = new Set(['connection', 'keep-alive', 'proxy-authenticate', 'proxy-authorization', 'te', 'trailer', 'transfer-encoding', 'upgrade']);
 const TEXT_TYPES = /^(?:text\/(?:html|css|javascript|plain)|application\/(?:javascript|x-javascript|json|manifest\+json|xml)|image\/svg\+xml)(?:;|$)/i;
 const DASHBOARD_ACTIVITY_PATH = '/__gateway/dashboard-activity.js';
-const CONNECTION_LOSS_TIMING = { gateway: 'ecofocus-gateway-session', displayr: 'ecofocus-displayr-session' };
+const CONNECTION_LOSS_TIMING = {
+  gateway: 'ecofocus-gateway-session',
+  displayr: 'ecofocus-displayr-session',
+  authorization: 'ecofocus-gateway-authorization',
+};
 const CONNECTION_LOSS_LOG_INTERVAL_MS = 30_000;
+
+export const AUTHORIZATION_UNAVAILABLE = Symbol('Authorization unavailable');
+class GatewayAuthorizationUnavailable extends Error {}
 
 function originOnly(value, label) {
   const url = new URL(value);
@@ -220,13 +227,14 @@ export function createGateway({ upstreamOrigin, gatewayOrigin, portalOrigin, ass
     if (typeof PerformanceObserver !== 'function' || !PerformanceObserver.supportedEntryTypes?.includes('resource')) return;
     const gatewayMarker = ${JSON.stringify(CONNECTION_LOSS_TIMING.gateway)};
     const displayrMarker = ${JSON.stringify(CONNECTION_LOSS_TIMING.displayr)};
+    const authorizationMarker = ${JSON.stringify(CONNECTION_LOSS_TIMING.authorization)};
     const observer = new PerformanceObserver((list) => {
       for (const entry of list.getEntries()) {
         if (!entry.name.startsWith(location.origin + '/')) continue;
-        const marker = entry.serverTiming?.find(({ name }) => name === gatewayMarker || name === displayrMarker);
+        const marker = entry.serverTiming?.find(({ name }) => name === gatewayMarker || name === displayrMarker || name === authorizationMarker);
         if (!marker) continue;
         observer.disconnect();
-        window.parent.postMessage({ type: 'ecofocus-dashboard-connection-lost', source: marker.name === gatewayMarker ? 'gateway' : 'displayr' }, ${JSON.stringify(portal.origin)});
+        window.parent.postMessage({ type: 'ecofocus-dashboard-connection-lost', source: marker.name === displayrMarker ? 'displayr' : 'gateway' }, ${JSON.stringify(portal.origin)});
         return;
       }
     });
@@ -241,6 +249,7 @@ export function createGateway({ upstreamOrigin, gatewayOrigin, portalOrigin, ass
   const paths = new Map();
   const pending = new Set();
   const lastConnectionLossLogAt = { gateway: -Infinity, displayr: -Infinity };
+  let lastAuthorizationUnavailableAt = -Infinity;
 
   function gatewayUrl() {
     const url = new URL(configuredGateway);
@@ -287,8 +296,14 @@ export function createGateway({ upstreamOrigin, gatewayOrigin, portalOrigin, ass
 
   async function allowed(session) {
     if (session.revoked) return false;
-    try { return (await authorize({ userId: session.userId, dashboardId: session.dashboardId })) === true; }
-    catch { return false; }
+    let decision;
+    try { decision = await authorize({ userId: session.userId, dashboardId: session.dashboardId }); }
+    catch { decision = AUTHORIZATION_UNAVAILABLE; }
+    // A claimed launch ticket is already single-use. Only a live viewer
+    // session can expire or be revoked while this authorization is in flight.
+    if (session.revoked || (session.jar && session.expires <= now())) return false;
+    if (decision === AUTHORIZATION_UNAVAILABLE) throw new GatewayAuthorizationUnavailable();
+    return decision === true;
   }
 
   function dashboardUrl(dashboardId) {
@@ -363,7 +378,13 @@ export function createGateway({ upstreamOrigin, gatewayOrigin, portalOrigin, ass
         const token = requestUrl.searchParams.get('ticket');
         const ticket = tickets.get(token);
         tickets.delete(token); // Burn before any async work: concurrent replay fails.
-        if (!ticket || ticket.expires <= now() || ticket.renewal !== (requestUrl.pathname === '/__gateway/renew')) { counts.denied++; send(res, 401, 'Launch ticket is invalid or expired'); return; }
+        if (!ticket || ticket.expires <= now() || ticket.renewal !== (requestUrl.pathname === '/__gateway/renew')) {
+          counts.denied++;
+          res.setHeader('x-ecofocus-gateway-error', 'LAUNCH_TICKET_INVALID');
+          send(res, 401, 'Launch ticket is invalid or expired');
+          return;
+        }
+        stage = 'launch_authorization';
         if (!(await allowed(ticket))) { counts.denied++; send(res, 403, 'Dashboard access denied'); return; }
         const selected = dashboardUrl(ticket.dashboardId);
         // A published UUID and internal numeric project ID can identify the
@@ -385,6 +406,7 @@ export function createGateway({ upstreamOrigin, gatewayOrigin, portalOrigin, ass
             send(res, 403, 'Dashboard renewal denied'); return;
           }
           // Recheck after awaited authorization; never replace or reload the viewer.
+          stage = 'renewal_authorization';
           if (!(await allowed(ticket)) || session.revoked || session.expires <= now()) {
             send(res, 403, 'Dashboard renewal denied'); return;
           }
@@ -406,6 +428,7 @@ export function createGateway({ upstreamOrigin, gatewayOrigin, portalOrigin, ass
         stage = 'session_setup';
         if (!Array.isArray(initial)) throw new Error('Initial cookies must be an array');
         for (const cookie of initial) storeCookie(jar, cookie, upstream);
+        stage = 'launch_authorization';
         if (!(await allowed(ticket))) { counts.denied++; send(res, 403, 'Dashboard access denied'); return; }
         if (sessions.size >= MAX_SESSIONS) { send(res, 503, 'Prototype session capacity reached'); return; }
         const sessionToken = opaque();
@@ -428,9 +451,11 @@ export function createGateway({ upstreamOrigin, gatewayOrigin, portalOrigin, ass
         if (viewerRequest) logConnectionLost('gateway');
         // The iframe can observe this fixed marker without altering its requests.
         res.setHeader('server-timing', CONNECTION_LOSS_TIMING.gateway);
+        res.setHeader('x-ecofocus-gateway-error', 'GATEWAY_SESSION_REQUIRED');
         send(res, 401, 'EcoFocus gateway session required');
         return;
       }
+      stage = 'request_authorization';
       if (!(await allowed(session))) {
         counts.denied++;
         session.jar.clear();
@@ -491,8 +516,7 @@ export function createGateway({ upstreamOrigin, gatewayOrigin, portalOrigin, ass
       counts.upstreamRequests++;
       stage = 'upstream_request';
       const response = await fetch(target, { method: req.method, headers, body, redirect: 'manual', signal: controller.signal });
-      stage = 'upstream_response';
-      if (!assetOrigin) for (const cookie of response.headers.getSetCookie()) receiveCookie(session.jar, cookie, target, now());
+      stage = 'response_authorization';
       if (!(await allowed(session)) || session.expires <= now()) {
         await response.body?.cancel();
         counts.denied++;
@@ -501,6 +525,8 @@ export function createGateway({ upstreamOrigin, gatewayOrigin, portalOrigin, ass
         send(res, 403, 'Dashboard access revoked');
         return;
       }
+      stage = 'upstream_response';
+      if (!assetOrigin) for (const cookie of response.headers.getSetCookie()) receiveCookie(session.jar, cookie, target, now());
       if (response.status === 403) {
         res.setHeader('x-ecofocus-gateway-error', 'UPSTREAM_DENIED');
         console.error('[displayr-gateway] upstream request denied', { status: 403 });
@@ -520,6 +546,7 @@ export function createGateway({ upstreamOrigin, gatewayOrigin, portalOrigin, ass
       if (!assetOrigin && response.status === 401) {
         logConnectionLost('displayr');
         responseHeaders['server-timing'] = CONNECTION_LOSS_TIMING.displayr;
+        responseHeaders['x-ecofocus-gateway-error'] = 'UPSTREAM_UNAUTHORIZED';
       }
       // Allow a small explicit set; no upstream cookies, CORS grants, refresh,
       // reporting endpoints, service-worker scope, or hop-by-hop headers escape.
@@ -548,6 +575,7 @@ export function createGateway({ upstreamOrigin, gatewayOrigin, portalOrigin, ass
         const bytes = response.body ? await readLimited(Readable.fromWeb(response.body), MAX_TEXT_BYTES) : Buffer.alloc(0);
         // Text is buffered before delivery; check again so access revoked while
         // fetching a large bundle/page does not release that buffered response.
+        stage = 'buffered_response_authorization';
         if (!(await allowed(session)) || session.expires <= now()) {
           counts.denied++;
           session.jar.clear();
@@ -555,6 +583,7 @@ export function createGateway({ upstreamOrigin, gatewayOrigin, portalOrigin, ass
           send(res, 403, 'Dashboard access revoked');
           return;
         }
+        stage = 'upstream_response';
         const original = bytes.toString('utf8');
         if (/^text\/html/i.test(type) && /<input\b[^>]*\btype\s*=\s*(?:["']password["']|password(?:\s|>))/i.test(original)) { send(res, 409, 'Displayr returned a login form; this prototype cannot silently establish that session'); return; }
         let text = rewriteText(original, upstream, gateway, assets);
@@ -587,6 +616,19 @@ export function createGateway({ upstreamOrigin, gatewayOrigin, portalOrigin, ass
         await pipeline(Readable.fromWeb(response.body), limit, res);
       }
     } catch (error) {
+      if (error instanceof GatewayAuthorizationUnavailable) {
+        const time = now();
+        if (time - lastAuthorizationUnavailableAt >= CONNECTION_LOSS_LOG_INTERVAL_MS) {
+          lastAuthorizationUnavailableAt = time;
+          console.warn('[displayr-gateway] dashboard authorization unavailable', { stage, status: 503 });
+        }
+        // Preserve the session and its deadline. No upstream response has been
+        // sent, and the fetch is aborted below when authorization is unavailable.
+        res.setHeader('x-ecofocus-gateway-error', 'AUTHORIZATION_UNAVAILABLE');
+        res.setHeader('server-timing', CONNECTION_LOSS_TIMING.authorization);
+        send(res, 503, 'Dashboard access verification is temporarily unavailable. Select Reconnect dashboard to retry.');
+        return;
+      }
       counts.upstreamErrors++;
       console.error('[displayr-gateway] request failed', { stage });
       send(res, error.status === 413 ? 413 : 502, error.status === 413 ? 'Request or response exceeds prototype size limit' : `Gateway request failed (${stage}). Please retry or contact support.`);

@@ -12,8 +12,9 @@ import {
 import { createSessionBroker } from "./session-broker.mjs";
 import { createPilotService } from "./service.mjs";
 import { createIngress } from "./ingress.mjs";
-import { createPermissionWorker, viewerKey } from "./permission-worker.mjs";
+import { createPermissionWorker } from "./permission-worker.mjs";
 import { createGroupUpdater } from "./group-updater.mjs";
+import { createPortalAuthorization } from "./portal-authorization.mjs";
 
 function origin(name) {
   const url = new URL(process.env[name]);
@@ -87,53 +88,7 @@ const service = createPilotService({
     "https://displayr-app-image.displayr.com",
     "https://widget-cdn.displayr.com",
   ],
-  authorizeScope: async (scope) => {
-    let response;
-    try {
-      response = await fetch(callback, {
-        method: "POST",
-        redirect: "error",
-        signal: AbortSignal.timeout(5000),
-        headers: {
-          "Content-Type": "application/json",
-          "X-Ecofocus-Gateway-Authorization": `Bearer ${callbackSecret}`,
-          Authorization: `Bearer ${callbackSecret}`,
-        },
-        body: JSON.stringify({ ...scope, callbackSecret }),
-      });
-    } catch {
-      console.error("[displayr-gateway] portal callback request failed");
-      return null;
-    }
-    if (!response.ok) {
-      const reportedReason = response.headers.get("x-ecofocus-callback-error");
-      const knownReasons = [
-        "CALLBACK_ORIGIN_PRESENT",
-        "CALLBACK_SECRET_MISSING",
-        "CALLBACK_SECRET_TOO_SHORT",
-        "CALLBACK_AUTHORIZATION_MISSING",
-        "CALLBACK_CREDENTIAL_MISMATCH",
-      ];
-      const reason = knownReasons.includes(reportedReason)
-        ? reportedReason
-        : "CALLBACK_REASON_UNAVAILABLE";
-      console.warn("[displayr-gateway] portal callback rejected", {
-        status: response.status,
-        reason,
-      });
-      return null;
-    }
-    const decision = await response.json();
-    if (
-      !viewers.has(decision?.userId) ||
-      (decision.viewerKey &&
-        decision.viewerKey !== viewerKey(viewers.get(decision.userId).email))
-    ) {
-      console.warn("[displayr-gateway] viewer mapping missing");
-      return null;
-    }
-    return decision;
-  },
+  authorizeScope: createPortalAuthorization({ callback, callbackSecret, viewers }),
 });
 const gatewayPort = Number(process.env.DISPLAYR_GATEWAY_PORT || 4351);
 const controlPort = Number(process.env.DISPLAYR_CONTROL_PORT || 4352);
