@@ -11,6 +11,14 @@ import type { PortalDashboard } from "@/lib/portal/types";
 const inlineViewerClassName = "flex h-[460px] flex-col overflow-hidden rounded-md border border-slate-200 bg-slate-100 xl:h-[560px]";
 const SLOW_CONNECTION_MS = 30_000;
 
+const disconnectMessage = {
+  displayrUnauthorized: "Displayr rejected the viewer session. Reconnect to sign in again.",
+  displayr: "Displayr reported a connection problem.",
+  gateway: "The EcoFocus dashboard connection was interrupted.",
+  unknown: "The dashboard connection was interrupted.",
+};
+type ViewerDisconnect = keyof typeof disconnectMessage;
+
 export function DisplayrEmbedFrame({
   dashboard,
   iframeSrc,
@@ -30,7 +38,7 @@ export function DisplayrEmbedFrame({
   const [refreshing, startRefresh] = useTransition();
   const [retiredViewerSrc, setRetiredViewerSrc] = useState<string | null>(null);
   const [settledViewerSrc, setSettledViewerSrc] = useState<string | null>(null);
-  const [disconnectedViewerSrc, setDisconnectedViewerSrc] = useState<string | null>(null);
+  const [disconnectedViewer, setDisconnectedViewer] = useState<{ src: string; reason: ViewerDisconnect } | null>(null);
   const [offline, setOffline] = useState(false);
   const [showModal, setShowModal] = useState(false);
   const [dashboardSessionId, setDashboardSessionId] = useState<string>();
@@ -65,8 +73,8 @@ export function DisplayrEmbedFrame({
   const viewerLoading = iframeSrc !== null && !waitingForNewSource && iframeSrc !== settledViewerSrc;
   const connectionPending = refreshing || viewerLoading;
   const reconnecting = refreshing || (retiredViewerSrc !== null && viewerLoading);
-  const viewerDisconnected = iframeSrc !== null && iframeSrc === disconnectedViewerSrc;
-  const showReconnect = offline || viewerDisconnected || waitingForNewSource || reconnecting;
+  const disconnectReason = disconnectedViewer?.src === iframeSrc ? disconnectedViewer.reason : null;
+  const showReconnect = offline || disconnectReason !== null || waitingForNewSource || reconnecting;
 
   useEffect(() => {
     if (connectionPending) return;
@@ -78,9 +86,9 @@ export function DisplayrEmbedFrame({
     if (viewerFrame.current?.getAttribute("src") === src) setSettledViewerSrc(src);
   }, []);
 
-  const disconnectViewer = useCallback((src: string) => {
+  const disconnectViewer = useCallback((src: string, reason: ViewerDisconnect = "unknown") => {
     if (viewerFrame.current?.getAttribute("src") !== src) return;
-    setDisconnectedViewerSrc(src);
+    setDisconnectedViewer({ src, reason });
     setSettledViewerSrc(src);
   }, []);
 
@@ -186,7 +194,9 @@ export function DisplayrEmbedFrame({
         {showReconnect ? (
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950">
             <p role="status">
-              {offline ? "Your browser is offline." : reconnecting ? "Starting a new dashboard connection." : "The dashboard connection was interrupted."}
+              {offline ? "Your browser is offline." : reconnecting
+                ? "Starting a new dashboard connection."
+                : disconnectMessage[disconnectReason ?? "unknown"]}
             </p>
             <ReconnectButton onReconnect={offline || connectionPending ? undefined : reconnect} reconnecting={reconnecting} />
           </div>
@@ -215,7 +225,7 @@ export function DisplayrEmbedFrame({
             name={dashboard.name}
             slug={dashboard.slug}
             renewalOrigin={renewalOrigin}
-            disconnected={viewerDisconnected}
+            disconnected={disconnectReason !== null}
             onDisconnected={disconnectViewer}
             onSettled={settleViewer}
           />
@@ -346,7 +356,7 @@ function DashboardViewer({ src, iframeRef, name, slug, renewalOrigin, disconnect
   slug: string;
   renewalOrigin: string | null;
   disconnected: boolean;
-  onDisconnected: (src: string) => void;
+  onDisconnected: (src: string, reason?: ViewerDisconnect) => void;
   onSettled: (src: string) => void;
 }) {
   const [mounted, setMounted] = useState(false);
@@ -360,7 +370,8 @@ function DashboardViewer({ src, iframeRef, name, slug, renewalOrigin, disconnect
       if (event.origin !== renewalOrigin || event.source !== iframeRef.current?.contentWindow ||
           event.data?.type !== "ecofocus-dashboard-connection-lost" ||
           (event.data.source !== "gateway" && event.data.source !== "displayr")) return;
-      onDisconnected(src);
+      const { source, reason } = event.data;
+      onDisconnected(src, source === "displayr" && reason === "UPSTREAM_UNAUTHORIZED" ? "displayrUnauthorized" : source);
     }
 
     window.addEventListener("message", receiveViewerStatus);

@@ -95,10 +95,12 @@ test('dashboard reconnect appears on a trusted disconnect and waits for the fres
       window.dispatchEvent(new MessageEvent('message', { origin: 'https://unrelated.example', source: iframe.contentWindow, data }));
     });
     assert.equal(await reconnect.count(), 0);
-    const disconnect = () => viewer.getByText('Dashboard loaded').evaluate(() => {
-      parent.postMessage({ type: 'ecofocus-dashboard-connection-lost', source: 'gateway' }, location.origin);
-    });
-    await disconnect();
+    const disconnect = (source, reason) => viewer.getByText('Dashboard loaded').evaluate((element, { source, reason }) => {
+      parent.postMessage({ type: 'ecofocus-dashboard-connection-lost', source, reason }, location.origin);
+    }, { source, reason });
+    await disconnect('gateway', 'UPSTREAM_UNAUTHORIZED');
+    await page.getByText('The EcoFocus dashboard connection was interrupted.').waitFor();
+    assert.equal(await page.getByText('Displayr rejected the viewer session.').count(), 0);
     await Promise.all([
       page.waitForRequest((request) => new URL(request.url()).pathname === '/viewer/1'),
       enabledReconnect.evaluate((button) => {
@@ -118,7 +120,8 @@ test('dashboard reconnect appears on a trusted disconnect and waits for the fres
     releaseFirstReconnect();
     await viewer.getByText('Dashboard loaded').waitFor();
     await reconnect.waitFor({ state: 'hidden' });
-    await disconnect();
+    await disconnect('displayr', 'UPSTREAM_UNAUTHORIZED');
+    await page.getByText('Displayr rejected the viewer session.').waitFor();
     await Promise.all([
       page.waitForRequest((request) => new URL(request.url()).pathname === '/viewer/2'),
       enabledReconnect.click(),
