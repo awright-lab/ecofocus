@@ -95,7 +95,7 @@ export default async function PortalDashboardDetailPage({
         <Suspense fallback={
           usage.isLocked
             ? <PausedDashboard usage={usage} />
-            : <DisplayrEmbedLoading dashboardName={dashboard.name} isSupportAdmin={isSupportAdmin} />
+            : <DisplayrEmbedLoading isSupportAdmin={isSupportAdmin} />
         }>
           <DashboardViewerContent access={access} dashboard={dashboard} selectedCompany={selectedCompany} usage={usage} />
         </Suspense>

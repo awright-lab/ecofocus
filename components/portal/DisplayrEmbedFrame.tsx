@@ -8,7 +8,7 @@ import { useDashboardUsageTracking } from "./useDashboardUsageTracking";
 import { Expand, MonitorPlay, RotateCw, X } from "lucide-react";
 import type { PortalDashboard } from "@/lib/portal/types";
 
-const inlineViewerClassName = "flex h-[460px] flex-col overflow-hidden rounded-md border border-slate-200 bg-slate-100 xl:h-[560px]";
+const inlineViewerClassName = "flex h-[460px] flex-col overflow-hidden rounded-md border border-slate-200 bg-slate-100 lg:h-[clamp(600px,calc(100dvh-6rem),1100px)]";
 const SLOW_CONNECTION_MS = 30_000;
 
 const disconnectMessage = {
@@ -152,7 +152,6 @@ export function DisplayrEmbedFrame({
 
   return (
     <DisplayrViewerChrome
-      dashboardName={dashboard.name}
       isSupportAdmin={isSupportAdmin}
       actions={<OpenLargeViewButton onOpen={() => setShowModal(true)} />}
     >
@@ -236,13 +235,9 @@ export function DisplayrEmbedFrame({
 }
 
 
-export function DisplayrEmbedLoading({ dashboardName, isSupportAdmin = false }: {
-  dashboardName?: string;
-  isSupportAdmin?: boolean;
-}) {
+export function DisplayrEmbedLoading({ isSupportAdmin = false }: { isSupportAdmin?: boolean }) {
   return (
     <DisplayrViewerChrome
-      dashboardName={dashboardName}
       isSupportAdmin={isSupportAdmin}
       actions={<OpenLargeViewButton />}
     >
@@ -253,8 +248,7 @@ export function DisplayrEmbedLoading({ dashboardName, isSupportAdmin = false }: 
   );
 }
 
-function DisplayrViewerChrome({ dashboardName, isSupportAdmin, actions, children }: {
-  dashboardName?: string;
+function DisplayrViewerChrome({ isSupportAdmin, actions, children }: {
   isSupportAdmin: boolean;
   actions: ReactNode;
   children: ReactNode;
@@ -277,15 +271,7 @@ function DisplayrViewerChrome({ dashboardName, isSupportAdmin, actions, children
         </div>
       ) : null}
 
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-md border border-slate-200 bg-slate-50 px-4 py-3 text-xs text-slate-600">
-        <span>{isSupportAdmin ? `Confidential licensed access for ${dashboardName}` : "Confidential licensed dashboard access"}</span>
-        <span>{isSupportAdmin ? "Do not forward or redistribute dashboard access outside your approved portal team." : "Licensed for your approved portal team."}</span>
-      </div>
-
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-md border border-slate-200 bg-slate-50 px-4 py-3 text-xs text-slate-600">
-        <span>Open the dashboard in a larger modal view when you need more room to work.</span>
-        <div className="flex flex-wrap gap-2">{actions}</div>
-      </div>
+      <div className="mb-3 flex justify-end">{actions}</div>
       {children}
     </div>
   );
